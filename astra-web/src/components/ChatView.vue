@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { createApi } from '../api.js'
-import { chatHref } from '../chatRoute.js'
+import { chatHref } from '../sessionRoutes.js'
 import ChatSession from './ChatSession.vue'
 
 const props = defineProps({
@@ -9,6 +9,7 @@ const props = defineProps({
   rlzyId: { type: String, required: true },
   clientId: { type: String, required: true },
   selection: { type: Object, required: true },
+  showTrace: { type: Boolean, default: false },
 })
 const PAGE_SIZE = 50
 const api = createApi(props.rlzyId)
@@ -118,6 +119,7 @@ onBeforeUnmount(() => lifetime.abort())
       :decision-id="selection.decisionId"
       :rlzy-id="rlzyId"
       :client-id="clientId"
+      :show-trace="showTrace"
       :agent-names="agentNames"
     />
     <section v-else class="surface chat-empty">

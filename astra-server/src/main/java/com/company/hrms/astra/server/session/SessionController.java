@@ -54,8 +54,8 @@ public final class SessionController {
     }
 
     @GetMapping("/{id}/trace")
-    public Trace trace(@PathVariable String id, HttpServletRequest request) {
-        return views.trace(id, actor(request));
+    public ResponseEntity<Trace> trace(@PathVariable String id, HttpServletRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(views.trace(id, actor(request)));
     }
 
     @GetMapping("/{id}/details/{seq}")

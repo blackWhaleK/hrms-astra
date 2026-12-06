@@ -85,7 +85,7 @@ final class PromptComposer {
         return sections;
     }
 
-    static void record(SessionJournal.Batch batch, AgentRevision revision, Plan plan, ContentBlobStore blobs) {
+    static long record(SessionJournal.Batch batch, AgentRevision revision, Plan plan, ContentBlobStore blobs) {
         var sections = CoreJson.JSON.createArrayNode();
         var references = CoreJson.JSON.createArrayNode();
         var loadedSkills = CoreJson.JSON.createArrayNode();
@@ -102,6 +102,7 @@ final class PromptComposer {
         var tools = new ContentBlob(ContentBlob.Kind.TOOL_SCHEMAS, CoreJson.JSON.valueToTree(plan.request().tools()));
         var prompts = new ContentBlob(ContentBlob.Kind.PROMPT_SECTIONS, sections);
         var header = CoreJson.object().put("agentId", revision.key().agentId()).put("agentRevision", revision.key().revision())
+                .put("model", plan.request().model())
                 .put("promptPrefixHash", promptHash(plan, true)).put("fullPromptHash", promptHash(plan, false))
                 .put("toolSchemaHash", tools.sha256()).put("promptSectionsBlobHash", blobs.put(prompts))
                 .put("toolSchemasBlobHash", blobs.put(tools));
@@ -109,8 +110,10 @@ final class PromptComposer {
         header.set("loadedSkills", loadedSkills);
         var disclosed = header.putArray("disclosedTools");
         plan.request().tools().forEach(tool -> disclosed.add(tool.name()));
+        long requestSeq = batch.nextSeq();
         batch.add(com.company.hrms.astra.protocol.EventTypes.REQUEST_HEADER, header);
         batch.add(com.company.hrms.astra.protocol.EventTypes.REQUEST_SENT, CoreJson.object());
+        return requestSeq;
     }
 
     private static String promptHash(Plan plan, boolean prefix) {

@@ -18,3 +18,14 @@ export function chatHref({ sessionKey, decisionId } = {}) {
   if (decisionId) query.set('decision', decisionId)
   return CHAT_HASH + '?' + query
 }
+
+const TRACE_HASH = '#/trace'
+
+export function traceSelection(hash) {
+  if (!hash.startsWith(TRACE_HASH + '?')) return ''
+  return recordKey(new URLSearchParams(hash.slice(TRACE_HASH.length + 1)).get('session'))
+}
+
+export function traceHref(sessionKey) {
+  return sessionKey ? TRACE_HASH + '?' + new URLSearchParams({ session: sessionKey }) : TRACE_HASH
+}

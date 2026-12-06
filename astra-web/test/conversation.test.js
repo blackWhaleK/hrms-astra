@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ApiError, createApi } from '../src/api.js'
-import { chatHref, chatSelection } from '../src/chatRoute.js'
+import { chatHref, chatSelection } from '../src/sessionRoutes.js'
 import { appendDelta, messageKinds, pendingPreviews } from '../src/conversation.js'
 import { subscribeToSession } from '../src/sessionStream.js'
 

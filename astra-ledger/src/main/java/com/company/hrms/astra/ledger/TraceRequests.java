@@ -15,7 +15,8 @@ final class TraceRequests {
     private TraceRequests() {
     }
 
-    static Trace.RequestHeader project(Event event, Map<String, ContentBlob> blobs) {
+    static Trace.RequestHeader project(Event event, Map<String, ContentBlob> blobs, Trace.Usage usage,
+                                       Trace.MessageContext messages) {
         JsonNode data = event.data();
         Trace.Hashes hashes = new Trace.Hashes(text(data, "promptPrefixHash"), text(data, "fullPromptHash"),
                 text(data, "toolSchemaHash"), text(data, "promptSectionsBlobHash"), text(data, "toolSchemasBlobHash"));
@@ -23,7 +24,8 @@ final class TraceRequests {
         JsonNode toolsBlob = blob(event.seq(), hashes.toolSchemasBlobHash(), ContentBlob.Kind.TOOL_SCHEMAS, blobs);
         return new Trace.RequestHeader(text(data, "agentId"), data.path(LedgerFields.AGENT_REVISION).intValue(),
                 hashes, promptParts(promptBlob == null ? data.path("promptSections") : promptBlob),
-                toolNames(data.path("disclosedTools")), skills(data.path("loadedSkills")), schemas(toolsBlob));
+                toolNames(data.path("disclosedTools")), skills(data.path("loadedSkills")), schemas(toolsBlob),
+                text(data, "model"), usage, messages);
     }
 
     private static JsonNode blob(long seq, String reference, ContentBlob.Kind kind, Map<String, ContentBlob> blobs) {

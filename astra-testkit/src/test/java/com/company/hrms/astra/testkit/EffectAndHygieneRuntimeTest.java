@@ -128,7 +128,8 @@ class EffectAndHygieneRuntimeTest {
         fixture.model.then(request -> {
             assertThat(request.messages()).last().isInstanceOfSatisfying(ModelMessage.User.class,
                     user -> assertThat(user.text()).contains("tool_call_as_text"));
-            return new ModelResponse(new ModelMessage.Assistant("被截断", List.of()), ModelResponse.FinishReason.LENGTH, null);
+            return new ModelResponse(new ModelMessage.Assistant("被截断", List.of()), ModelResponse.FinishReason.LENGTH,
+                    new ModelResponse.Usage(27, 6));
         });
         assertThat(fixture.run()).isEqualTo(StepOutcome.TURN_ENDED);
         assertThat(fixture.model.requests()).hasSize(2);
@@ -136,6 +137,15 @@ class EffectAndHygieneRuntimeTest {
         assertThat(fixture.payloads(STEP_END)).extracting(node -> node.path("step").asInt()).containsExactly(1, 2);
         assertThat(fixture.streamed).isEmpty();
         assertThat(fixture.payloads(ASSISTANT_MESSAGE).stream().filter(data -> data.has("correction"))).hasSize(1);
+        var usage = fixture.runtime.snapshot().events().stream().map(row -> row.event())
+                .filter(event -> COST_LEDGER.equals(event.type())).findFirst().orElseThrow();
+        long requestSeq = usage.data().path("requestSeq").asLong();
+        assertThat(usage.sourceEventSeqs()).containsExactly(requestSeq);
+        assertThat(usage.register()).isNull();
+        assertThat(usage.data().path("model").asText()).isEqualTo("model-v3");
+        var trace = ConversationRuntimeTest.trace(fixture);
+        assertThat(trace.entries().get((int) requestSeq - 1).request().usage().inputTokens()).isEqualTo(27);
+        assertThat(trace.entries().get((int) usage.seq() - 1).context().step()).isEqualTo(2);
         fixture.enqueue("2", InboxManager.Kind.PROMPT, "重新查询");
         fixture.model.then(new ModelResponse(new ModelMessage.Assistant("又截断", List.of()), ModelResponse.FinishReason.LENGTH, null));
         fixture.model.then(says("完整答复"));

@@ -5,6 +5,7 @@ import com.company.hrms.astra.core.InboxManager;
 import com.company.hrms.astra.spi.hrms.HrmsGateway;
 import com.company.hrms.astra.spi.loop.StepOutcome;
 import com.company.hrms.astra.spi.model.ModelMessage;
+import com.company.hrms.astra.spi.model.ModelResponse;
 import com.company.hrms.astra.spi.prompt.PromptSection;
 import com.company.hrms.astra.spi.skill.ActivationMode;
 import com.company.hrms.astra.spi.skill.SkillDef;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.stream.IntStream;
 
 import static com.company.hrms.astra.protocol.EventTypes.COMPACTION_SUMMARY;
+import static com.company.hrms.astra.protocol.EventTypes.REQUEST_HEADER;
 import static com.company.hrms.astra.protocol.EventTypes.TOOL_RESULT;
 import static com.company.hrms.astra.testkit.ConversationRuntimeTest.trace;
 import static com.company.hrms.astra.testkit.RuntimeFixture.*;
@@ -60,7 +62,8 @@ class DisclosureRuntimeTest {
         fixture.coldRestart();
         fixture.model.then(request -> {
             assertThat(request.tools()).isEmpty();
-            return says("员工需要查询休假");
+            var summary = says("员工需要查询休假");
+            return new ModelResponse(summary.message(), summary.finishReason(), new ModelResponse.Usage(41, 3));
         });
         fixture.model.then(request -> {
             assertThat(request.messages()).containsExactly(new ModelMessage.User("先前对话摘要：员工需要查询休假"));
@@ -68,5 +71,13 @@ class DisclosureRuntimeTest {
         });
         assertThat(fixture.run()).isEqualTo(StepOutcome.TURN_ENDED);
         assertThat(fixture.payloads(COMPACTION_SUMMARY)).hasSize(1);
+        var entries = trace(fixture).entries();
+        var requests = entries.stream().filter(entry -> REQUEST_HEADER.equals(entry.event().type())).toList();
+        var summary = entries.stream().filter(entry -> COMPACTION_SUMMARY.equals(entry.event().type())).findFirst().orElseThrow();
+        assertThat(requests.get(0).request().messages().compaction()).isTrue();
+        assertThat(requests.get(0).request().usage().inputTokens()).isEqualTo(41);
+        assertThat(requests.get(1).request().messages().fromSeq()).isEqualTo(summary.event().seq());
+        assertThat(requests.get(1).request().usage()).isNull();
+        assertThat(summary.message().text()).isEqualTo("先前对话摘要：员工需要查询休假");
     }
 }

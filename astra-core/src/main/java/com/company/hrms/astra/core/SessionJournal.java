@@ -122,14 +122,22 @@ final class SessionJournal {
             add(new Body(type, data, Origin.SYSTEM, Trust.TRUSTED), null, null, null);
         }
 
+        void add(String type, JsonNode data, List<Long> sources) {
+            add(new Body(type, data, Origin.SYSTEM, Trust.TRUSTED), null, null, null, sources);
+        }
+
         void register(String type, Register cell, JsonNode data) {
             add(new Body(type, data, Origin.SYSTEM, Trust.TRUSTED), cell, null, null);
         }
 
         void add(Body body, Register cell, Actor actor, byte[] detailsEnc) {
+            add(body, cell, actor, detailsEnc, List.of());
+        }
+
+        private void add(Body body, Register cell, Actor actor, byte[] detailsEnc, List<Long> sources) {
             var event = new Event(identity.sessionKey(), nextSeq(), body.type(), Event.MAIN_LANE, body.origin(),
                     body.trust(), cell == null ? null : cell.name(), cell == null ? null : cell.key(),
-                    List.of(), body.type().startsWith("x/") || body.type().equals("inbox"), body.data(), null,
+                    sources, body.type().startsWith("x/") || body.type().equals("inbox"), body.data(), null,
                     actor == null ? identity.actor() : actor, clock.instant());
             state = Reducer.reduce(state, event);
             events.add(new EventStore.PendingEvent(event, detailsEnc));

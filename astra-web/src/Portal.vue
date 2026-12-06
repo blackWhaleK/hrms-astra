@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import ChatView from './components/ChatView.vue'
 import ApprovalsView from './components/ApprovalsView.vue'
 import IdentitySelect from './components/IdentitySelect.vue'
+import TraceView from './components/TraceView.vue'
 import WorkbenchView from './components/WorkbenchView.vue'
 import { usePortalIdentity } from './composables/usePortalIdentity.js'
 import { usePortalNavigation } from './composables/usePortalNavigation.js'
@@ -12,11 +13,11 @@ const {
   embedded, profile, choices, status, streamStatus, pendingApprovals, switcherVisible, retry, selectIdentity,
   refreshPendingApprovals,
 } = usePortalIdentity()
-const { views, activeView, selection, clearChatSelection } = usePortalNavigation(embedded, profile)
+const { views, activeView, selection, traceSessionKey, clearSessionSelection } = usePortalNavigation(embedded, profile)
 const clientId = newCommandId()
 
 function switchIdentity(rlzyId) {
-  clearChatSelection()
+  clearSessionSelection()
   selectIdentity(rlzyId)
 }
 
@@ -97,6 +98,7 @@ const streamLabel = computed(() => ({
             :rlzy-id="profile.rlzy_id"
             :client-id="clientId"
             :selection="selection"
+            :show-trace="!embedded"
           />
           <ApprovalsView
             v-else-if="activeView.key === 'approvals'"
@@ -106,7 +108,13 @@ const streamLabel = computed(() => ({
             :stream-status="streamStatus"
             @changed="refreshPendingApprovals"
           />
-          <WorkbenchView v-else :key="profile.rlzy_id" :active-view="activeView.key" />
+          <TraceView
+            v-else-if="activeView.key === 'trace'"
+            :key="profile.rlzy_id"
+            :session-key="traceSessionKey"
+            :rlzy-id="profile.rlzy_id"
+          />
+          <WorkbenchView v-else />
         </template>
 
         <section v-else class="surface access-state" aria-labelledby="access-title">

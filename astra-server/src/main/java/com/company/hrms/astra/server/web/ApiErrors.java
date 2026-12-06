@@ -21,6 +21,8 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.Map;
 
+import static com.company.hrms.astra.server.session.SessionViews.TRACE_FAULT_SEQ;
+
 /** 将服务错误映射到固定文案，只记录可信关联字段。线程安全。 */
 @RestControllerAdvice
 public final class ApiErrors {
@@ -51,7 +53,11 @@ public final class ApiErrors {
             case E_LEDGER_INTEGRITY -> "会话数据完整性校验失败";
             case E_SEAM_MISSING -> "服务暂不可用";
         };
-        return ResponseEntity.status(status).body(report(request, code, message));
+        var report = report(request, code, message);
+        if (code == ErrorCode.E_LEDGER_INTEGRITY && failure.detail().get(TRACE_FAULT_SEQ) instanceof Long seq) {
+            report = new Failure(report.code(), report.message(), report.traceId(), Map.of(TRACE_FAULT_SEQ, seq));
+        }
+        return ResponseEntity.status(status).body(report);
     }
 
     @ExceptionHandler({HttpMessageNotReadableException.class, ServletRequestBindingException.class,

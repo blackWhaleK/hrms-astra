@@ -104,6 +104,7 @@ class ServerIntegrationTest {
                     .doesNotContain("net_pay", "gross_pay", "00000000009");
             verifyDetailsAndTrace(client, session);
             verifyReplayAndCancellation(client, reader, session, result, gateway);
+            verifyTraceTampering(client, session, key, JdbcClient.create(application.getBean(javax.sql.DataSource.class)));
         }
     }
 
@@ -525,8 +526,9 @@ class ServerIntegrationTest {
                 .doesNotContain("gross_pay", "net_pay", details.at("/uiDetails/net_pay").asText());
         var trace = client.get(session + "/trace", EMPLOYEE, 200);
         assertThat(trace.path("integrityStatus").asText()).isEqualTo("VERIFIED");
-        assertThat(trace.toString()).contains("promptSections", "toolSchemas", "core.safety", "hr_payslip")
-                .doesNotContain("gross_pay", "net_pay");
+        assertThat(trace.toString()).contains("promptSections", "toolSchemas", "core.safety", "hr_payslip",
+                        "受保护的工具结果")
+                .doesNotContain("gross_pay", "net_pay", "rawArguments", "argsPreview", "\"uiDetails\"", "detailsEnc");
         var requests = new ArrayList<JsonNode>();
         trace.path("entries").forEach(entry -> {
             if (entry.path("request").isObject()) {
@@ -537,7 +539,40 @@ class ServerIntegrationTest {
             assertThat(request.path("agentRevision").asInt()).isEqualTo(1);
             assertThat(request.at("/promptSections/0/text").asText()).isNotBlank();
             assertThat(request.path("toolSchemas")).isNotEmpty();
+            assertThat(request.path("model").asText()).isNotBlank();
+            assertThat(request.at("/usage/inputTokens").asLong()).isEqualTo(32);
+            assertThat(request.at("/usage/outputTokens").asLong()).isEqualTo(7);
         });
+        var entries = trace.path("entries");
+        for (var row : entries) {
+            if (!row.path("request").isObject()) {
+                continue;
+            }
+            int costSeq = row.at("/request/usage/settledSeq").asInt();
+            assertThat(entries.path(costSeq - 1).at("/event/sourceEventSeqs/0").asLong())
+                    .isEqualTo(row.at("/event/seq").asLong());
+        }
+    }
+
+    private static void verifyTraceTampering(Api client, String session, String key, JdbcClient db) throws Exception {
+        long requestSeq = db.sql("""
+                SELECT MIN(seq) FROM events WHERE session_key = :key AND type = 'request/header'
+                """).param("key", key).query(Long.class).single();
+        assertThat(db.sql("""
+                UPDATE content_blobs SET payload = '[]'::jsonb
+                WHERE sha256_hex = (SELECT data ->> 'promptSectionsBlobHash' FROM events WHERE session_key = :key AND seq = :seq)
+                """).param("key", key).param("seq", requestSeq).update()).isEqualTo(1);
+        assertThat(client.get(session + "/trace", EMPLOYEE, 409).at("/detail/faultSeq").asLong()).isEqualTo(requestSeq);
+
+        assertThat(db.sql("""
+                UPDATE events SET data = data || '{"private":"TAMPERED_PAYLOAD"}'::jsonb
+                WHERE session_key = :key AND seq = 1
+                """).param("key", key).update()).isEqualTo(1);
+        var failure = client.get(session + "/trace", EMPLOYEE, 409);
+        assertThat(failure.path("code").asText()).isEqualTo("E_LEDGER_INTEGRITY");
+        assertThat(failure.path("detail")).isEqualTo(JSON.createObjectNode().put("faultSeq", 1));
+        assertThat(failure.toString()).doesNotContain("TAMPERED_PAYLOAD", "entries", "promptSections");
+        assertThat(client.get(session + "/trace", ADMIN, 403).has("detail")).isFalse();
     }
 
     private static void verifyReplayAndCancellation(Api client, Api reader, String session, StreamResult first,

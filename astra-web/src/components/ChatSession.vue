@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useConversation } from '../composables/useConversation.js'
+import { traceHref } from '../sessionRoutes.js'
 import ChatTimeline from './ChatTimeline.vue'
 import MessageComposer from './MessageComposer.vue'
 
@@ -10,6 +11,7 @@ const props = defineProps({
   rlzyId: { type: String, required: true },
   clientId: { type: String, required: true },
   agentNames: { type: Map, required: true },
+  showTrace: { type: Boolean, default: false },
 })
 const { summary, timeline, previews, runState, status, error, forbidden, loading, load, send, cancel } =
   useConversation(props.rlzyId, props.sessionKey)
@@ -25,7 +27,10 @@ const agent = computed(() => props.agentNames.get(summary.value?.agentId) ?? sum
         <h2>{{ summary.title }}</h2>
         <p v-if="agent" class="section-note">{{ agent }}</p>
       </div>
-      <span class="state-pill" :data-state="runState" role="status">{{ states[runState] }}</span>
+      <div class="inline-controls">
+        <span class="state-pill" :data-state="runState" role="status">{{ states[runState] }}</span>
+        <a v-if="showTrace" class="context-link" :href="traceHref(sessionKey)">查看 Trace</a>
+      </div>
     </header>
     <p v-if="connections[status]" class="chat-connection section-note" role="status">{{ connections[status] }}</p>
     <p v-if="error" class="chat-connection form-error" role="alert">{{ error }}</p>

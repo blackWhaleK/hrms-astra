@@ -86,6 +86,10 @@ final class MockOpenAiGateway implements AutoCloseable {
             frames.add(frame(JSON.createObjectNode().put("content", "制度、档案和工资条。"), null));
             frames.add(frame(JSON.createObjectNode(), "stop"));
         }
+        var usage = JSON.createObjectNode().put("id", "fixture-chat").put("model", "fixture-model");
+        usage.putArray("choices");
+        usage.putObject("usage").put("prompt_tokens", 32).put("completion_tokens", 7).put("total_tokens", 39);
+        frames.add(usage);
         sendFrames(exchange, frames);
     }
 

@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import static com.company.hrms.astra.ledger.DecisionReducerTest.decision;
@@ -46,6 +47,10 @@ class ProjectionTest {
             assertThat(progress.summaryText()).isEqualTo("已完成");
         });
         assertThat(timeline.toString()).doesNotContain("argsPreview", "days");
+        var projected = TraceProjector.project(snapshot, Map.of());
+        assertThat(projected.entries().get(4).context().decisionStatus()).isEqualTo(DecisionSnapshot.Status.PENDING);
+        assertThat(projected.entries().get(7).context().toolName()).isEqualTo("hr_leave_apply");
+        assertThat(projected.toString()).doesNotContain("argsPreview", "days");
     }
 
     @Test
@@ -82,7 +87,40 @@ class ProjectionTest {
         assertThat(timeline.toString()).doesNotContain("51234", "detailsEnc", "uiDetails");
         assertThat(trace.entries().get(4).context().toolUseId())
                 .isEqualTo(trace.entries().get(3).context().toolUseId()).isEqualTo("call_1");
+        assertThat(trace.entries().get(4).message().text()).contains("受保护");
         assertThat(trace.toString()).doesNotContain("51234", "detailsEnc");
+    }
+
+    @Test
+    void traceProjectsOnlySafeMessageFieldsAndChecksUsageReference() {
+        var assistant = json().put("text", "联系电话 13600009999");
+        assistant.putArray("toolCalls").addObject().put("toolUseId", "call_1")
+                .put("toolName", "hr_leave_apply").put("rawArguments", "PRIVATE_TOOL_INPUT");
+        var valid = usage(5, 4, 4);
+        var mismatched = usage(8, 7, 4);
+        var store = new InMemoryEventStore();
+        var snapshot = store.append(batch(0, pending(start()), pending(turn()), pending(step()),
+                pending(event(4, REQUEST_HEADER, json().put("agentRevision", 3).put("model", "fixture"))),
+                pending(valid), pending(event(6, ASSISTANT_MESSAGE, assistant)),
+                pending(event(7, REQUEST_HEADER, json().put("agentRevision", 3))), pending(mismatched),
+                pending(event(9, STEP_END, json().put("step", 1))),
+                pending(event(10, TURN_END, json().put("turn", 1)))));
+
+        var entries = TraceProjector.project(snapshot, Map.of()).entries();
+        assertThat(entries.get(3).request().model()).isEqualTo("fixture");
+        assertThat(entries.get(3).request().usage()).isEqualTo(new Trace.Usage(12, 0, 5));
+        assertThat(entries.get(4).event().sourceEventSeqs()).containsExactly(4L);
+        assertThat(entries.get(5).message().text()).isEqualTo("联系电话 ****");
+        assertThat(entries.get(5).message().tools()).containsExactly(new Trace.ToolReference("call_1", "hr_leave_apply"));
+        assertThat(entries.get(6).request().usage()).isNull();
+        assertThat(entries.toString()).doesNotContain("PRIVATE_TOOL_INPUT", "13600009999");
+    }
+
+    private static Event usage(long seq, long requestSeq, long sourceSeq) {
+        Event base = event(seq, COST_LEDGER, json().put("requestSeq", requestSeq)
+                .put("model", "fixture").put("inputTokens", 12).put("outputTokens", 0));
+        return new Event(KEY, seq, COST_LEDGER, base.lane(), base.origin(), base.trust(), null, null,
+                List.of(sourceSeq), false, base.data(), null, ACTOR, base.at());
     }
 
     @Test

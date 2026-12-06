@@ -41,7 +41,11 @@ final class ModelStep {
                 return StepOutcome.RUNNING;
             });
         }
-        var accepted = journal.update(batch -> accept(batch, response, compact));
+        var accepted = journal.update(batch -> {
+            // 用量与响应处理同批提交。纠偏、压缩和取消也可能消耗实际网关用量。
+            recordUsage(batch, plan, response.usage());
+            return accept(batch, response, compact);
+        });
         // 格式纠偏和取消时丢弃未验收的推理正文，避免客户端看到随后作废的输出。
         if (accepted.assistantSeq() > 0 && !chunks.isEmpty()) {
             ports.textDeltas().accept(accepted.assistantSeq(), List.copyOf(chunks));
@@ -49,7 +53,7 @@ final class ModelStep {
         return accepted.outcome();
     }
 
-    private PromptComposer.Plan plan(SessionJournal.Batch batch, boolean compact) {
+    private PlannedRequest plan(SessionJournal.Batch batch, boolean compact) {
         var identity = journal.identity();
         var revision = ports.revisions().resolve(identity.agentId(), batch.prior());
         List<ModelMessage> history = ModelHistory.read(batch.prior());
@@ -61,8 +65,16 @@ final class ModelStep {
                     List.of(), false);
             plan = new PromptComposer.Plan(request, java.util.Map.of(), java.util.Map.of());
         }
-        PromptComposer.record(batch, revision, plan, ports.blobs());
-        return plan;
+        return new PlannedRequest(plan.request(), PromptComposer.record(batch, revision, plan, ports.blobs()));
+    }
+
+    private static void recordUsage(SessionJournal.Batch batch, PlannedRequest plan, ModelResponse.Usage usage) {
+        if (usage == null) {
+            return;
+        }
+        var data = CoreJson.object().put("requestSeq", plan.seq()).put("model", plan.request().model())
+                .put("inputTokens", usage.inputTokens()).put("outputTokens", usage.outputTokens());
+        batch.add(COST_LEDGER, data, List.of(plan.seq()));
     }
 
     private static Accepted accept(SessionJournal.Batch batch, ModelResponse response, boolean compact) {
@@ -153,6 +165,9 @@ final class ModelStep {
 
     record Ports(RevisionPinResolver revisions, PromptComposer prompts, ContentBlobStore blobs,
                  ModelAdapter model, BiConsumer<Long, List<String>> textDeltas) {
+    }
+
+    private record PlannedRequest(ModelRequest request, long seq) {
     }
 
     private record Accepted(StepOutcome outcome, long assistantSeq) {

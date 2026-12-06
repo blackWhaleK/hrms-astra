@@ -1,7 +1,7 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { approvalLabel, toolLabel } from '../approvalStatus.js'
-import { chatHref } from '../chatRoute.js'
+import { chatHref } from '../sessionRoutes.js'
 
 const props = defineProps({
   item: { type: Object, required: true },
