@@ -87,19 +87,24 @@ final class EffectRuntime {
     }
 
     private Execution recover(ToolExecution invocation, Intent intent) {
-        // 恢复只查原意图的幂等键，绝不会再次执行 handler。
-        var lookup = new HrmsGateway.ReceiptLookup(journal.identity().actor().rlzyId(),
-                invocation.tool().operation(), intent.effectId());
-        Optional<HrmsGateway.WriteReceipt> receipt;
-        try {
-            receipt = gateway.findReceiptByIdempotencyKey(lookup);
-        } catch (RuntimeException failure) {
-            receipt = Optional.empty();
-        }
-        return receipt.isPresent()
+        return receipt(invocation, intent).isPresent()
                 ? new Execution(Outcome.OK, new ToolResult("原业务单据已核验。", Trust.TRUSTED, null), intent)
                 : new Execution(Outcome.UNKNOWN, new ToolResult("上一笔申请结果尚未确认，须核验或对账。",
                         Trust.TRUSTED, null), intent);
+    }
+
+    private Optional<HrmsGateway.WriteReceipt> receipt(ToolExecution invocation, Intent intent) {
+        var operation = invocation.tool().operation();
+        if (operation == null) {
+            // 没有已知查单端口时保留 UNKNOWN 与围栏，禁止猜测业务域或重新发写请求。
+            return Optional.empty();
+        }
+        var lookup = new HrmsGateway.ReceiptLookup(journal.identity().actor().rlzyId(), operation, intent.effectId());
+        try {
+            return gateway.findReceiptByIdempotencyKey(lookup);
+        } catch (RuntimeException failure) {
+            return Optional.empty();
+        }
     }
 
     void settle(SessionJournal.Batch batch, ToolExecution invocation, Execution execution) {

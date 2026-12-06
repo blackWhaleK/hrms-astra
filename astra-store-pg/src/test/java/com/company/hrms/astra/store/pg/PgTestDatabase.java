@@ -65,6 +65,10 @@ final class PgTestDatabase implements AutoCloseable {
         }
     }
 
+    PGSimpleDataSource dataSource() {
+        return dataSource;
+    }
+
     PgEventStore eventStore() {
         return context.getBean(PgEventStore.class);
     }

@@ -7,6 +7,7 @@ import com.company.hrms.astra.protocol.Sha256;
 import com.company.hrms.astra.spi.SpiChecks;
 import com.company.hrms.astra.spi.skill.ActivationMode;
 import com.company.hrms.astra.spi.skill.SkillDef;
+import com.company.hrms.astra.store.pg.approval.PgApprovalStore;
 import com.company.hrms.astra.store.pg.mapper.ExtensionCatalogMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -24,16 +25,21 @@ public final class PgExtensionCatalog {
 
     private final ExtensionCatalogMapper mapper;
     private final TransactionTemplate transactions;
+    private final PgApprovalStore approvals;
 
-    PgExtensionCatalog(ExtensionCatalogMapper mapper, PlatformTransactionManager manager) {
+    PgExtensionCatalog(ExtensionCatalogMapper mapper, PlatformTransactionManager manager, PgApprovalStore approvals) {
         this.mapper = mapper;
+        this.approvals = approvals;
         transactions = new TransactionTemplate(manager);
     }
 
     public void setPluginEnabled(String pluginId, boolean enabled, String rlzyId) {
         SpiChecks.text(pluginId, "pluginId");
         SpiChecks.text(rlzyId, "rlzy_id");
-        mapper.setPluginEnabled(pluginId, enabled, rlzyId);
+        approvals.changeExtension(() -> {
+            mapper.setPluginEnabled(pluginId, enabled, rlzyId);
+            return null;
+        });
     }
 
     public boolean pluginEnabled(String pluginId) {
@@ -74,7 +80,7 @@ public final class PgExtensionCatalog {
     }
 
     public int publishTool(ToolSpec tool, Publication publication) {
-        return inTransaction(() -> {
+        return approvals.changeExtension(() -> {
             mapper.ensureTool(tool, publication.rlzyId());
             requireLocked(mapper.lockTool(tool.toolName()));
             int revision = mapper.nextToolRevision(tool.toolName());
@@ -93,16 +99,31 @@ public final class PgExtensionCatalog {
     }
 
     public void activateTool(String toolName, int revision, String rlzyId) {
-        var target = tool(toolName, revision).orElseThrow(PgExtensionCatalog::missing);
-        requireReadOnly(target.toolName(), target.metaSpec());
-        requireRevision(mapper.activateTool(toolName, revision, rlzyId));
+        approvals.changeExtension(() -> {
+            var target = tool(toolName, revision).orElseThrow(PgExtensionCatalog::missing);
+            requireDeclarativePolicy(target.toolName(), target.metaSpec(), target.httpSpec());
+            requireRevision(mapper.activateTool(toolName, revision, rlzyId));
+            return null;
+        });
+    }
+
+    public void setToolEnabled(String toolName, boolean enabled, String rlzyId) {
+        approvals.changeExtension(() -> {
+            requireRevision(mapper.setToolEnabled(toolName, enabled, rlzyId));
+            if (enabled) {
+                var target = activeTool(toolName).orElseThrow(PgExtensionCatalog::missing);
+                requireDeclarativePolicy(target.toolName(), target.metaSpec(), target.httpSpec());
+            }
+            return null;
+        });
     }
 
     public void initializeAgent(AgentHeader agent, AgentSpec spec, Publication publication) {
-        transactions.executeWithoutResult(tx -> {
+        approvals.changeExtension(() -> {
             if (mapper.ensureAgent(agent, publication.rlzyId()) == 1) {
                 mapper.insertAgent(agent.agentId(), 1, spec, publication);
             }
+            return null;
         });
     }
 
@@ -111,7 +132,7 @@ public final class PgExtensionCatalog {
     }
 
     public int publishAgent(AgentHeader agent, AgentSpec spec, Publication publication) {
-        return inTransaction(() -> {
+        return approvals.changeExtension(() -> {
             mapper.ensureAgent(agent, publication.rlzyId());
             requireLocked(mapper.lockAgent(agent.agentId()));
             int revision = mapper.nextAgentRevision(agent.agentId());
@@ -134,7 +155,17 @@ public final class PgExtensionCatalog {
     }
 
     public void activateAgent(String agentId, int revision, String rlzyId) {
-        requireRevision(mapper.activateAgent(agentId, revision, rlzyId));
+        approvals.changeExtension(() -> {
+            requireRevision(mapper.activateAgent(agentId, revision, rlzyId));
+            return null;
+        });
+    }
+
+    public void setAgentEnabled(String agentId, boolean enabled, String rlzyId) {
+        approvals.changeExtension(() -> {
+            requireRevision(mapper.setAgentEnabled(agentId, enabled, rlzyId));
+            return null;
+        });
     }
 
     public void saveDraft(ConfigType type, String id, JsonNode specification, String rlzyId) {
@@ -150,6 +181,11 @@ public final class PgExtensionCatalog {
 
     public <T> T inTransaction(Supplier<T> action) {
         return transactions.execute(tx -> action.get());
+    }
+
+    /** 冻结 Agent 的工具和 Skill 时共用审批锁，避免在发布过程中读到过期的扩展开关。 */
+    public <T> T inApprovalConfigurationTransaction(Supplier<T> action) {
+        return approvals.inConfigurationTransaction(action);
     }
 
     private static Optional<SkillVersion> verifiedSkill(SkillVersion version) {
@@ -179,11 +215,15 @@ public final class PgExtensionCatalog {
         return new AstraException(ErrorCode.E_SEAM_MISSING, "扩展配置或修订不存在");
     }
 
-    private static void requireReadOnly(String toolName, JsonNode metadata) {
-        if (!toolName.startsWith("ext_hr_") || !metadata.path("readOnly").asBoolean(false)
-                || metadata.path("outward").asBoolean(true) || metadata.path("destructive").asBoolean(true)
+    private static void requireDeclarativePolicy(String toolName, JsonNode metadata, JsonNode http) {
+        boolean readOnly = metadata.path("readOnly").asBoolean(false);
+        boolean outward = metadata.path("outward").asBoolean(false);
+        if (!toolName.startsWith("ext_hr_") || !metadata.path("readOnly").isBoolean()
+                || !metadata.path("outward").isBoolean() || readOnly == outward
+                || (outward && !"POST".equals(http.path("method").asText()))
+                || !metadata.path("destructive").isBoolean() || metadata.path("destructive").asBoolean()
                 || !Set.of("L1", "L2", "L3").contains(metadata.path("sensitivity").asText())) {
-            throw new AstraException(ErrorCode.E_FORBIDDEN, "仅可发布或启用 L1 至 L3 的声明式只读工具");
+            throw new AstraException(ErrorCode.E_FORBIDDEN, "声明式工具必须为 L1 至 L3 只读或非破坏性外部写入");
         }
     }
 
@@ -246,7 +286,7 @@ public final class PgExtensionCatalog {
         }
     }
 
-    /** 待发布声明式工具 JSON 快照，在持久化入口拒绝写工具。 */
+    /** 待发布声明式工具 JSON 快照，持久化入口校验安全元数据。 */
     public record ToolSpec(String toolName, String displayName, String description, JsonNode inputSchema,
                            JsonNode metaSpec, JsonNode httpSpec, String policyHash) {
         public ToolSpec {
@@ -257,7 +297,7 @@ public final class PgExtensionCatalog {
             inputSchema = SpiChecks.jsonObject(inputSchema, "tool.inputSchema");
             metaSpec = SpiChecks.jsonObject(metaSpec, "tool.metaSpec");
             httpSpec = SpiChecks.jsonObject(httpSpec, "tool.httpSpec");
-            requireReadOnly(toolName, metaSpec);
+            requireDeclarativePolicy(toolName, metaSpec, httpSpec);
         }
 
         @Override public JsonNode inputSchema() { return inputSchema.deepCopy(); }

@@ -24,6 +24,8 @@ import java.util.UUID;
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 public final class RlzyIdentityFilter extends OncePerRequestFilter {
     public static final String TRACE_ID = RlzyIdentityFilter.class.getName() + ".traceId";
+    private static final String ADMIN_PREFIX = "/api/v1/admin/";
+    private static final String ADMIN_ROLE = "ADMIN";
     private static final String IDENTITY = RlzyIdentityFilter.class.getName() + ".identity";
 
     private final IdentityDirectory directory;
@@ -75,6 +77,11 @@ public final class RlzyIdentityFilter extends OncePerRequestFilter {
             return;
         }
         request.setAttribute(IDENTITY, resolved);
+        if (request.getServletPath().startsWith(ADMIN_PREFIX) && !resolved.actor().roles().contains(ADMIN_ROLE)) {
+            // 管理端授权以过滤器从可信身份目录解析出的角色为准。
+            reject(request, response, HttpStatus.FORBIDDEN, ErrorCode.E_FORBIDDEN, "当前身份无权操作管理资源");
+            return;
+        }
         chain.doFilter(request, response);
     }
 

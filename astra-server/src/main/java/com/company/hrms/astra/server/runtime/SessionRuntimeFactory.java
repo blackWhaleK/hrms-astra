@@ -1,5 +1,6 @@
 package com.company.hrms.astra.server.runtime;
 
+import com.company.hrms.astra.core.ApprovalRouter;
 import com.company.hrms.astra.core.RevisionPinResolver;
 import com.company.hrms.astra.core.SessionRuntime;
 import com.company.hrms.astra.ledger.EventStore;
@@ -16,7 +17,6 @@ import com.company.hrms.astra.store.pg.mapper.SessionMapper.Summary;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
-import java.util.Optional;
 
 /** 将 PG 和本地发布端口接入内核。控制命令和租约推进在 JVM 内共享同一预演锁。 */
 @Component
@@ -25,9 +25,10 @@ public final class SessionRuntimeFactory {
     private final SessionUpdates updates;
 
     public SessionRuntimeFactory(PgEventStore store, RevisionPinResolver versions, PgContentBlobStore blobs,
-                                 ModelAdapter model, HrmsGateway gateway, Aes256Gcm cipher, SessionUpdates updates) {
+                                 ModelAdapter model, HrmsGateway gateway, Aes256Gcm cipher, SessionUpdates updates,
+                                 ApprovalRouter approvals) {
         ports = new SessionRuntime.Services(store, versions, blobs, model, gateway,
-                request -> Optional.empty(), cipher, Clock.systemUTC());
+                approvals, cipher, Clock.systemUTC());
         this.updates = updates;
     }
 

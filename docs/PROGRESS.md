@@ -8,7 +8,7 @@
 ## 当前状态概览
 
 - **当前所处里程碑**：`M2：后台可配审批组、受控写操作与跨副本恢复`
-- **下一步待办任务**：`M2-1：实现审批组、成员和优先级路由规则管理`
+- **下一步待办任务**：`M2-2：启用 HR 写工具并联调审批挂起与恢复`
 - **基础设施状态**：JDK 17、Maven 3.10、OrbStack PostgreSQL 16.16 与 Elasticsearch 7.17.24、`docker-compose.yml`、`.env` 已就绪
 
 ---
@@ -44,7 +44,10 @@
   - [x] PostgreSQL、ES7 与模拟 OpenAI HTTP 端到端验收和可执行 JAR 核验
 
 ### M2：后台可配审批组、受控写操作与跨副本恢复
-- [ ] **M2-1**：实现审批组、组成员与优先级路由规则管理服务及启动完整性自检
+- [x] **M2-1**：实现审批组、组成员与优先级路由规则管理服务及启动完整性自检
+  - [x] 审批配置 Mapper、原子审计与优先级路由
+  - [x] 扩展变更覆盖校验、mock 种子与启动自检
+  - [x] 管理员 API 与全量验收
 - [ ] **M2-2**：启用 `hr_leave_apply`（请假申请）、`hr_attendance_correction_apply`（补卡申请）及其余写工具，打通 `PARKED` 挂起与审批同意/驳回后的 `approval-resume` 续跑
 - [ ] **M2-3**：实现基于 PostgreSQL `LISTEN / NOTIFY` 的多副本 SSE 实时广播与唤醒机制
 - [ ] **M2-4**：实现写操作超时幂等查单（`findReceiptByIdempotencyKey`）、`UncertainEffectFence` 拦截与管理员人工对账接口，完成故障注入恢复测试
@@ -119,3 +122,6 @@
 | 2026-12-06 | M1-5 会话与投影 | MyBatis 按所有者查询会话，读账本时复核首事件的身份和 Agent。Timeline 隐藏敏感数据，Trace 加载内容寻址快照，明细按原会话与序号认证解密 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-server -am test` 通过 |
 | 2026-12-06 | M1-5 调度与 SSE | 驱动在 PG 租约下推进，饱和时通过持久化 inbox 扫描恢复唤醒。SSE 通过独立发布端口接收提交及已验收增量，按游标重放账本 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-server -am test` 通过 |
 | 2026-12-06 | M1-5 全量验收 | 仅同步仍采用旧出厂角色的 v1 Agent 入口元数据，配置管理员在身份与 Mock 网关使用同一范围。真实 HTTP 验证身份优先级、会话隔离、inbox 幂等、制度/档案/工资条、SSE 游标重放、取消、本人解密和完整 Trace | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 通过，177 个测试，零编译警告、失败、错误或跳过。服务及上游打包通过，检查 10 个 JAR，只有 `astra-server` 含 `BOOT-INF`。V1 校验和与 Git 基线一致 |
+| 2026-12-06 | M2-1 审批持久层与路由 | 复用 V1 审批表和审计表。单次查询返回路由与成员快照，按匹配维度数、优先级及规则标识排序 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-store-pg -am test` 通过，PG 模块 16 个测试，零失败、错误或跳过 |
+| 2026-12-06 | M2-1 覆盖校验与 mock 种子 | 区分 Agent 活跃修订与目录覆盖，共用事务锁保护跨副本并发提交。mock 为五个标准写工具预置管理员和 HRBP，启动 Runner 执行后校验覆盖 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-server -am test` 通过，含规则缺失回滚、跨副本并发变更与服务只读回归 |
+| 2026-12-06 | M2-1 管理员 API 与全量验收 | 管理员可搜索、补全人员及维护审批配置，配置提交与审计同事务。失去兜底的请求返回受影响的工具及 Agent。调度在启动自检通过后开始。声明式写工具保留原幂等键，无查单适配时直接进入未知结果围栏 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 通过，185 个测试，零编译警告、失败、错误或跳过。验证真实 HTTP 管理、无外部写工具的非 mock 空 schema 启动和缺失兜底时启动失败，V1 与 Git 基线一致 |

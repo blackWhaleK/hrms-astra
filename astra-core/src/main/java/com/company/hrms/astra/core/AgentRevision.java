@@ -48,10 +48,13 @@ public record AgentRevision(Key key, Model model, String persona, Catalog catalo
         }
     }
 
-    /** 写工具绑定确定的 HRMS 查单业务域，防止恢复时查错接口。 */
+    /** 工具可绑定确定的 HRMS 查单业务域。无查单适配的外部写工具使用未知结果围栏。 */
     public record Tool(ToolDef definition, WriteOperation operation) {
         public Tool {
-            SpiChecks.require(definition != null && definition.meta().readOnly() == (operation == null), "tool.operation");
+            SpiChecks.require(definition != null, "tool.definition");
+            var meta = definition.meta();
+            boolean hasReceiptLookup = operation != null;
+            SpiChecks.require(meta.readOnly() ? !hasReceiptLookup : hasReceiptLookup || meta.outward(), "tool.operation");
         }
     }
 

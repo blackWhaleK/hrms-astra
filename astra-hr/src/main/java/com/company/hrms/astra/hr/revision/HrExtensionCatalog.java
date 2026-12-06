@@ -59,11 +59,27 @@ public final class HrExtensionCatalog implements AgentRevisionSource {
     }
 
     public int publishAgent(AgentDraft draft, Publication publication) {
-        return store.inTransaction(() -> store.publishAgent(draft.agent(), freeze(draft), publication));
+        return store.inApprovalConfigurationTransaction(() -> store.publishAgent(draft.agent(), freeze(draft), publication));
+    }
+
+    public void activateAgent(String agentId, int revision, String rlzyId) {
+        store.activateAgent(agentId, revision, rlzyId);
+    }
+
+    public void setAgentEnabled(String agentId, boolean enabled, String rlzyId) {
+        store.setAgentEnabled(agentId, enabled, rlzyId);
+    }
+
+    public void activateHttpTool(String toolName, int revision, String rlzyId) {
+        store.activateTool(toolName, revision, rlzyId);
+    }
+
+    public void setHttpToolEnabled(String toolName, boolean enabled, String rlzyId) {
+        store.setToolEnabled(toolName, enabled, rlzyId);
     }
 
     void initializeDefaults(List<AgentDraft> drafts, Publication publication, Map<String, List<String>> previousRoles) {
-        store.inTransaction(() -> {
+        store.inApprovalConfigurationTransaction(() -> {
             for (var plugin : tools.plugins()) {
                 for (var skill : plugin.builtInSkills()) {
                     store.initializeSkill(skill.definition(), publication);
@@ -121,8 +137,7 @@ public final class HrExtensionCatalog implements AgentRevisionSource {
         var model = spec.model();
         return new AgentRevision(new AgentRevision.Key(version.agentId(), version.revision()),
                 new AgentRevision.Model(model.primaryModel(), model.streaming(), model.maxSteps()), spec.persona(),
-                new AgentRevision.Catalog(bindings.stream().map(binding -> new AgentRevision.Tool(binding.definition(), null))
-                        .toList(), sections, skills));
+                new AgentRevision.Catalog(bindings.stream().map(RevisionTools.Binding::runtimeTool).toList(), sections, skills));
     }
 
     private List<AgentRevision.Skill> loadSkills(JsonNode bindings) {

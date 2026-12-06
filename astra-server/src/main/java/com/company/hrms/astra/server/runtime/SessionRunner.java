@@ -9,7 +9,10 @@ import com.company.hrms.astra.store.pg.mapper.SessionMapper;
 import com.company.hrms.astra.store.pg.mapper.SessionMapper.Summary;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.availability.AvailabilityChangeEvent;
+import org.springframework.boot.availability.ReadinessState;
 import org.springframework.context.SmartLifecycle;
+import org.springframework.context.event.EventListener;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
@@ -60,6 +63,19 @@ public final class SessionRunner implements SmartLifecycle {
             throw new IllegalArgumentException("租约续期间隔须小于有效期");
         }
         timers.setRemoveOnCancelPolicy(true);
+    }
+
+    @Override
+    public boolean isAutoStartup() {
+        return false;
+    }
+
+    @EventListener
+    void startWhenReady(AvailabilityChangeEvent<ReadinessState> event) {
+        // 启动覆盖自检完成前禁止回放已有会话，避免此节点在启动失败前发出业务写入。
+        if (event.getState() == ReadinessState.ACCEPTING_TRAFFIC && !running) {
+            start();
+        }
     }
 
     @Override

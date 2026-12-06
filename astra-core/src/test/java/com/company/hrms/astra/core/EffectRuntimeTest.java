@@ -11,6 +11,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static com.company.hrms.astra.protocol.EventTypes.*;
@@ -55,6 +56,38 @@ class EffectRuntimeTest {
         assertThat(UncertainEffectFence.blocked(journal.load().state(), invocation)).isFalse();
     }
 
+    @Test
+    void fencesAWriteWithoutAReceiptAdapterAndNeverReplaysItsHandler() {
+        var journal = RevisionPinResolverTest.journal();
+        open(journal);
+        var attempts = new AtomicInteger();
+        var gateway = new Gateway();
+        var service = new DecisionService(journal, request -> Optional.of(route()), Clock.systemUTC());
+        var runtime = new EffectRuntime(journal, gateway, service);
+        var write = new AgentRevision.Tool(tool(false, true, request -> {
+            attempts.incrementAndGet();
+            assertThat(request.effectId()).isNotBlank();
+            throw new IllegalStateException("模拟外部 HTTP 超时");
+        }), null);
+        var invocation = new ToolExecution(write, "call", CoreJson.object(), new ToolExecution.Target("RL01", "args"));
+
+        var first = runtime.execute(invocation);
+        var recovered = runtime.execute(invocation);
+        assertThat(first.outcome()).isEqualTo(EffectRuntime.Outcome.UNKNOWN);
+        assertThat(recovered.outcome()).isEqualTo(EffectRuntime.Outcome.UNKNOWN);
+        assertThat(recovered.intent().effectId()).isEqualTo(first.intent().effectId());
+        assertThat(attempts).hasValue(1);
+        assertThat(gateway.lookup).isNull();
+
+        journal.update(batch -> {
+            runtime.settle(batch, invocation, recovered);
+            batch.add(TOOL_RESULT, CoreJson.object().put("toolUseId", "call"));
+            ProgramCounter.mark(batch, OpState.PhaseKind.TOOLS);
+            return null;
+        });
+        assertThat(UncertainEffectFence.blocked(journal.load().state(), invocation)).isTrue();
+    }
+
     private static void open(SessionJournal journal) {
         var resolver = new RevisionPinResolver();
         resolver.publish(RevisionPinResolverTest.revision(3));
@@ -68,8 +101,12 @@ class EffectRuntimeTest {
     }
 
     private static ToolDef tool(boolean read, ToolHandler handler) {
+        return tool(read, false, handler);
+    }
+
+    private static ToolDef tool(boolean read, boolean outward, ToolHandler handler) {
         return new ToolDef(new ToolSchema(read ? "read" : "write", "操作", CoreJson.object()),
-                new ToolMeta(read, false, false, read ? ReplayPolicy.SAFE : ReplayPolicy.NEVER, Sensitivity.L1,
+                new ToolMeta(read, false, outward, read ? ReplayPolicy.SAFE : ReplayPolicy.NEVER, Sensitivity.L1,
                         Set.of(), read ? Set.of() : Set.of("read"), DeferLoading.EAGER, 2), handler);
     }
 

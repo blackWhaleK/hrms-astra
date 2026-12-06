@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.company.hrms.astra.store.pg.mapper.ApprovalMapper">
+    <resultMap id="group" type="com.company.hrms.astra.store.pg.approval.ApprovalGroup">
+        <constructor>
+            <idArg column="group_id" javaType="string"/>
+            <arg column="name" javaType="string"/>
+            <arg column="description" javaType="string"/>
+            <arg column="enabled" javaType="_boolean"/>
+        </constructor>
+    </resultMap>
+    <resultMap id="member" type="com.company.hrms.astra.store.pg.approval.ApprovalGroup$Member">
+        <constructor>
+            <idArg column="group_id" javaType="string"/>
+            <idArg column="rlzy_id" javaType="string"/>
+            <arg column="user_name" javaType="string"/>
+            <arg column="dept_name" javaType="string"/>
+        </constructor>
+    </resultMap>
+    <resultMap id="rule" type="com.company.hrms.astra.store.pg.approval.ApprovalRule">
+        <constructor>
+            <idArg column="rule_id" javaType="string"/>
+            <arg column="agent_id" javaType="string"/>
+            <arg column="tool_name" javaType="string"/>
+            <arg column="requester_dept_id" javaType="string"/>
+            <arg column="group_id" javaType="string"/>
+            <arg column="priority" javaType="_int"/>
+            <arg column="expires_in_hours" javaType="_int"/>
+            <arg column="forbid_self_approval" javaType="_boolean"/>
+            <arg column="enabled" javaType="_boolean"/>
+        </constructor>
+    </resultMap>
+    <resultMap id="route" type="com.company.hrms.astra.store.pg.mapper.ApprovalMapper$RouteRow">
+        <constructor>
+            <arg column="group_id" javaType="string"/>
+            <arg column="expires_in_hours" javaType="_int"/>
+            <arg column="forbid_self_approval" javaType="_boolean"/>
+            <arg column="members" javaType="list"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.TextListTypeHandler"/>
+        </constructor>
+    </resultMap>
+
+    <select id="lockConfiguration" resultType="boolean" flushCache="true" useCache="false">
+        SELECT TRUE FROM pg_advisory_xact_lock(#{namespace}, #{key})
+    </select>
+
+    <select id="groups" resultMap="group">
+        SELECT group_id, name, description, enabled FROM approval_groups ORDER BY group_id
+    </select>
+
+    <select id="group" resultMap="group">
+        SELECT group_id, name, description, enabled FROM approval_groups WHERE group_id = #{groupId}
+    </select>
+
+    <insert id="insertGroup">
+        INSERT INTO approval_groups (group_id, name, description, enabled, created_by)
+        VALUES (#{group.groupId}, #{group.name}, #{group.description,jdbcType=VARCHAR}, #{group.enabled}, #{rlzyId})
+        ON CONFLICT (group_id) DO NOTHING
+    </insert>
+
+    <update id="updateGroup">
+        UPDATE approval_groups
+        SET name = #{name}, description = #{description,jdbcType=VARCHAR}, enabled = #{enabled}, updated_at = NOW()
+        WHERE group_id = #{groupId}
+    </update>
+
+    <delete id="deleteGroup">
+        DELETE FROM approval_groups WHERE group_id = #{groupId}
+    </delete>
+
+    <select id="members" resultMap="member">
+        SELECT group_id, rlzy_id, user_name, dept_name
+        FROM approval_group_members WHERE group_id = #{groupId} ORDER BY rlzy_id
+    </select>
+
+    <insert id="saveMember">
+        INSERT INTO approval_group_members (group_id, rlzy_id, user_name, dept_name, added_by)
+        VALUES (#{member.groupId}, #{member.rlzyId}, #{member.name}, #{member.deptName,jdbcType=VARCHAR}, #{rlzyId})
+        ON CONFLICT (group_id, rlzy_id) DO UPDATE
+        SET user_name = EXCLUDED.user_name, dept_name = EXCLUDED.dept_name
+    </insert>
+
+    <delete id="deleteMember">
+        DELETE FROM approval_group_members WHERE group_id = #{groupId} AND rlzy_id = #{memberRlzyId}
+    </delete>
+
+    <sql id="ruleRows">
+        SELECT rule_id, agent_id, tool_name, requester_dept_id, group_id, priority, expires_in_hours,
+               forbid_self_approval, enabled
+        FROM approval_rules
+    </sql>
+
+    <select id="rules" resultMap="rule">
+        <include refid="ruleRows"/> ORDER BY priority, rule_id
+    </select>
+
+    <select id="rule" resultMap="rule">
+        <include refid="ruleRows"/> WHERE rule_id = #{ruleId}
+    </select>
+
+    <select id="groupReferenced" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM approval_rules WHERE group_id = #{groupId})
+    </select>
+
+    <insert id="insertRule">
+        INSERT INTO approval_rules (rule_id, agent_id, tool_name, requester_dept_id, group_id, priority,
+                                    expires_in_hours, forbid_self_approval, enabled, updated_by)
+        VALUES (#{rule.ruleId}, #{rule.agentId,jdbcType=VARCHAR}, #{rule.toolName,jdbcType=VARCHAR},
+                #{rule.requesterDeptId,jdbcType=VARCHAR}, #{rule.groupId}, #{rule.priority},
+                #{rule.expiresInHours}, #{rule.forbidSelfApproval}, #{rule.enabled}, #{rlzyId})
+        ON CONFLICT (rule_id) DO NOTHING
+    </insert>
+
+    <update id="updateRule">
+        UPDATE approval_rules
+        SET agent_id = #{rule.agentId,jdbcType=VARCHAR}, tool_name = #{rule.toolName,jdbcType=VARCHAR},
+            requester_dept_id = #{rule.requesterDeptId,jdbcType=VARCHAR}, group_id = #{rule.groupId},
+            priority = #{rule.priority}, expires_in_hours = #{rule.expiresInHours},
+            forbid_self_approval = #{rule.forbidSelfApproval}, enabled = #{rule.enabled},
+            updated_by = #{rlzyId}, updated_at = NOW()
+        WHERE rule_id = #{rule.ruleId}
+    </update>
+
+    <delete id="deleteRule">
+        DELETE FROM approval_rules WHERE rule_id = #{ruleId}
+    </delete>
+
+    <sql id="validMember">
+        m.group_id = r.group_id AND m.rlzy_id ~ '[^[:space:]]'
+    </sql>
+
+    <sql id="usableRule">
+        r.enabled AND g.enabled AND r.expires_in_hours &gt; 0
+        AND EXISTS (SELECT 1 FROM approval_group_members m WHERE <include refid="validMember"/>)
+    </sql>
+
+    <select id="route" resultMap="route">
+        WITH matched AS (
+            SELECT r.group_id, r.expires_in_hours, r.forbid_self_approval
+            FROM approval_rules r JOIN approval_groups g ON g.group_id = r.group_id
+            WHERE <include refid="usableRule"/>
+              AND (r.agent_id IS NULL OR r.agent_id = #{agentId,jdbcType=VARCHAR})
+              AND (r.tool_name IS NULL OR r.tool_name = #{toolName,jdbcType=VARCHAR})
+              AND (r.requester_dept_id IS NULL OR r.requester_dept_id = #{requesterDeptId,jdbcType=VARCHAR})
+            ORDER BY num_nonnulls(r.agent_id, r.tool_name, r.requester_dept_id) DESC,
+                     r.priority ASC, r.rule_id ASC
+            LIMIT 1
+        )
+        SELECT r.group_id, r.expires_in_hours, r.forbid_self_approval,
+               ARRAY(SELECT m.rlzy_id FROM approval_group_members m WHERE <include refid="validMember"/>
+                     ORDER BY m.rlzy_id) AS members
+        FROM matched r
+    </select>
+
+    <resultMap id="coverageGap" type="com.company.hrms.astra.store.pg.approval.PgApprovalStore$CoverageGap">
+        <constructor>
+            <arg column="tool_name" javaType="string"/>
+            <arg column="agent_id" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <select id="missingCoverage" resultMap="coverageGap" useCache="false" flushCache="true">
+        WITH usable_fallbacks AS (
+            SELECT r.agent_id, r.tool_name
+            FROM approval_rules r JOIN approval_groups g ON g.group_id = r.group_id
+            WHERE r.requester_dept_id IS NULL AND <include refid="usableRule"/>
+        ), enabled_agents AS (
+            SELECT agent_id, active_revision FROM agents WHERE enabled
+        ), agent_tools AS (
+            SELECT a.agent_id, snapshot.tool -&gt;&gt; 'name' AS tool_name
+            FROM enabled_agents a JOIN agent_revisions r
+                ON r.agent_id = a.agent_id AND r.revision_no = a.active_revision
+            CROSS JOIN LATERAL jsonb_array_elements(r.tool_snapshots) AS snapshot(tool)
+            WHERE snapshot.tool -&gt; 'meta' @&gt; '{"readOnly": false, "outward": true}'::JSONB
+        ), catalog_tools AS (
+            SELECT t.tool_name
+            FROM declarative_tools t JOIN declarative_tool_revisions r
+                ON r.tool_name = t.tool_name AND r.revision_no = t.active_revision
+            WHERE t.enabled AND r.meta_spec @&gt; '{"readOnly": false, "outward": true}'::JSONB
+            <if test="!codeTools.isEmpty()">
+                UNION
+                SELECT code.tool_name
+                FROM (VALUES
+                    <foreach collection="codeTools" item="tool" separator=",">
+                        (CAST(#{tool.pluginId} AS VARCHAR), CAST(#{tool.toolName} AS VARCHAR))
+                    </foreach>
+                ) AS code(plugin_id, tool_name)
+                LEFT JOIN plugin_states p ON p.plugin_id = code.plugin_id
+                WHERE p.enabled IS DISTINCT FROM FALSE
+            </if>
+        )
+        SELECT t.tool_name, t.agent_id
+        FROM agent_tools t
+        WHERE NOT EXISTS (
+            SELECT 1 FROM usable_fallbacks f
+            WHERE (f.tool_name IS NULL OR f.tool_name = t.tool_name)
+              AND (f.agent_id IS NULL OR f.agent_id = t.agent_id)
+        )
+        UNION
+        SELECT t.tool_name, NULL AS agent_id
+        FROM catalog_tools t
+        WHERE NOT EXISTS (
+            SELECT 1 FROM usable_fallbacks f LEFT JOIN enabled_agents a ON a.agent_id = f.agent_id
+            WHERE (f.tool_name IS NULL OR f.tool_name = t.tool_name)
+              AND (f.agent_id IS NULL OR a.agent_id IS NOT NULL)
+        )
+        ORDER BY tool_name, agent_id
+    </select>
+
+    <select id="seedRecorded" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM audit_logs WHERE target_type = #{targetType} AND target_id = #{targetId}
+              AND action = #{action}
+        )
+    </select>
+
+    <insert id="audit">
+        INSERT INTO audit_logs (actor_rlzy_id, action, target_type, target_id, detail)
+        VALUES (#{rlzyId}, #{action}, #{targetType}, #{targetId},
+                #{detail,typeHandler=com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler})
+    </insert>
+</mapper>

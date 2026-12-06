@@ -26,7 +26,7 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 
-/** 构造和绑定受控 HRMS HTTP 工具，实例与绑定后的只读工具可共享。 */
+/** 构造和绑定受控 HRMS HTTP 工具，实例与已绑定工具可共享，写操作沿用运行时提供的幂等键。 */
 public final class DeclarativeHttpToolExecutor {
     private static final String PREFIX = "ext_hr_";
     private static final String IDENTITY_HEADER = "X-Rlzy-Id";
@@ -49,10 +49,11 @@ public final class DeclarativeHttpToolExecutor {
 
     public ToolDef bind(ToolSchema schema, ToolMeta meta, HttpToolSpec spec) {
         SpiChecks.require(schema.name().startsWith(PREFIX) && schema.name().length() > PREFIX.length(), "toolName");
-        if (!meta.readOnly() || meta.outward() || meta.destructive() || meta.sensitivity() == Sensitivity.L4) {
-            throw new AstraException(ErrorCode.E_FORBIDDEN, "仅可启用 L1 至 L3 的声明式只读工具");
-        }
         HttpMethod method = method(spec.method());
+        if (meta.destructive() || meta.sensitivity() == Sensitivity.L4
+                || (!meta.readOnly() && (!meta.outward() || !HttpMethod.POST.equals(method)))) {
+            throw new AstraException(ErrorCode.E_FORBIDDEN, "声明式外部写工具必须使用非破坏性 POST 和 L1 至 L3 元数据");
+        }
         JsonNode body = spec.bodyTemplate();
         var inputSchema = schema.inputSchema();
         if (body != null && !body.isNull()) {
@@ -64,14 +65,20 @@ public final class DeclarativeHttpToolExecutor {
             HttpTemplate.validate(spec.summaryTemplate(), inputSchema);
         }
         var plan = new Plan(method, target.compile(spec, inputSchema), body, HttpResponseProjection.from(spec));
-        return new ToolDef(schema, meta, invocation -> execute(plan, invocation));
+        return new ToolDef(schema, meta, invocation -> {
+            // 沿用运行时副作用标识，确保同一写操作重试时下游能够幂等去重。
+            if (meta.outward() && invocation.effectId() == null) {
+                throw new AstraException(ErrorCode.E_FORBIDDEN, "声明式外部写工具缺少副作用标识");
+            }
+            return execute(plan, invocation);
+        });
     }
 
     private static HttpMethod method(String name) {
         return switch (name) {
             case "GET" -> HttpMethod.GET;
             case "POST" -> HttpMethod.POST;
-            default -> throw new AstraException(ErrorCode.E_FORBIDDEN, "声明式只读工具只接受 GET 或查询型 POST");
+            default -> throw new AstraException(ErrorCode.E_FORBIDDEN, "声明式工具只接受 GET 或 POST");
         };
     }
 

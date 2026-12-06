@@ -50,6 +50,8 @@ public interface ExtensionCatalogMapper {
 
     int activateTool(@Param("id") String id, @Param("revision") int revision, @Param("rlzyId") String rlzyId);
 
+    int setToolEnabled(@Param("id") String toolName, @Param("enabled") boolean enabled, @Param("rlzyId") String rlzyId);
+
     int ensureAgent(@Param("agent") AgentHeader agent, @Param("rlzyId") String rlzyId);
 
     int refreshInitialAllowedRoles(@Param("agent") AgentHeader agent, @Param("oldRoles") List<String> oldRoles,
@@ -69,6 +71,8 @@ public interface ExtensionCatalogMapper {
     List<AgentHeader> enabledAgents();
 
     int activateAgent(@Param("id") String id, @Param("revision") int revision, @Param("rlzyId") String rlzyId);
+
+    int setAgentEnabled(@Param("id") String agentId, @Param("enabled") boolean enabled, @Param("rlzyId") String rlzyId);
 
     int saveAgentDraft(@Param("id") String id, @Param("draft") JsonNode draft, @Param("rlzyId") String rlzyId);
 

@@ -170,6 +170,12 @@
         )
     </update>
 
+    <update id="setToolEnabled">
+        UPDATE declarative_tools
+        SET enabled = #{enabled}, updated_by = #{rlzyId}, updated_at = NOW()
+        WHERE tool_name = #{id}
+    </update>
+
     <insert id="ensureAgent">
         INSERT INTO agents (agent_id, name, description, allowed_roles, updated_by)
         VALUES (#{agent.agentId}, #{agent.name}, #{agent.description,jdbcType=VARCHAR},
@@ -242,6 +248,11 @@
         WHERE a.agent_id = #{id} AND EXISTS (
             SELECT 1 FROM agent_revisions r WHERE r.agent_id = a.agent_id AND r.revision_no = #{revision}
         )
+    </update>
+
+    <update id="setAgentEnabled">
+        UPDATE agents SET enabled = #{enabled}, updated_by = #{rlzyId}, updated_at = NOW()
+        WHERE agent_id = #{id}
     </update>
 
     <update id="saveAgentDraft">

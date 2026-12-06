@@ -3,6 +3,8 @@ package com.company.hrms.astra.server.web;
 import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.server.identity.RlzyIdentityFilter;
+import com.company.hrms.astra.store.pg.approval.PgApprovalStore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,6 +29,15 @@ public final class ApiErrors {
     @ExceptionHandler(AstraException.class)
     public ResponseEntity<Failure> business(AstraException failure, HttpServletRequest request) {
         ErrorCode code = failure.code();
+        Object gaps = failure.detail().get(PgApprovalStore.COVERAGE_DETAIL);
+        if (gaps != null) {
+            var report = report(request, code, "外部写工具缺少审批兜底规则");
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(new Failure(report.code(), report.message(),
+                    report.traceId(), Map.of(PgApprovalStore.COVERAGE_DETAIL, gaps)));
+        }
+        if (failure.detail().containsKey(PgApprovalStore.MISSING_RESOURCE)) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(report(request, code, "审批配置不存在"));
+        }
         var status = switch (code) {
             case E_RELATION, E_UNKNOWN_EVENT -> HttpStatus.BAD_REQUEST;
             case E_FORBIDDEN, E_DATA_SCOPE -> HttpStatus.FORBIDDEN;
@@ -74,7 +85,7 @@ public final class ApiErrors {
         String rlzyId = identity == null ? "-" : identity.actor().rlzyId();
         LOG.info("apiFailure code={} sessionKey={} rlzyId={} traceId={}", code, safeIdentifier(session),
                 safeIdentifier(rlzyId), trace);
-        return new Failure(code, message, trace);
+        return new Failure(code, message, trace, Map.of());
     }
 
     private static String safeIdentifier(Object value) {
@@ -82,6 +93,7 @@ public final class ApiErrors {
     }
 
     /** 统一错误响应，避免向客户端传递底层异常、请求正文或敏感参数。 */
-    public record Failure(ErrorCode code, String message, String traceId) {
+    public record Failure(ErrorCode code, String message, String traceId,
+                          @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, Object> detail) {
     }
 }

@@ -94,11 +94,21 @@ public interface HrmsGateway {
 
     /** 首期规格允许的标准 HRMS 写操作。 */
     enum WriteOperation {
-        CONTACT_UPDATE,
-        ONBOARDING_CREATE,
-        TRANSFER_APPLY,
-        LEAVE_APPLY,
-        ATTENDANCE_CORRECTION_APPLY
+        CONTACT_UPDATE("hr_contact_update"),
+        ONBOARDING_CREATE("hr_onboarding_create"),
+        TRANSFER_APPLY("hr_transfer_apply"),
+        LEAVE_APPLY("hr_leave_apply"),
+        ATTENDANCE_CORRECTION_APPLY("hr_attendance_correction_apply");
+
+        private final String toolName;
+
+        WriteOperation(String toolName) {
+            this.toolName = toolName;
+        }
+
+        public String toolName() {
+            return toolName;
+        }
     }
 
     /** 已批准的外部写请求，身份和幂等键由运行时注入。 */

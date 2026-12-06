@@ -1,5 +1,6 @@
 package com.company.hrms.astra.hr.revision;
 
+import com.company.hrms.astra.core.AgentRevision;
 import com.company.hrms.astra.hr.http.DeclarativeHttpToolExecutor;
 import com.company.hrms.astra.hr.http.HttpToolSpec;
 import com.company.hrms.astra.protocol.AstraException;
@@ -7,6 +8,7 @@ import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.protocol.JcsCanonicalizer;
 import com.company.hrms.astra.protocol.Sha256;
 import com.company.hrms.astra.spi.SpiChecks;
+import com.company.hrms.astra.spi.hrms.HrmsGateway.WriteOperation;
 import com.company.hrms.astra.spi.plugin.AstraPlugin;
 import com.company.hrms.astra.spi.plugin.PluginDefinition;
 import com.company.hrms.astra.spi.prompt.PromptSection;
@@ -23,15 +25,20 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 final class RevisionTools {
     private static final String DECLARATIVE = "DECLARATIVE";
     private static final JsonMapper JSON = new JsonMapper();
+    private static final Map<String, WriteOperation> STANDARD_WRITES = Arrays.stream(WriteOperation.values())
+            .collect(Collectors.toUnmodifiableMap(WriteOperation::toolName, Function.identity()));
 
     private final PgExtensionCatalog store;
     private final DeclarativeHttpToolExecutor executor;
@@ -69,7 +76,8 @@ final class RevisionTools {
     Optional<Binding> current(String name) {
         var plugin = code.get(name);
         if (plugin != null) {
-            SpiChecks.require(plugin.definition().meta().readOnly(), "agent.tools.readOnly");
+            SpiChecks.require(plugin.definition().meta().readOnly() || plugin.definition().meta().outward(),
+                    "agent.tools.outward");
             return store.pluginEnabled(plugin.source()) ? Optional.of(plugin) : Optional.empty();
         }
         var version = store.activeTool(name).orElseThrow(RevisionTools::missing);
@@ -154,6 +162,12 @@ final class RevisionTools {
     }
 
     record Binding(ToolDef definition, String source, String revision, String policyHash) {
+        AgentRevision.Tool runtimeTool() {
+            var operation = definition.meta().readOnly() || DECLARATIVE.equals(source)
+                    ? null : STANDARD_WRITES.get(definition.name());
+            return new AgentRevision.Tool(definition, operation);
+        }
+
         ObjectNode snapshot() {
             var node = toolPolicy(definition.schema(), JSON.valueToTree(definition.meta()))
                     .put("source", source).put("policyHash", policyHash)
