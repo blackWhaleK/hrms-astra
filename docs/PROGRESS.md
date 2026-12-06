@@ -8,7 +8,7 @@
 ## 当前状态概览
 
 - **当前所处里程碑**：`M1：数据库、模型、ES7 混合检索与 HR 只读闭环`
-- **下一步待办任务**：`M1-2（暂缓）：封装 Spring AI 模型适配器`
+- **下一步待办任务**：`M1-3：实现 Elasticsearch 7.x 混合检索`
 - **基础设施状态**：JDK 17、Maven 3.10、OrbStack PostgreSQL 16.16、`docker-compose.yml`、`.env` 已就绪
 
 ---
@@ -24,7 +24,7 @@
 
 ### M1：数据库、模型、ES7 混合检索与 HR 只读闭环
 - [x] **M1-1**（`astra-store-pg`）：编写 Flyway `V1__init_astra_schema.sql`，使用官方原生 MyBatis `3.0.4`（`@Mapper` 接口 + `resources/mapper/*.xml` 分离）实现账本读写、寄存器投影、内容寻址 `content_blobs` 与分布式 `writer_leases` 租约锁
-- [ ] **M1-2**（`astra-model-springai`）：封装 `OpenAiChatModel`（强制 `internalToolExecutionEnabled(false)`）与 `OpenAiEmbeddingModel`
+- [x] **M1-2**（`astra-model-springai`）：封装 `OpenAiChatModel`（强制 `internalToolExecutionEnabled(false)`）与 `OpenAiEmbeddingModel`
 - [ ] **M1-3**（`astra-search-es7`）：基于 `RestClient` 实现 ES 7.x 索引初始化、分词器自动降级探测、`dense_vector` 余弦 `script_score` + BM25 + RRF 混合检索
 - [ ] **M1-4**（`astra-hr` + 热扩展）：实现 4 个内置 HR 代码插件、10 个只读工具（含工资条 L4 加密隔离）、持久化 `MockHrmsGateway`（种子员工/考勤/假期/薪酬/制度数据）、声明式 HTTP 工具执行器与版本化 Skill 加载器
 - [ ] **M1-5**（`astra-server`）：实现 `RlzyIdentityFilter`（`X-Rlzy-Id` / `rlzy_id` 免登录解析）、会话与只读对话 REST/SSE 接口，联调本地 PG + ES 容器跑通只读闭环
@@ -88,3 +88,4 @@
 | 2026-12-05 | M1-1 依赖与真库测试基线 | 父 POM 纳管 MyBatis Starter 3.0.4，PG 测试默认连接 Compose 的 PostgreSQL，仍可通过环境变量覆盖，并用独立随机 schema 隔离 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-store-pg -am test` 成功，PG 模块 9 个测试全部运行并通过 |
 | 2026-12-06 | M1-1 Mapper 与事务接线 | 7 个 Mapper 的 SQL 独立存放在 XML。使用 record 构造映射与 PostgreSQL 类型处理器，账本追加和租约共用 Spring 管理的数据库事务，锁定及复核查询强制访问数据库 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-store-pg -am clean test` 成功，PostgreSQL 16.16 上 PG 模块 9 个测试全部通过，无编译警告 |
 | 2026-12-06 | M1-1 MyBatis 全量验收 | 新增提交前租约到期的整批回滚与损坏 Actor 的完整性测试，兼容历史事件中值为 NULL 的来源数组。核对 V1 校验和、普通 JAR 中的 7 个 XML 与自动配置资源、内核四模块依赖边界 | 直接执行 `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 成功，138 个测试全部通过，包含 PG 模块 11 个测试，零编译警告、失败、错误或跳过 |
+| 2026-12-06 | M1-2 模型适配与全量验收 | Spring AI 1.1.2 承接 Chat、Embedding 和 SSE 聚合。每次推理强制关闭内部工具执行、启用流式用量，仅披露 Astra 提供的 Schema。网关单帧携带多个工具片段时可按 Agent 切换为非流式。网关异常映射为 `E_SEAM_MISSING` 并保留 cause，缺少有效响应时使用 `E_RELATION` | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 成功，152 个测试全部通过，包含模型模块 14 个和 PG 模块 11 个，零编译警告、失败、错误或跳过。模型用例使用本机模拟网关 |
