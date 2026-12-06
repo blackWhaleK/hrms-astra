@@ -34,7 +34,7 @@ final class SessionJournal {
         this.identity = identity;
         this.clock = clock;
         synchronized (SESSION_LOCKS) {
-            locks = SESSION_LOCKS.computeIfAbsent(store, ignored -> new HashMap<>())
+            locks = SESSION_LOCKS.computeIfAbsent(store.writingCoordinator(), ignored -> new HashMap<>())
                     .computeIfAbsent(identity.sessionKey(), ignored -> new SessionLocks(new Object(), new Object()));
         }
         update(batch -> {

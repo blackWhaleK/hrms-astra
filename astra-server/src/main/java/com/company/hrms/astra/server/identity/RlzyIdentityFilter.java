@@ -1,0 +1,111 @@
+package com.company.hrms.astra.server.identity;
+
+import com.company.hrms.astra.protocol.AstraException;
+import com.company.hrms.astra.protocol.ErrorCode;
+import com.company.hrms.astra.server.web.ApiErrors;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.IOException;
+import java.util.UUID;
+
+/** API 接入身份过滤。只接受可信接入层透传的人事标识，并为当前请求绑定解析结果。 */
+@Component
+@Order(Ordered.HIGHEST_PRECEDENCE + 10)
+public final class RlzyIdentityFilter extends OncePerRequestFilter {
+    public static final String TRACE_ID = RlzyIdentityFilter.class.getName() + ".traceId";
+    private static final String IDENTITY = RlzyIdentityFilter.class.getName() + ".identity";
+
+    private final IdentityDirectory directory;
+    private final ObjectMapper json;
+    private final Settings settings;
+
+    public RlzyIdentityFilter(IdentityDirectory directory, ObjectMapper json,
+                              @Value("${astra.identity.header-name}") String header,
+                              @Value("${astra.identity.param-name}") String parameter,
+                              @Value("${astra.identity.signature-verification-enabled:false}") boolean requireSignature) {
+        this.directory = directory;
+        this.json = json;
+        settings = new Settings(header, parameter, requireSignature);
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        return !request.getServletPath().startsWith("/api/v1/");
+    }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        String trace = UUID.randomUUID().toString();
+        request.setAttribute(TRACE_ID, trace);
+        response.setHeader("X-Trace-Id", trace);
+        if (settings.requireSignature()) {
+            // §7.1 预留签名校验，启用配置时拒绝降级为无签名访问。
+            reject(request, response, HttpStatus.SERVICE_UNAVAILABLE, ErrorCode.E_SEAM_MISSING, "身份签名校验不可用");
+            return;
+        }
+
+        String candidate = request.getHeader(settings.header());
+        if (candidate == null) {
+            candidate = request.getParameter(settings.parameter());
+        }
+        IdentityDirectory.Identity resolved;
+        try {
+            resolved = resolve(candidate);
+        } catch (AstraException failure) {
+            reject(request, response, HttpStatus.SERVICE_UNAVAILABLE, failure.code(), "身份目录暂不可用");
+            return;
+        } catch (RuntimeException failure) {
+            reject(request, response, HttpStatus.SERVICE_UNAVAILABLE, ErrorCode.E_SEAM_MISSING, "身份目录暂不可用");
+            return;
+        }
+        if (resolved == null) {
+            reject(request, response, HttpStatus.UNAUTHORIZED, ErrorCode.E_FORBIDDEN, "缺少有效的人员身份");
+            return;
+        }
+        request.setAttribute(IDENTITY, resolved);
+        chain.doFilter(request, response);
+    }
+
+    private IdentityDirectory.Identity resolve(String candidate) {
+        if (candidate == null || candidate.isBlank() || candidate.length() > 64
+                || candidate.chars().anyMatch(Character::isISOControl)) {
+            return null;
+        }
+        return directory.find(candidate.strip()).orElse(null);
+    }
+
+    private void reject(HttpServletRequest request, HttpServletResponse response, HttpStatus status, ErrorCode code,
+                        String message) throws IOException {
+        response.setStatus(status.value());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding("UTF-8");
+        json.writeValue(response.getOutputStream(), ApiErrors.report(request, code, message));
+    }
+
+    public static IdentityDirectory.Identity identity(HttpServletRequest request) {
+        return (IdentityDirectory.Identity) request.getAttribute(IDENTITY);
+    }
+
+    public static IdentityDirectory.Identity requireIdentity(HttpServletRequest request) {
+        var identity = identity(request);
+        if (identity == null) {
+            throw new AstraException(ErrorCode.E_FORBIDDEN, "身份不可用");
+        }
+        return identity;
+    }
+
+    private record Settings(String header, String parameter, boolean requireSignature) {
+    }
+}

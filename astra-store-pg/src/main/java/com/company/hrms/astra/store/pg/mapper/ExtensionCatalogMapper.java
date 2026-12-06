@@ -52,6 +52,9 @@ public interface ExtensionCatalogMapper {
 
     int ensureAgent(@Param("agent") AgentHeader agent, @Param("rlzyId") String rlzyId);
 
+    int refreshInitialAllowedRoles(@Param("agent") AgentHeader agent, @Param("oldRoles") List<String> oldRoles,
+                                   @Param("rlzyId") String rlzyId);
+
     String lockAgent(String id);
 
     int nextAgentRevision(String id);

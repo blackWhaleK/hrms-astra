@@ -23,6 +23,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -61,7 +62,7 @@ public final class HrExtensionCatalog implements AgentRevisionSource {
         return store.inTransaction(() -> store.publishAgent(draft.agent(), freeze(draft), publication));
     }
 
-    void initializeDefaults(List<AgentDraft> drafts, Publication publication) {
+    void initializeDefaults(List<AgentDraft> drafts, Publication publication, Map<String, List<String>> previousRoles) {
         store.inTransaction(() -> {
             for (var plugin : tools.plugins()) {
                 for (var skill : plugin.builtInSkills()) {
@@ -71,6 +72,8 @@ public final class HrExtensionCatalog implements AgentRevisionSource {
             for (var draft : drafts) {
                 if (store.agent(draft.agent().agentId(), 1).isEmpty()) {
                     store.initializeAgent(draft.agent(), freeze(draft), publication);
+                } else if (previousRoles.containsKey(draft.agent().agentId())) {
+                    store.refreshInitialAllowedRoles(draft.agent(), previousRoles.get(draft.agent().agentId()), publication);
                 }
             }
             return null;

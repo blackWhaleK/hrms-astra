@@ -16,10 +16,12 @@ import java.util.Set;
 final class MockHrmsDirectory {
     private final MockHrmsOrganizationMapper organization;
     private final MockHrmsDataMapper data;
+    private final Set<String> administrators;
 
-    MockHrmsDirectory(MockHrmsOrganizationMapper organization, MockHrmsDataMapper data) {
+    MockHrmsDirectory(MockHrmsOrganizationMapper organization, MockHrmsDataMapper data, Set<String> administrators) {
         this.organization = organization;
         this.data = data;
+        this.administrators = Set.copyOf(administrators);
     }
 
     Employee requireEmployee(String rlzyId) {
@@ -30,13 +32,18 @@ final class MockHrmsDirectory {
         return employee;
     }
 
-    static Identity identity(Employee employee) {
+    Identity identity(Employee employee) {
+        var roles = employee.role().equals("ADMIN") || !administrators.contains(employee.rlzyId())
+                ? List.of(employee.role()) : List.of(employee.role(), "ADMIN");
         return new Identity(employee.rlzyId(), employee.name(), employee.deptId(), employee.deptName(),
-                List.of(employee.role()), employee.managerRlzyId());
+                roles, employee.managerRlzyId());
     }
 
     Access access(Employee employee) {
         String rlzyId = employee.rlzyId();
+        if (administrators.contains(rlzyId)) {
+            return new Access(new DataScope.All(), data.findAllEmployeeIds());
+        }
         return switch (employee.role()) {
             case "ADMIN" -> new Access(new DataScope.All(), data.findAllEmployeeIds());
             case "HRBP" -> departmentAccess(rlzyId);

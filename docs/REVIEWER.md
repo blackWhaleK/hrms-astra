@@ -19,7 +19,8 @@
 
 - **工作区路径**：`/Users/Admin/JavaProjects/hrms-astra`（macOS Apple Silicon `arm64`）
 - **JDK & Maven**：Temurin JDK `17.0.21.1` + Apache Maven `3.10.2`（Maven 安装在 `/Users/Admin/Library/apache-maven-3.10.2`，调用 `run_command` 跑 `mvn` 若遇沙箱拦截，设置 `BypassSandbox: true` 即可）
-- **本地容器**：已安装 `/Applications/OrbStack.app`，根目录已备好 `docker-compose.yml`（PostgreSQL 16 + Elasticsearch 7.17.24）与 `.env`。注意：**M0 全程纯内存单测，不启动容器；M1 起再按需验证容器联调**。
+- **本地容器**：已安装 `/Applications/OrbStack.app`，本机 Compose 的 PostgreSQL 16.16（`localhost:5432/hrms_astra`）与 Elasticsearch 7.17.24（`localhost:9200`）已常驻运行。无需额外环境变量，直接执行 `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 即可跑通全量单元与真库集成测试。
+- **已完成里程碑基线**：`M0`（内核全模块）与 `M1`（`store-pg` / `model-springai` / `search-es7` / `hr` / `server` 只读对话闭环，累计 177 个测试）均已通过独立审查并提交至本地 Git `main` 分支；下一阶段为 `M2`（审批组、受控写操作与跨副本恢复）。
 
 ---
 

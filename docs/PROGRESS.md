@@ -7,8 +7,8 @@
 
 ## 当前状态概览
 
-- **当前所处里程碑**：`M1：数据库、模型、ES7 混合检索与 HR 只读闭环`
-- **下一步待办任务**：`M1-5：接入身份过滤、会话与只读对话 REST/SSE`
+- **当前所处里程碑**：`M2：后台可配审批组、受控写操作与跨副本恢复`
+- **下一步待办任务**：`M2-1：实现审批组、成员和优先级路由规则管理`
 - **基础设施状态**：JDK 17、Maven 3.10、OrbStack PostgreSQL 16.16 与 Elasticsearch 7.17.24、`docker-compose.yml`、`.env` 已就绪
 
 ---
@@ -35,7 +35,13 @@
   - [x] PG 版本目录与回合精确修订读取端口
   - [x] 预置 Agent v1、Skill 装载和运行时接线
   - [x] 全量 clean test 与 V1 校验和复核
-- [ ] **M1-5**（`astra-server`）：实现 `RlzyIdentityFilter`（`X-Rlzy-Id` / `rlzy_id` 免登录解析）、会话与只读对话 REST/SSE 接口，联调本地 PG + ES 容器跑通只读闭环
+- [x] **M1-5**（`astra-server`）：实现 `RlzyIdentityFilter`（`X-Rlzy-Id` / `rlzy_id` 免登录解析）、会话与只读对话 REST/SSE 接口，联调本地 PG + ES 容器跑通只读闭环
+  - [x] 调整预置员工自助与经理助手的角色可见性
+  - [x] Spring Boot 服务入口、ES 自动配置排除与服务专属打包配置
+  - [x] 免登录身份过滤、Caffeine 缓存与 /me API 接线
+  - [x] 本人会话管理、Timeline、Trace 和授权明细投影
+  - [x] 有界租约调度、消息和取消、进程内 SSE 与账本游标重放
+  - [x] PostgreSQL、ES7 与模拟 OpenAI HTTP 端到端验收和可执行 JAR 核验
 
 ### M2：后台可配审批组、受控写操作与跨副本恢复
 - [ ] **M2-1**：实现审批组、组成员与优先级路由规则管理服务及启动完整性自检
@@ -107,3 +113,9 @@
 | 2026-12-06 | M1-4 PG 版本库与内核端口 | 复用 V1 插件、Skill、声明式工具与 Agent 表，使用配置行锁分配修订，旧回合通过纯 Java 查询端口读取精确版本 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true test` 通过，174 个测试，含 PG 跨上下文读取、并发发布、历史修订、草稿隔离与回滚 |
 | 2026-12-06 | M1-4 Agent v1 与运行时接线 | 三个预置 Agent 按员工、经理、HRBP/管理员入口绑定工具和 Skill。发布冻结工具策略与提示词摘要。插件开关应用于后续 Agent 发布，已发布配置按精确修订加载 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true test` 通过，176 个测试，含 PG 冷加载、声明式 HTTP 和 Skill 独立升级以及真实模拟工资条的密文落账与模型摘要隔离 |
 | 2026-12-06 | M1-4 全量验收 | 样本业务数据限定于预置员工。PG 冷恢复继续采用已锁定修订，下一回合采用新的生效修订。核对 V1 SHA-256 与 Git 基线一致，复核内核无 Spring/MyBatis 依赖及外围模块的单向依赖 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 通过，176 个测试，零编译警告、失败、错误或跳过，包含 PostgreSQL 16.16 和 Elasticsearch 7.17.24 真库测试 |
+| 2026-12-06 | M1-5 预置助手角色 | 员工自助助手面向四种角色，经理助手面向经理与管理员。行级权限仍按调用人身份解析 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-hr -am test` 通过，覆盖经理、HRBP 和默认管理员的 Agent 可见性 |
+| 2026-12-06 | M1-5 服务骨架 | 服务入口显式排除两项 Elasticsearch 自动配置，对齐 §17.1 配置模板，只在服务 POM 启用 Spring Boot 打包插件 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-server -am test` 通过 |
+| 2026-12-06 | M1-5 身份与 /me | 请求头优先，可信身份及数据范围缓存五分钟，合并配置的管理员角色，返回可用 Agent 生效修订。异常正文和日志使用固定脱敏字段 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-server -am test` 编译与上游回归通过，HTTP 行为随端到端切片验收 |
+| 2026-12-06 | M1-5 会话与投影 | MyBatis 按所有者查询会话，读账本时复核首事件的身份和 Agent。Timeline 隐藏敏感数据，Trace 加载内容寻址快照，明细按原会话与序号认证解密 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-server -am test` 通过 |
+| 2026-12-06 | M1-5 调度与 SSE | 驱动在 PG 租约下推进，饱和时通过持久化 inbox 扫描恢复唤醒。SSE 通过独立发布端口接收提交及已验收增量，按游标重放账本 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-server -am test` 通过 |
+| 2026-12-06 | M1-5 全量验收 | 仅同步仍采用旧出厂角色的 v1 Agent 入口元数据，配置管理员在身份与 Mock 网关使用同一范围。真实 HTTP 验证身份优先级、会话隔离、inbox 幂等、制度/档案/工资条、SSE 游标重放、取消、本人解密和完整 Trace | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 通过，177 个测试，零编译警告、失败、错误或跳过。服务及上游打包通过，检查 10 个 JAR，只有 `astra-server` 含 `BOOT-INF`。V1 校验和与 Git 基线一致 |

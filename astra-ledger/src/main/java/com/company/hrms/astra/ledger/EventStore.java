@@ -14,6 +14,11 @@ public interface EventStore {
     /** 实现须在持有该会话写入权期间预演并校验预期链头序号。 */
     LedgerSnapshot append(AppendBatch batch);
 
+    /** 同一物理存储的装饰器可共享进程内预演锁，实际提交仍由存储校验。 */
+    default EventStore writingCoordinator() {
+        return this;
+    }
+
     default List<StoredEvent> readEvents(String sessionKey, long afterSeq, int limit) {
         LedgerFields.require(afterSeq >= 0 && limit > 0, "事件游标或分页数量无效");
         return load(sessionKey).events().stream().filter(row -> row.event().seq() > afterSeq).limit(limit).toList();

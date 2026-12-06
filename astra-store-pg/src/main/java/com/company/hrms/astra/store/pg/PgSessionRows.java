@@ -30,7 +30,7 @@ final class PgSessionRows {
         var agent = start.data().path("agentId");
         PgValues.require(EventTypes.SESSION_START.equals(start.type()) && agent.isTextual()
                 && !agent.textValue().isBlank(), "PG 会话首事件缺少 agentId");
-        mapper.create(start, agent.textValue(), NO_PINNED_REVISION);
+        mapper.create(start, agent.textValue(), NO_PINNED_REVISION, start.data().path("title").textValue());
     }
 
     void advance(SessionRow previous, PreparedAppend prepared) {

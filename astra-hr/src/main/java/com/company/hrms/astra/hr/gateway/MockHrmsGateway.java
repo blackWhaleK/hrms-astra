@@ -40,15 +40,20 @@ public final class MockHrmsGateway implements HrmsGateway {
     private final Clock clock;
 
     public MockHrmsGateway(MockHrmsOrganizationMapper organization, MockHrmsDataMapper data, Clock clock) {
+        this(organization, data, clock, Set.of());
+    }
+
+    public MockHrmsGateway(MockHrmsOrganizationMapper organization, MockHrmsDataMapper data, Clock clock,
+                           Set<String> administrators) {
         this.organization = Objects.requireNonNull(organization);
         this.data = Objects.requireNonNull(data);
-        this.directory = new MockHrmsDirectory(organization, data);
+        this.directory = new MockHrmsDirectory(organization, data, administrators);
         this.clock = Objects.requireNonNull(clock);
     }
 
     @Override
     public Optional<Identity> getIdentity(String rlzyId) {
-        return Optional.ofNullable(organization.findEmployee(rlzyId)).map(MockHrmsDirectory::identity);
+        return Optional.ofNullable(organization.findEmployee(rlzyId)).map(directory::identity);
     }
 
     @Override

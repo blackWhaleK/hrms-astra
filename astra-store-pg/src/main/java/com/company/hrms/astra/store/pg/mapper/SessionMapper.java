@@ -2,10 +2,12 @@ package com.company.hrms.astra.store.pg.mapper;
 
 import com.company.hrms.astra.ledger.LedgerHead;
 import com.company.hrms.astra.protocol.Event;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -17,10 +19,22 @@ public interface SessionMapper {
     Optional<SessionRow> lock(@Param("sessionKey") String sessionKey);
 
     int create(@Param("start") Event start, @Param("agentId") String agentId,
-               @Param("lastAgentRevision") int lastAgentRevision);
+               @Param("lastAgentRevision") int lastAgentRevision, @Param("title") String title);
 
     int advance(@Param("sessionKey") String sessionKey, @Param("expectedSeq") long expectedSeq,
                 @Param("update") HeadUpdate update);
+
+    Optional<Summary> owned(@Param("sessionKey") String sessionKey, @Param("rlzyId") String rlzyId);
+
+    List<Summary> listOwned(@Param("rlzyId") String rlzyId, @Param("limit") int limit, @Param("offset") int offset);
+
+    List<Summary> runnable(@Param("limit") int limit);
+
+    /** 会话列表、授权及调度共用的持久化快照。 */
+    record Summary(String sessionKey, @JsonProperty("owner_rlzy_id") String ownerRlzyId,
+                   String agentId, String title, String status,
+                   RunState runState, int lastAgentRevision, long headSeq, Instant createdAt, Instant lastActivityAt) {
+    }
 
     /** 从会话行恢复链头与写入所需的元数据。 */
     record SessionRow(long headSeq, String headDigest, int lastAgentRevision, String status) {

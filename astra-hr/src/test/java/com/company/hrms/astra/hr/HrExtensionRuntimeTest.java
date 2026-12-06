@@ -65,19 +65,29 @@ class HrExtensionRuntimeTest {
                 var writer = first.getBean(HrExtensionCatalog.class);
                 var reader = cold.getBean(HrExtensionCatalog.class);
                 var gateway = first.getBean(MockHrmsGateway.class);
+                var store = first.getBean(PgExtensionCatalog.class);
+                var system = new Publication("system", "模拟上一版预置入口");
+                var self = store.enabledAgents().stream().filter(agent -> agent.agentId().equals(SELF))
+                        .findFirst().orElseThrow();
+                store.refreshInitialAllowedRoles(new AgentHeader(SELF, self.name(), self.description(), List.of("EMPLOYEE")),
+                        self.allowedRoles(), system);
+                assertThat(reader.availableAgents(gateway.getIdentity("RL000001").orElseThrow().actor()))
+                        .extracting(AgentHeader::agentId).containsExactly(HRBP, MANAGER);
+                initialize(cold);
                 assertThat(writer.availableAgents(gateway.getIdentity("RL000009").orElseThrow().actor()))
                         .extracting(AgentHeader::agentId).containsExactly(SELF);
                 assertThat(writer.availableAgents(gateway.getIdentity("RL000003").orElseThrow().actor()))
-                        .extracting(AgentHeader::agentId).containsExactly(MANAGER);
+                        .extracting(AgentHeader::agentId).containsExactly(MANAGER, SELF);
                 assertThat(writer.availableAgents(gateway.getIdentity("RL000007").orElseThrow().actor()))
-                        .extracting(AgentHeader::agentId).containsExactly(HRBP);
+                        .extracting(AgentHeader::agentId).containsExactly(HRBP, SELF);
+                assertThat(writer.availableAgents(gateway.getIdentity("RL000001").orElseThrow().actor()))
+                        .extracting(AgentHeader::agentId).containsExactly(HRBP, MANAGER, SELF);
                 assertThat(toolNames(reader.activeRevision(SELF).orElseThrow())).hasSize(7);
                 assertThat(toolNames(reader.activeRevision(MANAGER).orElseThrow())).hasSize(10);
                 assertThat(toolNames(reader.activeRevision(HRBP).orElseThrow())).hasSize(11);
 
                 var runtime = runtime(first, (request, sink) -> { throw new AssertionError("只锁定回合"); });
                 start(runtime, "first");
-                var store = first.getBean(PgExtensionCatalog.class);
                 assertThat(store.publishSkill(new SkillDef(SKILL, "假期核查", "新说明", "新版本 SOP",
                         ActivationMode.ALWAYS), PUBLICATION)).isEqualTo(2);
                 assertThat(publishHttp(writer, "第一版", "/lookup")).isEqualTo(1);

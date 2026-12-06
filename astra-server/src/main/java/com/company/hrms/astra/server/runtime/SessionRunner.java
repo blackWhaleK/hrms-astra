@@ -1,0 +1,176 @@
+package com.company.hrms.astra.server.runtime;
+
+import com.company.hrms.astra.loop.defaultloop.DefaultLoopDriver;
+import com.company.hrms.astra.server.identity.IdentityDirectory;
+import com.company.hrms.astra.spi.loop.StepOutcome;
+import com.company.hrms.astra.store.pg.PgWriterLeases;
+import com.company.hrms.astra.store.pg.WriterLease;
+import com.company.hrms.astra.store.pg.mapper.SessionMapper;
+import com.company.hrms.astra.store.pg.mapper.SessionMapper.Summary;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.SmartLifecycle;
+import org.springframework.core.env.Environment;
+import org.springframework.stereotype.Component;
+
+import java.time.Duration;
+import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** 有界会话调度器。PG 租约保护驱动追加，待处理信号可从账本投影恢复。 */
+@Component
+public final class SessionRunner implements SmartLifecycle {
+    private static final Logger LOG = LoggerFactory.getLogger(SessionRunner.class);
+    private static final int WORKERS = 4;
+    private static final int QUEUE_SIZE = 64;
+    private static final int MAX_ADVANCES = 24;
+    private static final Duration SHUTDOWN_WAIT = Duration.ofSeconds(20);
+
+    private final SessionMapper sessions;
+    private final IdentityDirectory identities;
+    private final SessionRuntimeFactory runtimes;
+    private final PgWriterLeases leases;
+    private final String holder;
+    private final Duration ttl;
+    private final Duration renewInterval;
+    private final ThreadPoolExecutor workers = new ThreadPoolExecutor(WORKERS, WORKERS, 0, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(QUEUE_SIZE));
+    private final ScheduledThreadPoolExecutor timers = new ScheduledThreadPoolExecutor(2);
+    private final java.util.Set<String> scheduled = ConcurrentHashMap.newKeySet();
+    private final ConcurrentHashMap<String, WriterLease> held = new ConcurrentHashMap<>();
+    private volatile boolean running;
+
+    public SessionRunner(SessionMapper sessions, IdentityDirectory identities, SessionRuntimeFactory runtimes,
+                         PgWriterLeases leases, Environment environment) {
+        this.sessions = sessions;
+        this.identities = identities;
+        this.runtimes = runtimes;
+        this.leases = leases;
+        String pod = environment.getProperty("astra.pod-name", "local-node");
+        holder = pod.substring(0, Math.min(80, pod.length())) + "-" + UUID.randomUUID();
+        ttl = Duration.ofSeconds(environment.getProperty("astra.runtime.lease-ttl-seconds", Long.class, 30L));
+        renewInterval = Duration.ofSeconds(environment.getProperty("astra.runtime.lease-renew-interval-seconds", Long.class, 10L));
+        if (renewInterval.isNegative() || renewInterval.isZero() || renewInterval.compareTo(ttl) >= 0) {
+            throw new IllegalArgumentException("租约续期间隔须小于有效期");
+        }
+        timers.setRemoveOnCancelPolicy(true);
+    }
+
+    @Override
+    public void start() {
+        running = true;
+        timers.scheduleWithFixedDelay(this::recover, 1, 1, TimeUnit.SECONDS);
+    }
+
+    public void wake(Summary session, String traceId) {
+        if (!running || !scheduled.add(session.sessionKey())) {
+            return;
+        }
+        try {
+            workers.execute(() -> advance(session, traceId));
+        } catch (RejectedExecutionException busy) {
+            // 队列满时保留持久化 inbox，扫描器会在可用容量出现后补唤醒。
+            scheduled.remove(session.sessionKey());
+        }
+    }
+
+    private void recover() {
+        if (!running) {
+            return;
+        }
+        try {
+            sessions.runnable(QUEUE_SIZE + WORKERS).forEach(session -> wake(session, "-"));
+        } catch (RuntimeException failure) {
+            logFailure("-", "-", "-", failure);
+        }
+    }
+
+    private void advance(Summary session, String traceId) {
+        try {
+            if (!running) {
+                return;
+            }
+            var identity = identities.find(session.ownerRlzyId());
+            if (identity.isEmpty()) {
+                return;
+            }
+            var acquired = leases.tryAcquire(session.sessionKey(), holder, ttl);
+            if (acquired.isPresent()) {
+                drive(session, identity.get(), acquired.get(), traceId);
+            }
+        } catch (RuntimeException failure) {
+            logFailure(session.sessionKey(), session.ownerRlzyId(), traceId, failure);
+        } finally {
+            scheduled.remove(session.sessionKey());
+        }
+    }
+
+    private void drive(Summary session, IdentityDirectory.Identity identity, WriterLease lease, String traceId) {
+        held.put(session.sessionKey(), lease);
+        var valid = new AtomicBoolean(true);
+        try {
+            var renewal = timers.scheduleWithFixedDelay(() -> {
+                try {
+                    valid.set(leases.renew(lease, ttl).isPresent());
+                } catch (RuntimeException failure) {
+                    valid.set(false);
+                    logFailure(session.sessionKey(), session.ownerRlzyId(), traceId, failure);
+                }
+            }, renewInterval.toMillis(), renewInterval.toMillis(), TimeUnit.MILLISECONDS);
+            try {
+                var driver = new DefaultLoopDriver(runtimes.leased(session, identity, lease));
+                for (int step = 0; step < MAX_ADVANCES && running && valid.get(); step++) {
+                    var outcome = driver.advance();
+                    if (outcome == StepOutcome.IDLE || outcome == StepOutcome.PARKED) {
+                        break;
+                    }
+                }
+            } finally {
+                renewal.cancel(false);
+            }
+        } finally {
+            release(lease);
+        }
+    }
+
+    private void release(WriterLease lease) {
+        if (held.remove(lease.sessionKey(), lease)) {
+            try {
+                leases.release(lease);
+            } catch (RuntimeException failure) {
+                logFailure(lease.sessionKey(), "-", "-", failure);
+            }
+        }
+    }
+
+    @Override
+    public void stop() {
+        running = false;
+        workers.shutdown();
+        try {
+            if (!workers.awaitTermination(SHUTDOWN_WAIT.toMillis(), TimeUnit.MILLISECONDS)) {
+                workers.shutdownNow();
+            }
+        } catch (InterruptedException interrupted) {
+            workers.shutdownNow();
+            Thread.currentThread().interrupt();
+        } finally {
+            timers.shutdownNow();
+            held.values().forEach(this::release);
+        }
+    }
+
+    @Override public boolean isRunning() { return running; }
+    @Override public int getPhase() { return Integer.MAX_VALUE - 100; }
+
+    private static void logFailure(String sessionKey, String rlzyId, String traceId, RuntimeException failure) {
+        LOG.warn("sessionRunnerFailure sessionKey={} rlzyId={} traceId={} failureType={}",
+                sessionKey, rlzyId, traceId, failure.getClass().getSimpleName());
+    }
+}

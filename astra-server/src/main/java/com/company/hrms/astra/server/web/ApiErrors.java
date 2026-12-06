@@ -1,0 +1,87 @@
+package com.company.hrms.astra.server.web;
+
+import com.company.hrms.astra.protocol.AstraException;
+import com.company.hrms.astra.protocol.ErrorCode;
+import com.company.hrms.astra.server.identity.RlzyIdentityFilter;
+import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.ServletRequestBindingException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.HandlerMapping;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
+
+import java.util.Map;
+
+/** 将服务错误映射到固定文案，只记录可信关联字段。线程安全。 */
+@RestControllerAdvice
+public final class ApiErrors {
+    private static final Logger LOG = LoggerFactory.getLogger(ApiErrors.class);
+
+    @ExceptionHandler(AstraException.class)
+    public ResponseEntity<Failure> business(AstraException failure, HttpServletRequest request) {
+        ErrorCode code = failure.code();
+        var status = switch (code) {
+            case E_RELATION, E_UNKNOWN_EVENT -> HttpStatus.BAD_REQUEST;
+            case E_FORBIDDEN, E_DATA_SCOPE -> HttpStatus.FORBIDDEN;
+            case E_VERIFICATION_REQUIRED, E_LEDGER_INTEGRITY -> HttpStatus.CONFLICT;
+            case E_SEAM_MISSING -> HttpStatus.SERVICE_UNAVAILABLE;
+        };
+        var message = switch (code) {
+            case E_RELATION, E_UNKNOWN_EVENT -> "请求参数或会话状态无效";
+            case E_FORBIDDEN, E_DATA_SCOPE -> "当前身份无权访问该资源";
+            case E_VERIFICATION_REQUIRED -> "当前操作需要核验";
+            case E_LEDGER_INTEGRITY -> "会话数据完整性校验失败";
+            case E_SEAM_MISSING -> "服务暂不可用";
+        };
+        return ResponseEntity.status(status).body(report(request, code, message));
+    }
+
+    @ExceptionHandler({HttpMessageNotReadableException.class, ServletRequestBindingException.class,
+            MethodArgumentTypeMismatchException.class})
+    public ResponseEntity<Failure> invalid(HttpServletRequest request) {
+        return ResponseEntity.badRequest().body(report(request, ErrorCode.E_RELATION, "请求参数无效"));
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<Failure> missing(HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(report(request, ErrorCode.E_RELATION, "请求资源不存在"));
+    }
+
+    @ExceptionHandler(AsyncRequestNotUsableException.class)
+    public void streamDisconnected(HttpServletRequest request) {
+        report(request, ErrorCode.E_SEAM_MISSING, "流式连接已断开");
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<Failure> unexpected(HttpServletRequest request) {
+        return ResponseEntity.internalServerError()
+                .body(report(request, ErrorCode.E_SEAM_MISSING, "服务暂不可用"));
+    }
+
+    public static Failure report(HttpServletRequest request, ErrorCode code, String message) {
+        String trace = (String) request.getAttribute(RlzyIdentityFilter.TRACE_ID);
+        Object variables = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
+        Object session = variables instanceof Map<?, ?> values ? values.get("id") : null;
+        var identity = RlzyIdentityFilter.identity(request);
+        String rlzyId = identity == null ? "-" : identity.actor().rlzyId();
+        LOG.info("apiFailure code={} sessionKey={} rlzyId={} traceId={}", code, safeIdentifier(session),
+                safeIdentifier(rlzyId), trace);
+        return new Failure(code, message, trace);
+    }
+
+    private static String safeIdentifier(Object value) {
+        return value instanceof String text && text.matches("[A-Za-z0-9_-]{1,64}") ? text : "-";
+    }
+
+    /** 统一错误响应，避免向客户端传递底层异常、请求正文或敏感参数。 */
+    public record Failure(ErrorCode code, String message, String traceId) {
+    }
+}

@@ -106,6 +106,10 @@ public final class PgExtensionCatalog {
         });
     }
 
+    public void refreshInitialAllowedRoles(AgentHeader agent, List<String> oldRoles, Publication publication) {
+        mapper.refreshInitialAllowedRoles(agent, oldRoles, publication.rlzyId());
+    }
+
     public int publishAgent(AgentHeader agent, AgentSpec spec, Publication publication) {
         return inTransaction(() -> {
             mapper.ensureAgent(agent, publication.rlzyId());

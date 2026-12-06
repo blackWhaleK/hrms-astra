@@ -1,0 +1,49 @@
+spring:
+  application:
+    name: hrms-astra
+  datasource:
+    url: jdbc:postgresql://${PG_HOST:localhost}:${PG_PORT:5432}/${PG_DB:hrms_astra}
+    username: ${PG_USER:astra}
+    password: ${PG_PASSWORD:astra_secret}
+  ai:
+    openai:
+      base-url: ${LLM_BASE_URL:https://llm-gateway.internal.company.com}
+      api-key: ${LLM_API_KEY:sk-placeholder}
+      chat:
+        options:
+          model: ${LLM_PRIMARY_MODEL:qwen2.5-72b-instruct}
+          temperature: 0.2
+      embedding:
+        options:
+          model: ${LLM_EMBEDDING_MODEL:bge-m3}
+
+mybatis:
+  mapper-locations: classpath*:mapper/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+
+astra:
+  pod-name: ${ASTRA_POD_NAME:${HOSTNAME:local-node-1}}
+  identity:
+    header-name: X-Rlzy-Id
+    param-name: rlzy_id
+    dev-switcher-enabled: ${ASTRA_DEV_SWITCHER:true}
+    signature-verification-enabled: false
+    admin-rlzy-ids: ${ASTRA_ADMIN_IDS:RL000001}
+  hrms:
+    mode: ${ASTRA_HRMS_MODE:mock}
+    base-url: ${HRMS_API_BASE_URL:http://hrms-api.internal.company.com}
+    allowed-hosts: ${HRMS_ALLOWED_HOSTS:hrms-api.internal.company.com,localhost}
+    timeout-ms: 10000
+  es7:
+    uris: ${ES7_URIS:http://localhost:9200}
+    index-alias: astra_policy_chunks
+    embedding-dims: ${LLM_EMBEDDING_DIMS:1024}
+  security:
+    details-aes-key-base64: ${ASTRA_DETAILS_AES_KEY:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+  runtime:
+    lease-ttl-seconds: 30
+    lease-renew-interval-seconds: 10
+    retention-days: 90
+    tool-output-max-bytes: 32768
+    auto-defer-tool-threshold: 15

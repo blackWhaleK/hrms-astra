@@ -178,6 +178,23 @@
         ON CONFLICT (agent_id) DO NOTHING
     </insert>
 
+    <!-- 只更新仍采用上一版出厂入口角色的初始 Agent，保留管理员的编辑和已发布修订。 -->
+    <update id="refreshInitialAllowedRoles">
+        UPDATE agents a
+        SET allowed_roles = #{agent.allowedRoles,typeHandler=com.company.hrms.astra.store.pg.typehandler.TextListTypeHandler},
+            updated_at = NOW()
+        WHERE a.agent_id = #{agent.agentId} AND a.active_revision = 1
+          AND a.updated_by = #{rlzyId} AND a.draft_config IS NULL
+          AND a.allowed_roles = #{oldRoles,typeHandler=com.company.hrms.astra.store.pg.typehandler.TextListTypeHandler}
+          AND EXISTS (
+              SELECT 1 FROM agent_revisions r
+              WHERE r.agent_id = a.agent_id AND r.revision_no = 1 AND r.published_by = #{rlzyId}
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM agent_revisions r WHERE r.agent_id = a.agent_id AND r.revision_no > 1
+          )
+    </update>
+
     <select id="lockAgent" resultType="string" flushCache="true" useCache="false">
         SELECT agent_id FROM agents WHERE agent_id = #{id} FOR UPDATE
     </select>

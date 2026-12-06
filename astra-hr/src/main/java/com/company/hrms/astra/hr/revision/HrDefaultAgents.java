@@ -7,6 +7,7 @@ import com.company.hrms.astra.store.pg.PgExtensionCatalog.Publication;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /** 安装三个标准 HR Agent 的初始 v1；PG 幂等写入保留已发布的版本与生效指针。 */
@@ -30,9 +31,10 @@ public final class HrDefaultAgents {
     public void initialize(String primaryModel) {
         var model = new ModelSettings(primaryModel, null, null, DEFAULT_MAX_STEPS, DEFAULT_MAX_TOKENS,
                 DEFAULT_CONTEXT_WINDOW, true);
-        var self = new AgentHeader("hr-self-service", "员工自助助手", "查询本人资料和 HR 制度", List.of("EMPLOYEE"));
+        var self = new AgentHeader("hr-self-service", "员工自助助手", "查询本人资料和 HR 制度",
+                List.of("EMPLOYEE", "MANAGER", "HRBP", "ADMIN"));
         var manager = new AgentHeader("hr-manager-copilot", "部门经理助手", "查询本人及下属资料和团队概览",
-                List.of("MANAGER"));
+                List.of("MANAGER", "ADMIN"));
         var workbench = new AgentHeader("hr-bp-workbench", "HRBP 专员助手", "查询授权组织与编制",
                 List.of("HRBP", "ADMIN"));
         catalog.initializeDefaults(List.of(
@@ -41,7 +43,8 @@ public final class HrDefaultAgents {
                 new AgentDraft(manager, model, "在本人与下属范围内查询，优先用团队汇总回答出勤问题。保留个人字段的脱敏结果。",
                         MANAGER_TOOLS, List.of("hr-attendance-review")),
                 new AgentDraft(workbench, model, "根据自身数据范围查询组织、员工和编制。优先使用汇总数据并注明统计口径。",
-                        HRBP_TOOLS, List.of("hr-leave-review", "hr-attendance-review"))), INITIAL);
+                        HRBP_TOOLS, List.of("hr-leave-review", "hr-attendance-review"))), INITIAL,
+                Map.of(self.agentId(), List.of("EMPLOYEE"), manager.agentId(), List.of("MANAGER")));
     }
 
     private static List<String> plus(List<String> base, String... names) {
