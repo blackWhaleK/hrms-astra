@@ -83,17 +83,16 @@
 AI 生成代码最容易犯的毛病是“堆砌巨型类、过度抽象、深层嵌套、命名随意”。本工程要求写出的每一行代码都像资深工程师手写一样清爽易读：
 
 ### 4.1 体量与结构约束
-- **杜绝上帝类**：单个 `.java` 文件严格控制在 **300 行以内**（复杂测试类不超过 400 行）。职责变重时，按子职责拆分为包内协作类（如将 `ToolGate` 拆分为参数校验、数据范围检查、审批路由三个清晰的小类）。
-- **杜绝长方法**：单个方法控制在 **40 行以内**，一眼能在半屏内看完。
-- **杜绝长参数列表**：方法参数超过 **4 个** 时，必须封装为语义明确的 `record`（如 `TurnStartCommand`、`LeaveApplyRequest`）。
+- **职责单一，拒绝无边界堆砌**：不设机械的单文件/单方法行数硬上限，但应保持类与方法内聚易读——避免把权限校验、状态流转、持久化与外部调用全部塞进同一个巨型类或长方法，职责明显分化时合理拆分协作类或提取具名辅助方法。
+- **避免过长参数列表**：方法参数超过 **4~5 个** 时，优先封装为语义明确的 `record` 或参数对象（如 `TurnStartCommand`、`LeaveApplyRequest`）。
 - **包结构按“业务特性/职责”划分**，不要把几十个无关类全塞进同一个 `util` 或 `service` 大包。统一根包名：`com.company.hrms.astra.<module>`。
 
 ### 4.2 控制流与现代 Java 17 惯用法
-- **卫语句优先（Early Return）**：先处理空值、非法状态与权限拦截并提前返回/抛异常，把主干正常逻辑留在最外层缩进。**方法内缩进嵌套严禁超过 3 层**。
-- **善用 `record` 与 `sealed interface`**：
-  - 所有事件载荷、DTO、不可变状态快照、配置项一律定义为 `record`，并在紧凑构造器（Compact Constructor）中做非空与合法性校验；
+- **卫语句优先（Early Return）**：先处理空值、非法状态与权限拦截并提前返回/抛异常，把主干正常逻辑留在最外层缩进。**方法内缩进嵌套尽量不超过 3 层**。
+- **善用 `record`、`sealed interface` 与合理使用 Lombok**：
+  - 不可变事件载荷、DTO、状态快照、配置项推荐优先使用原生 `record`（可在紧凑构造器中做合法性校验）；
+  - 普通业务组件、可变实体或日志/构造器样板代码**允许按需使用 Lombok**（如 `@Slf4j`、`@RequiredArgsConstructor`、`@Getter` 等，注意在对应 `pom.xml` 声明 `optional`/`provided` 编译期依赖即可）；
   - 有限状态分支（如 `StepOutcome`、`EffectOutcome`、`DecisionStatus`）优先用 `enum` 或 `sealed interface`，配合 `switch` 表达式穷举，让编译器帮人类防漏分支。
-- **禁用 Lombok**：不引入 `@Data`、`@Builder`、`@Slf4j` 等字节码生成注解。使用原生 `record`、显式单构造器依赖注入和标准 `private static final Logger log = LoggerFactory.getLogger(Xxx.class);`，保证代码在任何环境零插件直观可读。
 - **拒绝炫技式 Stream**：超过 3 步或包含复杂副作用/异常处理的集合操作，用语义清晰的普通 `for` 循环或提取具名私有辅助方法（如 `filterVisibleToolsForActor(...)`），禁止写一坨十几行嵌套 Lambda，也**禁止嵌套三元表达式 `a ? (b ? x : y) : z`**。
 
 ### 4.3 命名与常量规范
