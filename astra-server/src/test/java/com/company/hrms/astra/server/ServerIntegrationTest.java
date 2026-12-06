@@ -294,7 +294,7 @@ class ServerIntegrationTest {
         return SpringApplication.run(AstraServerApplication.class, arguments.toArray(String[]::new));
     }
 
-    private static Api api(ApplicationContext application) {
+    static Api api(ApplicationContext application) {
         return new Api(((ServletWebServerApplicationContext) application).getWebServer().getPort());
     }
 
@@ -574,10 +574,10 @@ class ServerIntegrationTest {
     private record StreamResult(List<String> lines, List<Long> ids) {
     }
 
-    private record SseFrame(String event, long id, JsonNode data) {
+    record SseFrame(String event, long id, JsonNode data) {
     }
 
-    private static final class LiveStream implements AutoCloseable {
+    static final class LiveStream implements AutoCloseable {
         private final InputStream stream;
         private final BufferedReader reader;
 
@@ -640,7 +640,7 @@ class ServerIntegrationTest {
         }
     }
 
-    private static final class Api {
+    static final class Api {
         private final HttpClient transport = HttpClient.newHttpClient();
         private final String base;
 
@@ -710,7 +710,7 @@ class ServerIntegrationTest {
         }
     }
 
-    private static final class Infrastructure implements AutoCloseable {
+    static final class Infrastructure implements AutoCloseable {
         private final String id = "astra_server_it_" + UUID.randomUUID().toString().replace("-", "");
         private final String pgUrl = System.getenv().getOrDefault("ASTRA_PG_IT_URL", "jdbc:postgresql://localhost:5432/hrms_astra");
         private final String pgUsername = System.getenv().getOrDefault("ASTRA_PG_IT_USER", "astra");

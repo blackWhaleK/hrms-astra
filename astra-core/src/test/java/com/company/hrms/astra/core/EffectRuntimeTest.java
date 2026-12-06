@@ -48,6 +48,14 @@ class EffectRuntimeTest {
         assertThat(state.decisions().values().iterator().next().request().kind().name()).isEqualTo("UNKNOWN_OUTCOME");
         assertThat(UncertainEffectFence.blocked(state, invocation)).isTrue();
 
+        var future = Clock.offset(Clock.systemUTC(), Duration.ofDays(2));
+        var sweeper = new DecisionService(journal, request -> Optional.of(route()), future);
+        journal.update(batch -> {
+            sweeper.expireDue(batch);
+            return null;
+        });
+        assertThat(journal.load().state().decisions().values().iterator().next().status().name()).isEqualTo("PENDING");
+
         journal.update(batch -> {
             var reader = new AgentRevision.Tool(tool(true, call -> new ToolResult("已核验", Trust.TRUSTED, null)), null);
             UncertainEffectFence.verify(batch, new ToolExecution(reader, "verify", CoreJson.object(), target));

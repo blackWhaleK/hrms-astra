@@ -2,6 +2,8 @@ package com.company.hrms.astra.core;
 
 import com.company.hrms.astra.ledger.LedgerState;
 import com.company.hrms.astra.ledger.RegisterCell;
+import com.company.hrms.astra.protocol.AstraException;
+import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.protocol.JcsCanonicalizer;
 import com.company.hrms.astra.protocol.Sha256;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -40,8 +42,10 @@ final class UncertainEffectFence {
         for (var entry : batch.state().registers().entrySet()) {
             if (active(entry) && entry.getValue().value().path("decisionId").asText().equals(decisionId)) {
                 clear(batch, entry.getKey().registerKey(), entry.getValue().value(), "manual-reconciliation");
+                return;
             }
         }
+        throw new AstraException(ErrorCode.E_VERIFICATION_REQUIRED, "对应的未知结果围栏已解除");
     }
 
     private static boolean matchesVerifier(JsonNode data, ToolExecution invocation) {

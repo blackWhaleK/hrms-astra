@@ -5,6 +5,8 @@ import com.company.hrms.astra.ledger.EventStore;
 import com.company.hrms.astra.ledger.LedgerSnapshot;
 import com.company.hrms.astra.ledger.OpStateVerifier;
 import com.company.hrms.astra.protocol.Actor;
+import com.company.hrms.astra.protocol.AstraException;
+import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.protocol.Aes256Gcm;
 import com.company.hrms.astra.protocol.OpState;
 import com.company.hrms.astra.spi.SpiChecks;
@@ -66,6 +68,34 @@ public final class SessionRuntime implements LoopContext {
         public ApprovalAnswer {
             SpiChecks.text(decisionId, "decisionId");
             SpiChecks.require(approver != null && expectedRevision > 0, "approvalAnswer");
+        }
+    }
+
+    /** 将管理员结论与对应围栏原子写入会话账本。 */
+    public DecisionSnapshot reconcile(Reconciliation command) {
+        return decisions.reconcile(command);
+    }
+
+    /** 使用账本首事件绑定旧会话，对账可在申请人人事档案或 HRMS 暂不可用时完成。 */
+    public static DecisionSnapshot reconcileExisting(EventStore store, String sessionKey, Clock clock,
+                                                      Reconciliation command) {
+        var events = store.load(sessionKey).events();
+        if (events.isEmpty()) {
+            throw new AstraException(ErrorCode.E_FORBIDDEN, "对账单对应的会话不可用");
+        }
+        var start = events.get(0).event();
+        var identity = new SessionJournal.Identity(sessionKey, start.data().path("agentId").textValue(), start.actor());
+        return DecisionService.reconcile(new SessionJournal(store, identity, clock, false), clock, command);
+    }
+
+    /** 管理员对未知结果作答时必须提供结论、证据说明和已读修订。 */
+    public record Reconciliation(String decisionId, Actor actor, DecisionSnapshot.ReconciliationOutcome outcome,
+                                 int expectedRevision, String reason) {
+        public Reconciliation {
+            SpiChecks.text(decisionId, "decisionId");
+            SpiChecks.require(actor != null && outcome != null && expectedRevision > 0, "reconciliation");
+            SpiChecks.require(reason != null && !reason.isBlank()
+                    && reason.codePointCount(0, reason.length()) <= DecisionService.MAX_ANSWER_REASON, "reason");
         }
     }
 

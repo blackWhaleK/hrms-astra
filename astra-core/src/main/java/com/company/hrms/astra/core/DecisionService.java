@@ -18,7 +18,8 @@ import java.util.Map;
 import static com.company.hrms.astra.protocol.EventTypes.DECISION_STATE;
 
 final class DecisionService {
-    private static final int MAX_ANSWER_REASON = 512;
+    static final int MAX_ANSWER_REASON = 512;
+    private static final String ADMIN_ROLE = "ADMIN";
 
     private final SessionJournal journal;
     private final ApprovalRouter router;
@@ -65,6 +66,9 @@ final class DecisionService {
         return journal.update(batch -> {
             var previous = batch.state().decisions().get(id);
             SpiChecks.require(previous != null, "decisionId");
+            if (previous.request().kind() != DecisionSnapshot.Kind.TOOL_APPROVAL) {
+                throw forbidden();
+            }
             var data = data(batch, id);
             requireEligible(previous, data, reply.actor());
             requireExpectedRevision(previous, reply.expectedRevision());
@@ -74,6 +78,37 @@ final class DecisionService {
             } else {
                 expire(batch, previous);
             }
+            markActive(batch);
+            return batch.state().decisions().get(id);
+        });
+    }
+
+    DecisionSnapshot reconcile(SessionRuntime.Reconciliation command) {
+        return reconcile(journal, clock, command);
+    }
+
+    static DecisionSnapshot reconcile(SessionJournal journal, Clock clock, SessionRuntime.Reconciliation command) {
+        return journal.update(batch -> {
+            var id = command.decisionId();
+            var previous = batch.state().decisions().get(id);
+            if (!command.actor().roles().contains(ADMIN_ROLE)
+                    || previous == null || previous.request().kind() != DecisionSnapshot.Kind.UNKNOWN_OUTCOME) {
+                throw forbidden();
+            }
+            var request = previous.request();
+            if (request.forbidSelfApproval() && request.requesterRlzyId().equals(command.actor().rlzyId())) {
+                throw forbidden();
+            }
+            // 旧版曾使对账单过期，现仅允许尚有对应围栏的历史单完成一次对账。
+            boolean open = previous.status() == DecisionSnapshot.Status.PENDING
+                    || previous.status() == DecisionSnapshot.Status.EXPIRED;
+            if (!open || previous.revision() != command.expectedRevision()) {
+                throw changed(previous);
+            }
+            var reply = new Reply(command.actor(), command.outcome() == DecisionSnapshot.ReconciliationOutcome.CONFIRMED_CREATED,
+                    command.reason(), command.expectedRevision());
+            recordAnswer(batch, previous, data(batch, id), reply, clock.instant());
+            UncertainEffectFence.reconcile(batch, id);
             markActive(batch);
             return batch.state().decisions().get(id);
         });
@@ -100,9 +135,13 @@ final class DecisionService {
     private static void requireExpectedRevision(DecisionSnapshot decision, Integer expectedRevision) {
         if (decision.status() != DecisionSnapshot.Status.PENDING
                 || expectedRevision != null && expectedRevision != decision.revision()) {
-            throw new AstraException(ErrorCode.E_VERIFICATION_REQUIRED, "审批状态已变化",
-                    Map.of("revision", decision.revision(), "status", decision.status().name()));
+            throw changed(decision);
         }
+    }
+
+    private static AstraException changed(DecisionSnapshot decision) {
+        return new AstraException(ErrorCode.E_VERIFICATION_REQUIRED, "决策状态已变化",
+                Map.of("revision", decision.revision(), "status", decision.status().name()));
     }
 
     private static void recordAnswer(SessionJournal.Batch batch, DecisionSnapshot previous, ObjectNode data,
@@ -116,14 +155,13 @@ final class DecisionService {
             data.put("answerReason", reply.reason());
         }
         write(batch, id, data, approver);
-        if (previous.request().kind() == DecisionSnapshot.Kind.UNKNOWN_OUTCOME) {
-            UncertainEffectFence.reconcile(batch, id);
-        }
     }
 
     void expireDue(SessionJournal.Batch batch) {
         for (var decision : batch.state().decisions().values()) {
-            if (decision.status() == DecisionSnapshot.Status.PENDING && !clock.instant().isBefore(decision.request().expiresAt())) {
+            if (decision.request().kind() == DecisionSnapshot.Kind.TOOL_APPROVAL
+                    && decision.status() == DecisionSnapshot.Status.PENDING
+                    && !clock.instant().isBefore(decision.request().expiresAt())) {
                 expire(batch, decision);
             }
         }

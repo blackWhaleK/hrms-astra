@@ -48,12 +48,14 @@ public final class DecisionReducer {
         require((long) next.revision() == (long) previous.revision() + 1, "决策 revision 不连续");
         require(previous.request().equals(next.request()), "决策修订不得修改初始请求");
 
-        // 消费只能发生一次。拒绝和过期均为终态，不能重新用于写操作。
+        // 须回放旧版本的过期对账事件，但只有未知结果可从历史 EXPIRED 进入作答终态。
+        boolean reconciliation = previous.request().kind() == Kind.UNKNOWN_OUTCOME;
+        boolean answered = next.status() == Status.APPROVED || next.status() == Status.REJECTED;
         boolean allowed = switch (previous.status()) {
-            case PENDING -> next.status() == Status.APPROVED || next.status() == Status.REJECTED
-                    || next.status() == Status.EXPIRED;
-            case APPROVED -> next.status() == Status.CONSUMED;
-            case REJECTED, EXPIRED, CONSUMED -> false;
+            case PENDING -> answered || next.status() == Status.EXPIRED;
+            case EXPIRED -> reconciliation && answered;
+            case APPROVED -> !reconciliation && next.status() == Status.CONSUMED;
+            case REJECTED, CONSUMED -> false;
         };
         require(allowed, "非法决策状态跃迁");
         validateAnswer(previous, next, event);
@@ -70,8 +72,9 @@ public final class DecisionReducer {
             return;
         }
         require(answer != null && event.actor().rlzyId().equals(answer.answeredByRlzyId()), "作答人与事件身份不一致");
-        if (next.status() == Status.APPROVED && next.request().forbidSelfApproval()) {
-            require(!next.request().requesterRlzyId().equals(answer.answeredByRlzyId()), "审批请求禁止自批");
+        if (next.request().forbidSelfApproval()
+                && (next.status() == Status.APPROVED || next.request().kind() == Kind.UNKNOWN_OUTCOME)) {
+            require(!next.request().requesterRlzyId().equals(answer.answeredByRlzyId()), "决策禁止申请人自行作答");
         }
     }
 

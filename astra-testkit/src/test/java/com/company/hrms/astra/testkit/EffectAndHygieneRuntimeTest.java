@@ -1,6 +1,9 @@
 package com.company.hrms.astra.testkit;
 
 import com.company.hrms.astra.core.InboxManager;
+import com.company.hrms.astra.core.SessionRuntime.Reconciliation;
+import com.company.hrms.astra.protocol.Actor;
+import com.company.hrms.astra.ledger.DecisionSnapshot.ReconciliationOutcome;
 import com.company.hrms.astra.ledger.DecisionSnapshot;
 import com.company.hrms.astra.spi.loop.StepOutcome;
 import com.company.hrms.astra.spi.model.ModelMessage;
@@ -54,7 +57,10 @@ class EffectAndHygieneRuntimeTest {
         fixture.model.then(says("请等待对账"));
         assertThat(fixture.run()).isEqualTo(StepOutcome.TURN_ENDED);
         var decision = fixture.runtime.snapshot().state().decisions().values().iterator().next();
-        fixture.runtime.answer(decision.request().decisionId(), APPROVER, approve, "已核对下游");
+        var admin = new Actor("RL03", "管理员", "D1", "部门", List.of("ADMIN"));
+        var outcome = approve ? ReconciliationOutcome.CONFIRMED_CREATED : ReconciliationOutcome.CONFIRMED_NOT_CREATED;
+        fixture.runtime.reconcile(new Reconciliation(decision.request().decisionId(), admin, outcome,
+                decision.revision(), "已核对下游"));
         var answered = fixture.runtime.snapshot().state().decisions().get(decision.request().decisionId());
         assertThat(answered.answer().reason()).isEqualTo("已核对下游");
         assertThat(answered.status()).isEqualTo(approve ? DecisionSnapshot.Status.APPROVED : DecisionSnapshot.Status.REJECTED);
@@ -90,7 +96,10 @@ class EffectAndHygieneRuntimeTest {
         assertThat(fixture.run()).isEqualTo(StepOutcome.TURN_ENDED);
         assertThat(fixture.gateway.writes()).hasSize(1);
         assertThat(fixture.gateway.lookups().get(0).effectId()).isEqualTo(fixture.gateway.writes().get(0).effectId());
-        assertThat(fixture.payloads(EFFECT_SETTLED)).hasSize(1);
+        assertThat(fixture.payloads(EFFECT_SETTLED)).extracting(data -> data.path("outcome").asText()).containsExactly("ok");
+        var receipt = fixture.gateway.findReceiptByIdempotencyKey(fixture.gateway.lookups().get(0)).orElseThrow();
+        assertThat(fixture.payloads(TOOL_RESULT)).extracting(data -> data.path("summaryText").asText())
+                .anySatisfy(summary -> assertThat(summary).contains(receipt.receiptId(), receipt.status()));
         assertThat(fixture.payloads(UNCERTAIN_EFFECT_FENCE)).isEmpty();
     }
 

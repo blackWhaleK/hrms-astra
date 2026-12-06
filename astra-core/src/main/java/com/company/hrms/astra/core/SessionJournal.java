@@ -30,6 +30,10 @@ final class SessionJournal {
     private final SessionLocks locks;
 
     SessionJournal(EventStore store, Identity identity, Clock clock) {
+        this(store, identity, clock, true);
+    }
+
+    SessionJournal(EventStore store, Identity identity, Clock clock, boolean createIfMissing) {
         this.store = store;
         this.identity = identity;
         this.clock = clock;
@@ -39,6 +43,7 @@ final class SessionJournal {
         }
         update(batch -> {
             if (batch.state().lastSeq() == 0) {
+                SpiChecks.require(createIfMissing, "sessionKey");
                 batch.add(SESSION_START, CoreJson.object().put("agentId", identity.agentId()));
             } else {
                 var first = batch.prior().events().get(0).event();

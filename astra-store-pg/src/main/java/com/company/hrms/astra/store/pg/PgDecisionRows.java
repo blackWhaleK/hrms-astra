@@ -6,9 +6,11 @@ import com.company.hrms.astra.store.pg.mapper.DecisionIndexMapper;
 
 final class PgDecisionRows {
     private final DecisionIndexMapper mapper;
+    private final PgReconciliationAudit audit;
 
-    PgDecisionRows(DecisionIndexMapper mapper) {
+    PgDecisionRows(DecisionIndexMapper mapper, PgReconciliationAudit audit) {
         this.mapper = mapper;
+        this.audit = audit;
     }
 
     boolean sync(LedgerState previous, LedgerState next) {
@@ -20,9 +22,10 @@ final class PgDecisionRows {
             }
             int updated = PgValues.executeMapper(() -> mapper.upsert(decision));
             PgValues.require(updated == 1, "审批投影冲突或修订已前移");
-            if (decision.request().kind() == DecisionSnapshot.Kind.TOOL_APPROVAL) {
-                approvalsChanged = true;
+            if (decision.request().kind() == DecisionSnapshot.Kind.UNKNOWN_OUTCOME && decision.answer() != null) {
+                audit.write(previous, next, decision);
             }
+            approvalsChanged = true;
         }
         return approvalsChanged;
     }

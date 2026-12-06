@@ -7,8 +7,8 @@
 
 ## 当前状态概览
 
-- **当前所处里程碑**：`M2：后台可配审批组、受控写操作与跨副本恢复`
-- **下一步待办任务**：`M2-3 已通过验收，待独立审查`
+- **当前所处里程碑**：`M2：后台可配审批组、受控写操作与跨副本恢复，已通过全量验收`
+- **下一步待办任务**：`M2-4 已通过验收，待独立审查`
 - **基础设施状态**：JDK 17、Maven 3.10、OrbStack PostgreSQL 16.16 与 Elasticsearch 7.17.24、`docker-compose.yml`、`.env` 已就绪
 
 ---
@@ -56,7 +56,10 @@
   - [x] PostgreSQL 独立监听连接、事务内账本与审批信号
   - [x] 跨副本唤醒、会话流与用户级审批角标
   - [x] 双副本故障恢复和全量验收
-- [ ] **M2-4**：实现写操作超时幂等查单（`findReceiptByIdempotencyKey`）、`UncertainEffectFence` 拦截与管理员人工对账接口，完成故障注入恢复测试
+- [x] **M2-4**：实现写操作超时幂等查单（`findReceiptByIdempotencyKey`）、`UncertainEffectFence` 拦截与管理员人工对账接口，完成故障注入恢复测试
+  - [x] 原键查单回执与未知对账状态机
+  - [x] 管理端查询、乐观锁、事务审计与通知
+  - [x] 真库故障注入与全量验收
 
 ### M3：Web 工作台（Vue 3 极简少依赖）与 K8s 生产交付
 - [ ] **M3-1**（`astra-web`）：搭建 Vue 3 极简少依赖工程（纯 JavaScript + 原生 CSS，零重型第三方 UI 组件库），支持独立门户与 `?rlzy_id=...&embed=1` HRMS 嵌入模式及开发态身份切换器
@@ -137,3 +140,6 @@
 | 2026-12-06 | M2-3 PG 通知接线 | 通道按 Schema 隔离。账本和审批变化在同一 PG 事务登记通知，监听端使用独立连接并在重连注册后触发补拉 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-store-pg -am test` 通过，PG 模块 20 个测试 |
 | 2026-12-06 | M2-3 服务接线 | 复用 PG 会话写租约与恢复扫描。会话流按序号补拉，已验收正文切片后认证加密。待办流复用 `countPending`，监听恢复后重新发送当前总数 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-server -am test` 通过，既有服务测试全绿 |
 | 2026-12-06 | M2-3 双副本验收 | 双实例共享随机隔离 Schema。推迟恢复扫描验证通知唤醒与跨实例租约接管，强制结束 B 的 PG 监听连接后验证漏收通知由账本游标与角标重算补齐。验证跨副本取消、L4 隔离、超 8 KB 多字节正文切片以及两类 SSE 的停机重连事件 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 通过，190 个测试全部通过，无编译警告、失败、错误或跳过 |
+| 2026-12-06 | M2-4 内核恢复与对账状态机 | 冷恢复读取账本原键，命中时返回单号和状态。普通审批仍不可过期复活，历史未知单只允许在围栏有效时作答一次 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-testkit -am test` 通过 |
+| 2026-12-06 | M2-4 管理端对账 | 待办由决策状态和当前围栏共同确定，原始围栏事件提供完整 effectId。对账结论、围栏、索引、脱敏审计和通知同事务提交 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-server -am -Dtest=ReconciliationIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test` 通过，含审计失败回滚、权限拒绝和并发作答 |
+| 2026-12-06 | M2-4 真库故障注入与 M2 全量验收 | 验证写超时和副本冷接管只查原键并透传回执，未知结果拦截同参重提。验证两种管理端结论、历史过期单补对账、普通审批过期终态、权限和并发冲突、审计失败回滚及围栏解除后的 SSE 和重新申请 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 成功，193 个测试全部通过，无编译警告、失败、错误或跳过 |

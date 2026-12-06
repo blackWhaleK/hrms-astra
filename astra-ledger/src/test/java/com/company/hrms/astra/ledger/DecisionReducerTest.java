@@ -36,6 +36,23 @@ class DecisionReducerTest {
     }
 
     @Test
+    void onlyUnknownOutcomesCanBeAnsweredAfterExpiryAndCannotBeConsumed() {
+        var pending = DecisionReducer.reduce(null, unknownDecision(5, 1, "PENDING"));
+        var expired = DecisionReducer.reduce(pending, unknownDecision(6, 2, "EXPIRED"));
+        var approved = DecisionReducer.reduce(expired, unknownDecision(7, 3, "APPROVED"));
+        var rejected = DecisionReducer.reduce(expired, unknownDecision(7, 3, "REJECTED"));
+        assertThat(approved.status()).isEqualTo(DecisionSnapshot.Status.APPROVED);
+        assertThat(rejected.status()).isEqualTo(DecisionSnapshot.Status.REJECTED);
+        assertRelation(() -> DecisionReducer.reduce(approved, unknownDecision(8, 4, "CONSUMED")));
+        assertRelation(() -> DecisionReducer.reduce(rejected, unknownDecision(8, 4, "APPROVED")));
+    }
+
+    private static Event unknownDecision(long seq, int revision, String status) {
+        var event = decision(seq, revision, status);
+        return copy(event, ((ObjectNode) event.data()).put("kind", "UNKNOWN_OUTCOME"), event.actor());
+    }
+
+    @Test
     void rejectsMutatingInitialRequestAndSelfApproval() {
         var waiting = DecisionReducer.reduce(null, decision(5, 1, "PENDING"));
         var next = decision(6, 2, "APPROVED");

@@ -5,6 +5,7 @@ import com.company.hrms.astra.ledger.LedgerSnapshot;
 import com.company.hrms.astra.ledger.PreparedAppend;
 import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.protocol.ErrorCode;
+import com.company.hrms.astra.store.pg.mapper.ApprovalMapper;
 import com.company.hrms.astra.store.pg.mapper.DecisionIndexMapper;
 import com.company.hrms.astra.store.pg.mapper.EventMapper;
 import com.company.hrms.astra.store.pg.mapper.InboxCommandMapper;
@@ -52,7 +53,8 @@ public final class PgEventStore implements EventStore {
         sessions = new PgSessionRows(sqlSession.getMapper(SessionMapper.class));
         events = new PgEventRows(sqlSession.getMapper(EventMapper.class), sqlSession.getMapper(InboxCommandMapper.class));
         registers = new PgRegisterRows(sqlSession.getMapper(RegisterMapper.class));
-        decisions = new PgDecisionRows(sqlSession.getMapper(DecisionIndexMapper.class));
+        decisions = new PgDecisionRows(sqlSession.getMapper(DecisionIndexMapper.class),
+                new PgReconciliationAudit(sqlSession.getMapper(ApprovalMapper.class)));
         notifications = new PgNotifications(sqlSession.getMapper(NotificationMapper.class));
         write = new TransactionTemplate(manager);
         read = new TransactionTemplate(manager);

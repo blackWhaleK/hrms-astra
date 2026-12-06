@@ -50,6 +50,20 @@ public record DecisionSnapshot(Request request, int revision, Status status, Ans
         UNKNOWN_OUTCOME
     }
 
+    /** 人工核对下游单据的结论，对应未知结果决策的两种终态。 */
+    public enum ReconciliationOutcome {
+        CONFIRMED_CREATED,
+        CONFIRMED_NOT_CREATED;
+
+        public static ReconciliationOutcome fromStatus(Status status) {
+            return switch (status) {
+                case APPROVED -> CONFIRMED_CREATED;
+                case REJECTED -> CONFIRMED_NOT_CREATED;
+                default -> throw new IllegalArgumentException("对账尚未完结");
+            };
+        }
+    }
+
     /** 决策寄存器的可持久化状态。 */
     public enum Status {
         PENDING,

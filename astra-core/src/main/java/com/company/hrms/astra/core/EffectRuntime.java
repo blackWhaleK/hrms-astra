@@ -49,21 +49,23 @@ final class EffectRuntime {
     private Intent prepare(SessionJournal.Batch batch, ToolExecution invocation) {
         var turn = batch.state().openTurn();
         long callSeq = turn.openStep().calls().get(invocation.toolUseId()).callSeq();
-        String effectId = Sha256.hex(JcsCanonicalizer.canonicalize(CoreJson.JSON.createArrayNode()
-                .add(journal.identity().sessionKey()).add(callSeq)));
-        var previous = batch.state().effects().get(effectId);
-        if (previous != null) {
-            var data = batch.prior().events().get(Math.toIntExact(previous.intentSeq() - 1)).event().data();
+        var existing = batch.state().effects().values().stream()
+                .filter(effect -> Long.valueOf(callSeq).equals(effect.toolCallSeq())).findFirst();
+        if (existing.isPresent()) {
+            // 冷恢复只认已落账的键，即使将来新意图的生成规则发生变化。
+            var data = batch.prior().events().get(Math.toIntExact(existing.get().intentSeq() - 1)).event().data();
             var members = new HashSet<String>();
             data.path("eligible_rlzy_ids").forEach(node -> members.add(node.asText()));
             var route = new ApprovalRouter.Route(data.path("groupId").asText(), members,
                     Duration.parse(data.path("expiry").asText()), data.path("forbidSelfApproval").asBoolean());
-            return new Intent(effectId, route, false);
+            return new Intent(data.path("effectId").textValue(), route, false);
         }
         if (ProgramCounter.read(batch.prior()).orElseThrow().control().status() == OpState.ControlStatus.CANCEL_REQUESTED) {
             throw new com.company.hrms.astra.protocol.AstraException(com.company.hrms.astra.protocol.ErrorCode.E_FORBIDDEN,
                     "回合已请求取消");
         }
+        String effectId = Sha256.hex(JcsCanonicalizer.canonicalize(CoreJson.JSON.createArrayNode()
+                .add(journal.identity().sessionKey()).add(callSeq)));
         var route = decisions.route(DecisionSnapshot.Kind.UNKNOWN_OUTCOME, invocation.name());
         var data = CoreJson.object().put("effectId", effectId).put("toolUseId", invocation.toolUseId())
                 .put("groupId", route.groupId()).put("expiry", route.expiry().toString())
@@ -87,10 +89,15 @@ final class EffectRuntime {
     }
 
     private Execution recover(ToolExecution invocation, Intent intent) {
-        return receipt(invocation, intent).isPresent()
-                ? new Execution(Outcome.OK, new ToolResult("原业务单据已核验。", Trust.TRUSTED, null), intent)
-                : new Execution(Outcome.UNKNOWN, new ToolResult("上一笔申请结果尚未确认，须核验或对账。",
-                        Trust.TRUSTED, null), intent);
+        var receipt = receipt(invocation, intent);
+        if (receipt.isEmpty()) {
+            return new Execution(Outcome.UNKNOWN, new ToolResult("上一笔申请结果尚未确认，须核验或对账。",
+                    Trust.TRUSTED, null), intent);
+        }
+        var verified = receipt.get();
+        // 查单与正常写回执采用同一摘要形态，下游值继续按不可信工具输出处理。
+        var summary = CoreJson.object().put("receipt_id", verified.receiptId()).put("status", verified.status());
+        return new Execution(Outcome.OK, new ToolResult(summary.toString(), Trust.UNTRUSTED, null), intent);
     }
 
     private Optional<HrmsGateway.WriteReceipt> receipt(ToolExecution invocation, Intent intent) {

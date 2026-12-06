@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.company.hrms.astra.store.pg.mapper.ReconciliationMapper">
+    <resultMap id="item" type="com.company.hrms.astra.store.pg.mapper.ReconciliationMapper$Item">
+        <constructor>
+            <idArg column="decision_id" javaType="string"/>
+            <arg column="session_key" javaType="string"/>
+            <arg column="effect_id" javaType="string"/>
+            <arg column="group_id" javaType="string"/>
+            <arg column="agent_id" javaType="string"/>
+            <arg column="tool_name" javaType="string"/>
+            <arg column="requester_name" javaType="string"/>
+            <arg column="requester_dept_name" javaType="string"/>
+            <arg column="summary" javaType="string"/>
+            <arg column="fence_pending" javaType="_boolean"/>
+            <arg column="status" javaType="com.company.hrms.astra.ledger.DecisionSnapshot$Status"/>
+            <arg column="revision" javaType="_int"/>
+            <arg column="created_at" javaType="java.time.Instant"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.InstantTimestamptzTypeHandler"/>
+            <arg column="answered_by_name" javaType="string"/>
+            <arg column="answered_at" javaType="java.time.Instant"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.InstantTimestamptzTypeHandler"/>
+            <arg column="answer_reason" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <select id="sessionKey" resultType="string">
+        SELECT session_key
+        FROM decisions_index
+        WHERE decision_id = #{decisionId} AND kind = 'UNKNOWN_OUTCOME'
+    </select>
+
+    <select id="list" resultMap="item">
+        SELECT d.decision_id, d.session_key, f.effect_id, d.group_id, d.agent_id, d.tool_name, d.requester_name,
+               d.requester_dept_name, d.summary, (r.seq IS NOT NULL) AS fence_pending, d.status, d.revision,
+               d.created_at, d.answered_by_name, d.answered_at, d.answer_reason
+        FROM decisions_index d
+        <!-- 原始事件保留完整 effectId，即使相同业务目标的寄存器已被后续围栏替换。 -->
+        JOIN LATERAL (
+            SELECT e.register_key, e.data -&gt;&gt; 'effectId' AS effect_id
+            FROM events e
+            WHERE e.session_key = d.session_key
+              AND e.type = 'x/core/uncertain-effect-fence'
+              AND e.data -&gt;&gt; 'decisionId' = d.decision_id
+              AND e.data -&gt; 'pending' = 'true'::JSONB
+            ORDER BY e.seq DESC
+            LIMIT 1
+        ) f ON TRUE
+        LEFT JOIN registers r ON r.session_key = d.session_key AND r.register = 'x/core/uncertain-effect-fence'
+            AND r.register_key = f.register_key AND r.value -&gt;&gt; 'decisionId' = d.decision_id
+            AND r.value -&gt; 'pending' = 'true'::JSONB
+        WHERE d.kind = 'UNKNOWN_OUTCOME'
+          AND (d.status IN ('PENDING', 'EXPIRED') AND r.seq IS NOT NULL) = #{pending}
+        ORDER BY d.created_at DESC, d.decision_id
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+</mapper>
