@@ -1,0 +1,90 @@
+# HRMS Astra 研发进度看板（PROGRESS.md）
+
+> **说明**：本文件由开发者与 Codex 共同维护。每次开始编码前请先阅读本看板，每完成一个子任务并通过 `mvn test` 验证后，请更新勾选状态与验证记录。
+> **架构规格基准**：`docs/agnes-java-spec.md`（v1.1）
+
+---
+
+## 当前状态概览
+
+- **当前所处里程碑**：`M1：数据库、模型、ES7 混合检索与 HR 只读闭环`
+- **下一步待办任务**：`M1-2（暂缓）：封装 Spring AI 模型适配器`
+- **基础设施状态**：JDK 17、Maven 3.10、OrbStack PostgreSQL 16.16、`docker-compose.yml`、`.env` 已就绪
+
+---
+
+## 里程碑任务拆解清单
+
+### M0：工程骨架与纯内存内核基座（零外部容器依赖）
+- [x] **M0-1**：搭建根 `pom.xml`（JDK 17、Spring Boot `3.5.9`、Spring AI BOM `1.1.2`）及各子模块目录结构
+- [x] **M0-2**（`astra-protocol`）：实现 `Actor(rlzyId)`、`Event`、`OpState`、`ErrorCode`/`AstraException`、RFC 8785 JCS 规范化器、`SHA-256` 哈希链计算器、`AES-256-GCM` 加解密工具及完备单测
+- [x] **M0-3**（`astra-spi`）：定义 `AstraPlugin`、`ToolDef`、`ToolMeta`、`SkillDef`、`ModelAdapter`、`LoopFactory`、`HrmsGateway`、`DataScope` 等核心契约及元数据合法性校验
+- [x] **M0-4**（`astra-ledger`）：实现 `EventStore` 接口、纯函数 `Reducer`、`DecisionReducer`、`OpState` 对齐校验、哈希链篡改检测器、Timeline 与 Trace 投影器及单测
+- [x] **M0-5**（`astra-core` + `astra-loop-default` + `astra-testkit`）：实现 `InboxManager`、`EffectRuntime`、`UncertainEffectFence`、`ToolGate`、`VerifierT0`、写工具参数粘性熔断、分段式 `PromptComposer`、`AgentRevision` 回合级锁定、`DefaultLoopDriver` 以及内存账本 + `ScriptedModelAdapter` 端到端闭环单测
+
+### M1：数据库、模型、ES7 混合检索与 HR 只读闭环
+- [x] **M1-1**（`astra-store-pg`）：编写 Flyway `V1__init_astra_schema.sql`，使用官方原生 MyBatis `3.0.4`（`@Mapper` 接口 + `resources/mapper/*.xml` 分离）实现账本读写、寄存器投影、内容寻址 `content_blobs` 与分布式 `writer_leases` 租约锁
+- [ ] **M1-2**（`astra-model-springai`）：封装 `OpenAiChatModel`（强制 `internalToolExecutionEnabled(false)`）与 `OpenAiEmbeddingModel`
+- [ ] **M1-3**（`astra-search-es7`）：基于 `RestClient` 实现 ES 7.x 索引初始化、分词器自动降级探测、`dense_vector` 余弦 `script_score` + BM25 + RRF 混合检索
+- [ ] **M1-4**（`astra-hr` + 热扩展）：实现 4 个内置 HR 代码插件、10 个只读工具（含工资条 L4 加密隔离）、持久化 `MockHrmsGateway`（种子员工/考勤/假期/薪酬/制度数据）、声明式 HTTP 工具执行器与版本化 Skill 加载器
+- [ ] **M1-5**（`astra-server`）：实现 `RlzyIdentityFilter`（`X-Rlzy-Id` / `rlzy_id` 免登录解析）、会话与只读对话 REST/SSE 接口，联调本地 PG + ES 容器跑通只读闭环
+
+### M2：后台可配审批组、受控写操作与跨副本恢复
+- [ ] **M2-1**：实现审批组、组成员与优先级路由规则管理服务及启动完整性自检
+- [ ] **M2-2**：启用 `hr_leave_apply`（请假申请）、`hr_attendance_correction_apply`（补卡申请）及其余写工具，打通 `PARKED` 挂起与审批同意/驳回后的 `approval-resume` 续跑
+- [ ] **M2-3**：实现基于 PostgreSQL `LISTEN / NOTIFY` 的多副本 SSE 实时广播与唤醒机制
+- [ ] **M2-4**：实现写操作超时幂等查单（`findReceiptByIdempotencyKey`）、`UncertainEffectFence` 拦截与管理员人工对账接口，完成故障注入恢复测试
+
+### M3：Web 工作台（Vue 3）与 K8s 生产交付
+- [ ] **M3-1**（`astra-web`）：搭建 Vue 3 + TypeScript + Vite + Element Plus 工程，支持独立门户与 `?rlzy_id=...&embed=1` HRMS 嵌入模式及开发态身份切换器
+- [ ] **M3-2**：完成智能对话页（流式输出、Steer 插话、审批状态卡、制度引用抽屉、L4 工资条解锁卡）与审批中心页
+- [ ] **M3-3**：完成 Trace 瀑布流与单步分段 System Prompt / Tools 检视及版本 Diff 视图
+- [ ] **M3-4**：完成管理后台（Agent 编排与版本发布/回滚、插件开关、可视化声明式 HTTP 工具配置器、Skill 编辑器、审批组配置、制度上传重索引、对账与审计看板）
+- [ ] **M3-5**：实现 90 天数据保留期自动清理任务（`ShedLock`）、Actuator 健康检查指标与 `deploy/helm` K8s Chart
+
+### M4：真实 HRMS 适配骨架与整体验收
+- [ ] **M4-1**：完善 `HttpHrmsGateway`（`RestClient` + Resilience4j 超时熔断 + `rlzy_id` 与 `Idempotency-Key` 统一拦截透传）及对接自检套件
+
+---
+
+## 变更与验证日志
+
+| 日期 | 完成项 | 关键决策 / 备注 | 验证结果 |
+| --- | --- | --- | --- |
+| 2026-12-05 | 规格定稿与环境初始化 | 完成 `docs/agnes-java-spec.md` v1.1、`AGENTS.md`、`docker-compose.yml` | 待开始 M0-1 |
+| 2026-12-05 | M0-1 | 父 POM 锁定 JDK 17、Spring Boot 3.5.9 与 Spring AI BOM 1.1.2，提供 JUnit 5 与 AssertJ 测试依赖。按规格建立 11 个 Java 子模块，配置内核单向依赖，并预留 `astra-web` 与 `deploy/helm` 目录 | `mvn -B -ntp test` 构建成功，父项目和 11 个子模块均为 `SUCCESS`，无构建警告。本切片为工程骨架，共运行 0 个测试，未启动容器 |
+| 2026-12-05 | M0-1 工程补充 | 添加根目录 `.gitignore`，由父 POM 统一管理内部模块、JSON Schema Validator 1.5.6、Resilience4j 2.3.0 和 ShedLock 6.3.0 | `mvn -B -ntp test` 构建成功，父项目和 11 个子模块均为 `SUCCESS` |
+| 2026-12-05 | M0-2 协议快照 | 实现 `Actor`、`Event`、`OpState`、事件常量与统一业务异常，覆盖 JSON 形状和可变载荷隔离 | `mvn -B -ntp test` 通过，6 个测试 |
+| 2026-12-05 | M0-2 JCS 规范化 | 使用 Jackson 解析及 Java 17 实现 UTF-8 确定性规范化，覆盖 RFC 8785 数值向量、UTF-16 属性排序和非法输入 | `mvn -B -ntp test` 通过，累计 44 个测试 |
+| 2026-12-05 | M0-2 哈希链 | 固定 `astra-ledger-jcs-sha256-v1` 的 ANCHOR / CHAIN 规范化载荷，将前序摘要及敏感明细密文摘要纳入链路 | `mvn -B -ntp test` 通过，累计 49 个测试 |
+| 2026-12-05 | M0-2 AES-256-GCM 与全量验收 | 密文采用 12 字节随机 nonce、密文正文和 16 字节认证标签，支持关联数据认证。通用事件序列化隐藏 `uiDetails`，由授权流程显式读取 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 成功，57 个测试全部通过，无警告、失败、错误或跳过。JCS 数值对照 V8 验证 26,134 个 binary64 样本，结果一致 |
+| 2026-12-05 | M0-2 协议审查补充 | 增加 `E_UNKNOWN_EVENT`、SHA-256 摘要格式校验和等长常量时间比较，保留空诊断值并简化角色校验 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-protocol test` 通过，61 个测试 |
+| 2026-12-05 | M0-3 工具契约 | 校验读写风险、重放、角色、按需披露与只读核验关系，分离模型可见 Schema 和执行入口，并为 L4 锁定模型摘要 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-spi -am test` 通过，累计 66 个测试 |
+| 2026-12-05 | M0-3 插件、Skill 与提示词 | 冻结插件版本与贡献内容，校验 SemVer 和重复声明，保护四层提示词名称与顺序 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-spi -am test` 通过，累计 69 个测试 |
+| 2026-12-05 | M0-3 模型与 Loop | 定义模型纯数据投影与流式正文接口，保留原始工具入参供运行时校验。Loop 通过会话绑定端口推进锁定的账本投影 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-spi -am test` 通过，累计 72 个测试 |
+| 2026-12-05 | M0-3 HRMS、数据范围与全量验收 | 网关用原 `effectId` 查单，L4 工资条仅本人可查。四类范围使用可信成员快照，未知部门归属拒绝访问。SPI 生产依赖仅声明 `astra-protocol` | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 成功，83 个测试全部通过，其中协议 61 个、SPI 22 个，无警告、失败、错误或跳过。已核对文件、方法、参数和身份命名约束 |
+| 2026-12-05 | M0-3 契约审查补充 | BUNDLE_SKILLS 保留多个独立来源，L4 空结果使用固定摘要且无明细卡，工具响应和 HRMS 查单携带完整路由字段 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-spi -am test` 通过，累计 85 个测试 |
+| 2026-12-05 | M0-4 事件折叠 | 纯函数校验首事件、序号、因果引用、回合与步骤闭合、工具及副作用顺序，并从不可信事件传播 taint | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-ledger -am test` 通过，账本 4 个测试 |
+| 2026-12-05 | M0-4 审批与恢复 | 决策快照校验连续修订、锁定字段与单次消费，恢复挂起回合沿用锁定版本，程序计数器校验位置、taint 与顺序一致的工具批次 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-ledger -am test` 通过，账本累计 9 个测试 |
+| 2026-12-05 | M0-4 事件存储与哈希链 | 添加可复用的批次预演及并发安全的内存 EventStore，密文和摘要原子提交，校验 ANCHOR、CHAIN、密文摘要及独立链头 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-ledger -am test` 通过，账本累计 15 个测试 |
+| 2026-12-05 | M0-4 时间轴与审计投影 | Timeline 展示消息、工具进度和审批状态，受保护明细只投影解锁占位。Trace 保留锁定版本、提示词分段与工具哈希，验证所供内容快照并标出完整性故障 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-ledger -am test` 通过，账本累计 19 个测试 |
+| 2026-12-05 | M0-4 全量验收 | 挂起步骤须随原回合重开才能继续。每个工具调用绑定一次副作用意图。追加前将事件时间截断到 PostgreSQL 可回读的微秒精度，避免持久化往返造成哈希差异 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 成功，106 个测试全部通过，其中协议 61 个、SPI 24 个、账本 21 个，无编译警告、失败、错误或跳过。已核对依赖边界及源文件、方法和参数限制 |
+| 2026-12-05 | M0-4 账本审查补充 | 加密工具结果的 Trace 保留 toolUseId 以关联耗时，审批参数预览缺失返回 E_RELATION | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-ledger -am test` 通过，账本 22 个测试 |
+| 2026-12-05 | M0-5 版本与内容快照 | 增加内存版本目录、回合切换事件、批次追加与程序计数器，并提供内容寻址存储端口 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-core -am test` 通过，核心 1 个测试 |
+| 2026-12-05 | M0-5 收件箱 | 将客户端命令去重与认领状态写入寄存器，按安全边界原子出队并追加用户消息 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-core -am test` 通过，核心累计 2 个测试 |
+| 2026-12-05 | M0-5 副作用与围栏 | 写前记意图，恢复只用原键查单。未知结果、围栏与对账决策可同批结算，关联只读核验按业务目标清除围栏 | Maven 核心及上游验证通过，核心累计 3 个测试 |
+| 2026-12-05 | M0-5 工具门卫与循环卫生 | 校验角色、JSON Schema、写参数粘性熔断、数据范围与围栏，覆盖不可信输出、截断与 T0 检测 | Maven 核心及上游测试通过，核心累计 5 个测试。Schema 库测试日志绑定警告在全量验收前处理 |
+| 2026-12-05 | M0-5 提示词与调度端口 | 分段请求和内容寻址审计，按角色与阈值披露工具，运行时从账本重建已加载技能与会话消息。默认驱动按 op.state 调度 | Maven 核心、默认循环及上游测试通过，核心累计 6 个测试且日志无警告 |
+| 2026-12-05 | M0-5 会话运行时接线 | 账本驱动模型、工具批次、审批挂起恢复、L4 加密、纠偏和取消，模型调用前记录请求哈希与快照 | Maven 核心、默认循环及上游测试通过，核心累计 6 个测试 |
+| 2026-12-05 | M0-5 端到端闭环 | 脚本模型与故障网关覆盖 L4、越权、STEER、审批期间版本锁定、未知围栏、人工对账、崩溃后原键查单、熔断、T0、重复提醒和按需披露。压缩相位也从账本冷恢复 | Maven 测试套件及上游通过，端到端 11 个测试 |
+| 2026-12-05 | M0 收官 | 共享同一内存账本的驱动按会话串行推进，输入和取消独立写入账本。模型正文增量在 T0 验收后发布。无外部容器参与 M0 验收 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 成功，124 个测试全部通过，其中协议 61 个、SPI 24 个、账本 22 个、核心 6 个、端到端 11 个。无警告、失败、错误或跳过，已核对依赖边界及源码行数和参数限制 |
+| 2026-12-05 | M0-5 审查补充 | 保留真实审批参数、申请部门及作答原因，两类人工对账结论均解除围栏。写入互斥细化至会话，T0 纠偏闭合当前步骤并遵守重试预算 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-testkit -am test` 通过，核心 7 个、端到端 13 个测试 |
+| 2026-12-05 | M1-1 迁移与依赖 | V1 逐字对齐 §11.1 共 21 张表，保持独立普通 JAR。Maven 忽略传递依赖声明的仓库 | PG 模块及上游测试通过，迁移资源打包测试通过。容器镜像下载期间容器用例待实跑 |
+| 2026-12-05 | M1-1 事务账本与内容快照 | 在会话行锁下预演和原子写入事件、寄存器、审批投影与链头，内容快照按 JCS 摘要去重。首次开启回合前用修订号 0 表示未锁定 | PostgreSQL 16.16 容器实测通过。PG 模块 6 个测试，覆盖迁移、密文与微秒回读、寄存器删除、写入失败整批回滚及内容去重 |
+| 2026-12-05 | M1-1 会话写租约 | DB 时间驱动抢占和续期，释放保留代际。受保护追加事务先锁会话再锁租约，提交前复核期限 | PostgreSQL 16.16 上 PG 模块累计 8 个测试通过，验证并发抢占、并发双写、过期及旧代际拦截 |
+| 2026-12-05 | M1-1 PostgreSQL 运行时联调 | 真库工资条为认证密文。审批挂起后另一租约持有者冷恢复，决策索引同步至 CONSUMED，保护原回合修订，下一回合采用新修订 | PostgreSQL 16.16 上 PG 模块累计 9 个测试通过 |
+| 2026-12-05 | M1-1 全量验收 | 使用 OrbStack 的 PostgreSQL 16.16，测试通过 `ASTRA_PG_IT_URL`、`ASTRA_PG_IT_USER`、`ASTRA_PG_IT_PASSWORD` 连接并隔离到随机 schema。核对 V1 与规格逐字一致、依赖与普通 JAR 打包约束 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 通过，136 个测试全部通过，无警告、失败、错误或跳过 |
+| 2026-12-05 | 持久层架构规范调整 | 经人类负责人决策，持久层由 `JdbcClient` 模板驱动统一调整为官方原生 MyBatis `3.0.4`（`mybatis-spring-boot-starter` + `@Mapper` 接口与 `resources/mapper/*.xml` 分离），已同步更新 `AGENTS.md`、`docs/agnes-java-spec.md`、`docs/REVIEWER.md` | 待 Codex 完成 `astra-store-pg` 的 MyBatis 重构与全量真库单测回归 |
+| 2026-12-05 | M1-1 依赖与真库测试基线 | 父 POM 纳管 MyBatis Starter 3.0.4，PG 测试默认连接 Compose 的 PostgreSQL，仍可通过环境变量覆盖，并用独立随机 schema 隔离 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-store-pg -am test` 成功，PG 模块 9 个测试全部运行并通过 |
+| 2026-12-06 | M1-1 Mapper 与事务接线 | 7 个 Mapper 的 SQL 独立存放在 XML。使用 record 构造映射与 PostgreSQL 类型处理器，账本追加和租约共用 Spring 管理的数据库事务，锁定及复核查询强制访问数据库 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-store-pg -am clean test` 成功，PostgreSQL 16.16 上 PG 模块 9 个测试全部通过，无编译警告 |
+| 2026-12-06 | M1-1 MyBatis 全量验收 | 新增提交前租约到期的整批回滚与损坏 Actor 的完整性测试，兼容历史事件中值为 NULL 的来源数组。核对 V1 校验和、普通 JAR 中的 7 个 XML 与自动配置资源、内核四模块依赖边界 | 直接执行 `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 成功，138 个测试全部通过，包含 PG 模块 11 个测试，零编译警告、失败、错误或跳过 |

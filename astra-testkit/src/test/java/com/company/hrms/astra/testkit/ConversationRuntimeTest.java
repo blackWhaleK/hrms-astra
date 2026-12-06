@@ -1,0 +1,127 @@
+package com.company.hrms.astra.testkit;
+
+import com.company.hrms.astra.core.InboxManager;
+import com.company.hrms.astra.core.SessionRuntime;
+import com.company.hrms.astra.ledger.ContentBlob;
+import com.company.hrms.astra.ledger.Timeline;
+import com.company.hrms.astra.ledger.TimelineProjector;
+import com.company.hrms.astra.ledger.Trace;
+import com.company.hrms.astra.ledger.TraceProjector;
+import com.company.hrms.astra.protocol.OpState;
+import com.company.hrms.astra.protocol.Sha256;
+import com.company.hrms.astra.spi.loop.StepOutcome;
+import com.company.hrms.astra.spi.model.ModelMessage;
+import org.junit.jupiter.api.Test;
+
+import java.util.HashMap;
+
+import static com.company.hrms.astra.protocol.EventTypes.*;
+import static com.company.hrms.astra.testkit.RuntimeFixture.*;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class ConversationRuntimeTest {
+    @Test
+    void readScopePayrollAndSteerSurviveColdRecoveryWithoutLeakingDetails() {
+        var fixture = new RuntimeFixture(false);
+        fixture.model.then(calls(call("denied", READ, "{\"target_rlzy_id\":\"OTHER\"}"),
+                call("read", READ, "{}"), call("pay", PAY, "{}")));
+        fixture.model.then(request -> {
+            assertThat(request.messages()).last().isEqualTo(new ModelMessage.User("只查本月"));
+            assertThat(request.messages().toString()).doesNotContain("51234");
+            return says("已查询");
+        });
+        fixture.enqueue("1", InboxManager.Kind.PROMPT, "查询休假和工资");
+        fixture.driver.advance();
+        fixture.driver.advance();
+        fixture.driver.advance();
+        assertThat(fixture.runtime.opState().orElseThrow().phase().kind()).isEqualTo(OpState.PhaseKind.TOOLS);
+        fixture.enqueue("2", InboxManager.Kind.STEER, "只查本月");
+        assertThat(fixture.payloads(USER_MESSAGE)).hasSize(1);
+        var monitor = fixture.runtime.schedulingMonitor();
+        fixture.coldRestart();
+        assertThat(fixture.runtime.schedulingMonitor()).isSameAs(monitor);
+        assertThat(fixture.run()).isEqualTo(StepOutcome.TURN_ENDED);
+        assertThat(fixture.gateway.reads()).hasSize(2);
+        assertThat(fixture.payloads(TOOL_RESULT).get(0).path("errorCode").asText()).isEqualTo("E_DATA_SCOPE");
+        assertThat(fixture.payloads(EFFECT_INTENT)).isEmpty();
+        assertPayslip(fixture);
+    }
+
+    @Test
+    void approvalResumesV3AfterV4PublicationThenNextTurnUsesV4() {
+        var fixture = new RuntimeFixture(true);
+        fixture.enqueue("1", InboxManager.Kind.PROMPT, "请假");
+        fixture.model.then(calls(call("write", WRITE, "{\"days\":1}")));
+        assertThat(fixture.run()).isEqualTo(StepOutcome.PARKED);
+        assertThat(fixture.gateway.writes()).isEmpty();
+        assertThat(fixture.runtime.opState()).isEmpty();
+        fixture.revisions.publish(fixture.revision(4));
+        fixture.coldRestart();
+        assertThat(fixture.run()).isEqualTo(StepOutcome.PARKED);
+        var decision = fixture.runtime.snapshot().state().decisions().values().iterator().next();
+        String id = decision.request().decisionId();
+        assertThat(decision.request().argsPreview().path("days").asInt()).isEqualTo(1);
+        assertThat(decision.request().requesterDeptName()).isEqualTo(EMPLOYEE.deptName());
+        assertThatThrownBy(() -> fixture.runtime.answer(id, EMPLOYEE, true)).hasMessageContaining("无权");
+        fixture.runtime.answer(id, APPROVER, true);
+        fixture.model.then(says("写入完成"));
+        assertThat(fixture.run()).isEqualTo(StepOutcome.TURN_ENDED);
+        assertThat(fixture.gateway.writes()).hasSize(1);
+        fixture.enqueue("2", InboxManager.Kind.FOLLOW_UP, "再次查询");
+        fixture.model.then(says("新版本"));
+        assertThat(fixture.run()).isEqualTo(StepOutcome.TURN_ENDED);
+        assertThat(fixture.model.requests()).extracting(request -> request.model())
+                .containsExactly("model-v3", "model-v3", "model-v4");
+        var pin = fixture.payloads(TURN_REVISION_PIN).get(1);
+        assertThat(pin.path("fromRevision").asInt()).isEqualTo(3);
+        assertThat(pin.path("toRevision").asInt()).isEqualTo(4);
+        assertThat(trace(fixture).integrityStatus()).isEqualTo(Trace.IntegrityStatus.VERIFIED);
+    }
+
+    @Test
+    void cancellationClosesUnexecutedToolAndLeavesRecoverableHistory() {
+        var fixture = new RuntimeFixture(false);
+        fixture.enqueue("1", InboxManager.Kind.PROMPT, "请假");
+        fixture.model.then(calls(call("write", WRITE, "{\"days\":1}")));
+        fixture.driver.advance();
+        fixture.driver.advance();
+        fixture.driver.advance();
+        assertThat(fixture.runtime.cancel()).isTrue();
+        fixture.coldRestart();
+        assertThat(fixture.run()).isEqualTo(StepOutcome.TURN_ENDED);
+        assertThat(fixture.gateway.writes()).isEmpty();
+        assertThat(fixture.payloads(TURN_END).get(0).path("reason").asText()).isEqualTo("cancelled");
+        assertThat(fixture.payloads(TOOL_RESULT).get(0).path("skipped").asBoolean()).isTrue();
+    }
+
+    private static void assertPayslip(RuntimeFixture fixture) {
+        var row = fixture.runtime.snapshot().events().stream().filter(event -> event.hasEncryptedDetails())
+                .findFirst().orElseThrow();
+        assertThat(row.event().uiDetails()).isNull();
+        assertThat(new String(fixture.cipher.decrypt(row.detailsEnc(),
+                SessionRuntime.detailsAad("session", row.event().seq())), UTF_8)).contains("51234");
+        assertThatThrownBy(() -> fixture.cipher.decrypt(row.detailsEnc(),
+                SessionRuntime.detailsAad("session", row.event().seq() + 1))).hasMessageContaining("认证失败");
+        var timeline = TimelineProjector.project(fixture.runtime.snapshot());
+        assertThat(timeline.entries()).anyMatch(entry -> entry instanceof Timeline.SecureCard);
+        assertThat(timeline.toString()).doesNotContain("51234");
+        var trace = trace(fixture);
+        assertThat(trace.entries()).anyMatch(entry -> entry.event().seq() == row.event().seq()
+                && "pay".equals(entry.context().toolUseId()));
+        assertThat(trace.toString()).doesNotContain("51234");
+    }
+
+    static Trace trace(RuntimeFixture fixture) {
+        var contents = new HashMap<String, ContentBlob>();
+        for (var header : fixture.payloads(REQUEST_HEADER)) {
+            for (String key : new String[]{"promptSectionsBlobHash", "toolSchemasBlobHash"}) {
+                String digest = header.path(key).asText();
+                assertThat(Sha256.isValidHex(digest)).isTrue();
+                contents.put(digest, fixture.blobs.find(digest).orElseThrow());
+            }
+        }
+        return TraceProjector.project(fixture.runtime.snapshot(), contents);
+    }
+}

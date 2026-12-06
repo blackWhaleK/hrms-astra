@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.company.hrms.astra.store.pg.mapper.SessionMapper">
+    <resultMap id="sessionRow" type="com.company.hrms.astra.store.pg.mapper.SessionMapper$SessionRow">
+        <constructor>
+            <arg column="head_seq" javaType="_long"/>
+            <arg column="head_digest" javaType="string"/>
+            <arg column="last_agent_revision" javaType="_int"/>
+            <arg column="status" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="sessionByKey">
+        SELECT head_seq, head_digest, last_agent_revision, status
+        FROM sessions
+        WHERE session_key = #{sessionKey}
+    </sql>
+
+    <select id="load" resultMap="sessionRow">
+        <include refid="sessionByKey"/>
+    </select>
+
+    <!-- 重新加锁必须读取真实链头，包含在同一事务内并发创建后重试的情况。 -->
+    <select id="lock" resultMap="sessionRow" flushCache="true" useCache="false">
+        <include refid="sessionByKey"/>
+        FOR UPDATE
+    </select>
+
+    <insert id="create">
+        INSERT INTO sessions (
+            session_key, owner_rlzy_id, owner_name, owner_dept_id, agent_id,
+            last_agent_revision, created_at, last_activity_at
+        )
+        VALUES (
+            #{start.sessionKey}, #{start.actor.rlzyId}, #{start.actor.name}, #{start.actor.deptId,jdbcType=VARCHAR},
+            #{agentId}, #{lastAgentRevision}, #{start.at,typeHandler=com.company.hrms.astra.store.pg.typehandler.InstantTimestamptzTypeHandler}, #{start.at,typeHandler=com.company.hrms.astra.store.pg.typehandler.InstantTimestamptzTypeHandler}
+        )
+        ON CONFLICT (session_key) DO NOTHING
+    </insert>
+
+    <update id="advance">
+        UPDATE sessions
+        SET head_seq = #{update.head.seq},
+            head_digest = #{update.head.digest},
+            run_state = #{update.runState},
+            last_agent_revision = #{update.lastAgentRevision},
+            last_activity_at = GREATEST(last_activity_at, #{update.at,typeHandler=com.company.hrms.astra.store.pg.typehandler.InstantTimestamptzTypeHandler})
+        WHERE session_key = #{sessionKey} AND head_seq = #{expectedSeq} AND status = 'ACTIVE'
+    </update>
+</mapper>

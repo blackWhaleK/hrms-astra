@@ -1,0 +1,133 @@
+package com.company.hrms.astra.core;
+
+import com.company.hrms.astra.ledger.DecisionSnapshot;
+import com.company.hrms.astra.protocol.JcsCanonicalizer;
+import com.company.hrms.astra.protocol.OpState;
+import com.company.hrms.astra.protocol.Sha256;
+import com.company.hrms.astra.protocol.Trust;
+import com.company.hrms.astra.spi.hrms.HrmsGateway;
+import com.company.hrms.astra.spi.tool.ToolInvocation;
+import com.company.hrms.astra.spi.tool.ToolResult;
+
+import java.time.Duration;
+import java.util.HashSet;
+import java.util.Optional;
+
+import static com.company.hrms.astra.protocol.EventTypes.EFFECT_INTENT;
+import static com.company.hrms.astra.protocol.EventTypes.EFFECT_SETTLED;
+
+final class EffectRuntime {
+    private final SessionJournal journal;
+    private final HrmsGateway gateway;
+    private final DecisionService decisions;
+
+    EffectRuntime(SessionJournal journal, HrmsGateway gateway, DecisionService decisions) {
+        this.journal = journal;
+        this.gateway = gateway;
+        this.decisions = decisions;
+    }
+
+    Execution execute(ToolExecution invocation) {
+        if (invocation.tool().definition().meta().readOnly()) {
+            try {
+                return new Execution(Outcome.OK, invoke(invocation, null), null);
+            } catch (RuntimeException failure) {
+                return new Execution(Outcome.FAILED, new ToolResult("工具调用失败。", Trust.TRUSTED, null), null);
+            }
+        }
+        var intent = journal.update(batch -> prepare(batch, invocation));
+        if (!intent.fresh()) {
+            return recover(invocation, intent);
+        }
+        try {
+            return new Execution(Outcome.OK, invoke(invocation, intent.effectId()), intent);
+        } catch (RuntimeException failure) {
+            return recover(invocation, intent);
+        }
+    }
+
+    private Intent prepare(SessionJournal.Batch batch, ToolExecution invocation) {
+        var turn = batch.state().openTurn();
+        long callSeq = turn.openStep().calls().get(invocation.toolUseId()).callSeq();
+        String effectId = Sha256.hex(JcsCanonicalizer.canonicalize(CoreJson.JSON.createArrayNode()
+                .add(journal.identity().sessionKey()).add(callSeq)));
+        var previous = batch.state().effects().get(effectId);
+        if (previous != null) {
+            var data = batch.prior().events().get(Math.toIntExact(previous.intentSeq() - 1)).event().data();
+            var members = new HashSet<String>();
+            data.path("eligible_rlzy_ids").forEach(node -> members.add(node.asText()));
+            var route = new ApprovalRouter.Route(data.path("groupId").asText(), members,
+                    Duration.parse(data.path("expiry").asText()), data.path("forbidSelfApproval").asBoolean());
+            return new Intent(effectId, route, false);
+        }
+        if (ProgramCounter.read(batch.prior()).orElseThrow().control().status() == OpState.ControlStatus.CANCEL_REQUESTED) {
+            throw new com.company.hrms.astra.protocol.AstraException(com.company.hrms.astra.protocol.ErrorCode.E_FORBIDDEN,
+                    "回合已请求取消");
+        }
+        var route = decisions.route(DecisionSnapshot.Kind.UNKNOWN_OUTCOME, invocation.name());
+        var data = CoreJson.object().put("effectId", effectId).put("toolUseId", invocation.toolUseId())
+                .put("groupId", route.groupId()).put("expiry", route.expiry().toString())
+                .put("forbidSelfApproval", route.forbidSelfApproval());
+        var members = data.putArray("eligible_rlzy_ids");
+        route.memberRlzyIds().forEach(members::add);
+        var approval = ApprovalDecisions.find(batch.state(), turn.number(), invocation.toolUseId());
+        if (approval != null && approval.status() == DecisionSnapshot.Status.APPROVED) {
+            DecisionService.consume(batch, approval);
+        }
+        batch.add(EFFECT_INTENT, data);
+        ProgramCounter.mark(batch, OpState.PhaseKind.TOOLS);
+        return new Intent(effectId, route, true);
+    }
+
+    private ToolResult invoke(ToolExecution invocation, String effectId) {
+        var identity = journal.identity();
+        var request = new ToolInvocation(identity.sessionKey(), identity.actor(), invocation.toolUseId(),
+                invocation.arguments(), effectId);
+        return java.util.Objects.requireNonNull(invocation.tool().definition().handler().execute(request));
+    }
+
+    private Execution recover(ToolExecution invocation, Intent intent) {
+        // 恢复只查原意图的幂等键，绝不会再次执行 handler。
+        var lookup = new HrmsGateway.ReceiptLookup(journal.identity().actor().rlzyId(),
+                invocation.tool().operation(), intent.effectId());
+        Optional<HrmsGateway.WriteReceipt> receipt;
+        try {
+            receipt = gateway.findReceiptByIdempotencyKey(lookup);
+        } catch (RuntimeException failure) {
+            receipt = Optional.empty();
+        }
+        return receipt.isPresent()
+                ? new Execution(Outcome.OK, new ToolResult("原业务单据已核验。", Trust.TRUSTED, null), intent)
+                : new Execution(Outcome.UNKNOWN, new ToolResult("上一笔申请结果尚未确认，须核验或对账。",
+                        Trust.TRUSTED, null), intent);
+    }
+
+    void settle(SessionJournal.Batch batch, ToolExecution invocation, Execution execution) {
+        var intent = execution.intent();
+        if (intent != null) {
+            boolean unknown = execution.outcome() == Outcome.UNKNOWN;
+            batch.add(EFFECT_SETTLED, CoreJson.object().put("effectId", intent.effectId())
+                    .put("toolUseId", invocation.toolUseId()).put("outcome", unknown ? "unknown" : "ok"));
+            if (unknown) {
+                var ticket = new DecisionService.Ticket("reconcile-" + intent.effectId().substring(0, 48),
+                        DecisionSnapshot.Kind.UNKNOWN_OUTCOME, intent.route());
+                UncertainEffectFence.lock(batch, invocation, intent.effectId(), ticket.id());
+                decisions.create(batch, invocation, ticket);
+            }
+        } else if (execution.outcome() == Outcome.OK) {
+            UncertainEffectFence.verify(batch, invocation);
+        }
+    }
+
+    enum Outcome {
+        OK,
+        FAILED,
+        UNKNOWN
+    }
+
+    record Execution(Outcome outcome, ToolResult result, Intent intent) {
+    }
+
+    record Intent(String effectId, ApprovalRouter.Route route, boolean fresh) {
+    }
+}

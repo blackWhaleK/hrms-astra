@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.company.hrms.astra.store.pg.mapper.ContentBlobMapper">
+    <resultMap id="contentBlob" type="com.company.hrms.astra.ledger.ContentBlob">
+        <constructor>
+            <arg column="kind" javaType="com.company.hrms.astra.ledger.ContentBlob$Kind"/>
+            <arg column="payload" javaType="com.fasterxml.jackson.databind.JsonNode"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler"/>
+        </constructor>
+    </resultMap>
+
+    <insert id="upsert">
+        INSERT INTO content_blobs (sha256_hex, kind, payload)
+        VALUES (#{digest}, #{kind}, CAST(#{canonicalJson} AS JSONB))
+        ON CONFLICT (sha256_hex) DO UPDATE
+        SET last_seen_at = GREATEST(content_blobs.last_seen_at, CLOCK_TIMESTAMP())
+        WHERE content_blobs.kind = EXCLUDED.kind
+    </insert>
+
+    <select id="find" resultMap="contentBlob">
+        SELECT kind, payload
+        FROM content_blobs
+        WHERE sha256_hex = #{digest}
+    </select>
+</mapper>

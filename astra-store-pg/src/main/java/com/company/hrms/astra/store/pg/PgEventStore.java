@@ -1,0 +1,108 @@
+package com.company.hrms.astra.store.pg;
+
+import com.company.hrms.astra.ledger.EventStore;
+import com.company.hrms.astra.ledger.LedgerSnapshot;
+import com.company.hrms.astra.ledger.PreparedAppend;
+import com.company.hrms.astra.store.pg.mapper.DecisionIndexMapper;
+import com.company.hrms.astra.store.pg.mapper.EventMapper;
+import com.company.hrms.astra.store.pg.mapper.InboxCommandMapper;
+import com.company.hrms.astra.store.pg.mapper.RegisterMapper;
+import com.company.hrms.astra.store.pg.mapper.SessionMapper;
+import com.company.hrms.astra.store.pg.mapper.WriterLeaseMapper;
+import org.mybatis.spring.SqlSessionTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.util.ArrayList;
+import java.util.Objects;
+
+/** PostgreSQL 账本，读写句柄可并发共享，追加时锁定会话行并在同一事务发布事件、寄存器、审批及链头。 */
+public final class PgEventStore implements EventStore {
+    private final SqlSessionTemplate sqlSession;
+    private final PlatformTransactionManager manager;
+    private final WriterLeaseMapper leases;
+    private final WriterLease lease;
+    private final PgSessionRows sessions;
+    private final PgEventRows events;
+    private final PgRegisterRows registers;
+    private final PgDecisionRows decisions;
+    private final TransactionTemplate read;
+    private final TransactionTemplate write;
+
+    public PgEventStore(SqlSessionTemplate sqlSession, PlatformTransactionManager manager) {
+        this(sqlSession, manager, null);
+    }
+
+    private PgEventStore(SqlSessionTemplate sqlSession, PlatformTransactionManager manager, WriterLease lease) {
+        this.sqlSession = sqlSession;
+        this.manager = manager;
+        this.lease = lease;
+        leases = sqlSession.getMapper(WriterLeaseMapper.class);
+        sessions = new PgSessionRows(sqlSession.getMapper(SessionMapper.class));
+        events = new PgEventRows(sqlSession.getMapper(EventMapper.class), sqlSession.getMapper(InboxCommandMapper.class));
+        registers = new PgRegisterRows(sqlSession.getMapper(RegisterMapper.class));
+        decisions = new PgDecisionRows(sqlSession.getMapper(DecisionIndexMapper.class));
+        write = new TransactionTemplate(manager);
+        read = new TransactionTemplate(manager);
+        // REPEATABLE_READ 让链头、事件和寄存器来自同一数据库快照。
+        read.setReadOnly(true);
+        read.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        read.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+    }
+
+    /** 返回绑定已取得的租约令牌的写入句柄，续期沿用同一代际。 */
+    public PgEventStore withLease(WriterLease lease) {
+        return new PgEventStore(sqlSession, manager, Objects.requireNonNull(lease));
+    }
+
+    @Override
+    public LedgerSnapshot load(String sessionKey) {
+        return Objects.requireNonNull(read.execute(status -> sessions.load(sessionKey)
+                .map(row -> restore(sessionKey, row)).orElseGet(() -> LedgerSnapshot.empty(sessionKey))));
+    }
+
+    @Override
+    public LedgerSnapshot append(AppendBatch batch) {
+        return Objects.requireNonNull(write.execute(status -> appendLocked(batch)));
+    }
+
+    private LedgerSnapshot appendLocked(AppendBatch batch) {
+        String key = batch.sessionKey();
+        var head = sessions.lock(key);
+        if (lease != null) {
+            PgWriterLeases.lockAndValidate(leases, key, lease);
+        }
+        var locked = head.orElseGet(() -> create(batch));
+        PgValues.require(PgValues.ACTIVE_SESSION.equals(locked.status()), "会话不可写");
+        PgValues.require(locked.head().seq() == batch.expectedSeq(), "预期链头已变化");
+        var previous = restore(key, locked);
+        var prepared = PreparedAppend.prepare(previous.state(), previous.head(), batch);
+
+        // 数据库投影均在预演成功后写入。任一步失败即回滚同批事件和链头。
+        prepared.rows().forEach(events::append);
+        registers.sync(previous.state(), prepared.state());
+        decisions.sync(previous.state(), prepared.state());
+        sessions.advance(locked, prepared);
+        var rows = new ArrayList<>(previous.events());
+        rows.addAll(prepared.rows());
+        var result = new LedgerSnapshot(prepared.state(), prepared.head(), rows);
+        // 长批次若耗尽租期，同事务回滚；行锁阻止其他持有者在提交前抢占。
+        if (lease != null) {
+            PgWriterLeases.lockAndValidate(leases, key, lease);
+        }
+        return result;
+    }
+
+    private SessionMapper.SessionRow create(AppendBatch batch) {
+        var empty = LedgerSnapshot.empty(batch.sessionKey());
+        var prepared = PreparedAppend.prepare(empty.state(), empty.head(), batch);
+        sessions.create(prepared.rows().get(0).event());
+        // ON CONFLICT 等待并发创建结束。重新锁定后再比对真实预期序号。
+        return sessions.lock(batch.sessionKey()).orElseThrow();
+    }
+
+    private LedgerSnapshot restore(String key, SessionMapper.SessionRow row) {
+        return LedgerSnapshot.restore(key, row.head(), events.load(key), registers.load(key));
+    }
+}

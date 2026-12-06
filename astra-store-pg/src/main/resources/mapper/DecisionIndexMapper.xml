@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.company.hrms.astra.store.pg.mapper.DecisionIndexMapper">
+    <insert id="upsert" parameterType="com.company.hrms.astra.ledger.DecisionSnapshot">
+        INSERT INTO decisions_index (
+            decision_id, session_key, turn_no, pinned_agent_rev, kind, group_id, requester_rlzy_id,
+            requester_name, requester_dept_name, agent_id, tool_name, tool_use_id, summary, args_preview,
+            forbid_self_approval, revision, status, answered_by_rlzy_id, answered_by_name, answer_reason,
+            answered_at, expires_at, created_at
+        )
+        VALUES (
+            #{request.decisionId}, #{request.sessionKey}, #{request.turn}, #{request.pinnedAgentRevision},
+            #{request.kind}, #{request.groupId}, #{request.requesterRlzyId}, #{request.requesterName},
+            #{request.requesterDeptName,jdbcType=VARCHAR}, #{request.agentId}, #{request.toolName},
+            #{request.toolUseId}, #{request.summary}, #{request.argsPreview,typeHandler=com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler},
+            #{request.forbidSelfApproval}, #{revision}, #{status}, #{answer.answeredByRlzyId,jdbcType=VARCHAR},
+            #{answer.answeredByName,jdbcType=VARCHAR}, #{answer.reason,jdbcType=VARCHAR},
+            #{answer.answeredAt,typeHandler=com.company.hrms.astra.store.pg.typehandler.InstantTimestamptzTypeHandler,jdbcType=TIMESTAMP_WITH_TIMEZONE},
+            #{request.expiresAt,typeHandler=com.company.hrms.astra.store.pg.typehandler.InstantTimestamptzTypeHandler}, #{request.createdAt,typeHandler=com.company.hrms.astra.store.pg.typehandler.InstantTimestamptzTypeHandler}
+        )
+        ON CONFLICT (decision_id) DO UPDATE
+        SET revision = EXCLUDED.revision, status = EXCLUDED.status,
+            answered_by_rlzy_id = EXCLUDED.answered_by_rlzy_id, answered_by_name = EXCLUDED.answered_by_name,
+            answer_reason = EXCLUDED.answer_reason, answered_at = EXCLUDED.answered_at
+        WHERE decisions_index.session_key = EXCLUDED.session_key AND decisions_index.revision &lt; EXCLUDED.revision
+    </insert>
+</mapper>

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.company.hrms.astra.store.pg.mapper.EventMapper">
+    <resultMap id="eventRow" type="com.company.hrms.astra.store.pg.mapper.EventMapper$EventRow">
+        <constructor>
+            <arg column="session_key" javaType="string"/>
+            <arg column="seq" javaType="_long"/>
+            <arg column="type" javaType="string"/>
+            <arg column="lane" javaType="string"/>
+            <arg column="origin" javaType="string"/>
+            <arg column="trust" javaType="string"/>
+            <arg column="register" javaType="string"/>
+            <arg column="register_key" javaType="string"/>
+            <arg column="source_seqs" javaType="list" typeHandler="com.company.hrms.astra.store.pg.typehandler.BigintListTypeHandler"/>
+            <arg column="ignorable" javaType="_boolean"/>
+            <arg column="data" javaType="com.fasterxml.jackson.databind.JsonNode"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler"/>
+            <arg column="details_enc" javaType="_byte[]"/>
+            <arg column="ui_details_digest" javaType="string"/>
+            <arg column="actor" javaType="com.company.hrms.astra.protocol.Actor"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.ActorJsonbTypeHandler"/>
+            <arg column="at" javaType="java.time.Instant" typeHandler="com.company.hrms.astra.store.pg.typehandler.InstantTimestamptzTypeHandler"/>
+            <arg column="integrity_mode" javaType="string"/>
+            <arg column="previous_digest" javaType="string"/>
+            <arg column="digest" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <select id="load" resultMap="eventRow">
+        SELECT session_key, seq, type, lane, origin, trust, register, register_key, source_seqs,
+               ignorable, data, details_enc, ui_details_digest, actor, at, integrity_mode, previous_digest, digest
+        FROM events
+        WHERE session_key = #{sessionKey}
+        ORDER BY seq
+    </select>
+
+    <insert id="insert" parameterType="com.company.hrms.astra.ledger.StoredEvent">
+        INSERT INTO events (
+            session_key, seq, type, lane, origin, trust, register, register_key, source_seqs,
+            ignorable, data, details_enc, ui_details_digest, actor, at, integrity_mode, previous_digest, digest
+        )
+        VALUES (
+            #{event.sessionKey}, #{event.seq}, #{event.type}, #{event.lane}, #{event.origin}, #{event.trust},
+            #{event.register,jdbcType=VARCHAR}, #{event.registerKey,jdbcType=VARCHAR},
+            #{event.sourceEventSeqs,typeHandler=com.company.hrms.astra.store.pg.typehandler.BigintListTypeHandler}, #{event.ignorable},
+            #{event.data,typeHandler=com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler}, #{detailsEnc,jdbcType=BINARY},
+            #{integrity.uiDetailsDigest,jdbcType=CHAR}, #{event.actor,typeHandler=com.company.hrms.astra.store.pg.typehandler.ActorJsonbTypeHandler},
+            #{event.at,typeHandler=com.company.hrms.astra.store.pg.typehandler.InstantTimestamptzTypeHandler}, #{integrity.mode},
+            #{integrity.previousDigest,jdbcType=CHAR}, #{integrity.digest}
+        )
+    </insert>
+</mapper>

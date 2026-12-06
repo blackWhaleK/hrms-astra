@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.company.hrms.astra.store.pg.mapper.WriterLeaseMapper">
+    <resultMap id="writerLease" type="com.company.hrms.astra.store.pg.WriterLease">
+        <constructor>
+            <arg column="session_key" javaType="string"/>
+            <arg column="holder_pod" javaType="string"/>
+            <arg column="generation" javaType="_long"/>
+            <arg column="expires_at" javaType="java.time.Instant" typeHandler="com.company.hrms.astra.store.pg.typehandler.InstantTimestamptzTypeHandler"/>
+        </constructor>
+    </resultMap>
+
+    <select id="acquire" resultMap="writerLease" affectData="true" flushCache="true" useCache="false">
+        INSERT INTO writer_leases (session_key, holder_pod, generation, acquired_at, expires_at)
+        VALUES (
+            #{sessionKey}, #{holderPod}, 1, CLOCK_TIMESTAMP(),
+            CLOCK_TIMESTAMP() + #{ttlMillis} * INTERVAL '1 millisecond'
+        )
+        ON CONFLICT (session_key) DO UPDATE
+        SET holder_pod = EXCLUDED.holder_pod,
+            generation = writer_leases.generation + 1,
+            acquired_at = CLOCK_TIMESTAMP(),
+            expires_at = CLOCK_TIMESTAMP() + #{ttlMillis} * INTERVAL '1 millisecond'
+        WHERE writer_leases.expires_at &lt;= CLOCK_TIMESTAMP()
+        RETURNING session_key, holder_pod, generation, expires_at
+    </select>
+
+    <select id="renew" resultMap="writerLease" affectData="true" flushCache="true" useCache="false">
+        UPDATE writer_leases
+        SET expires_at = GREATEST(expires_at, CLOCK_TIMESTAMP() + #{ttlMillis} * INTERVAL '1 millisecond')
+        WHERE session_key = #{lease.sessionKey} AND holder_pod = #{lease.holderPod} AND generation = #{lease.generation}
+          AND expires_at &gt; CLOCK_TIMESTAMP()
+        RETURNING session_key, holder_pod, generation, expires_at
+    </select>
+
+    <update id="release" parameterType="com.company.hrms.astra.store.pg.WriterLease">
+        UPDATE writer_leases
+        SET expires_at = CLOCK_TIMESTAMP()
+        WHERE session_key = #{sessionKey} AND holder_pod = #{holderPod} AND generation = #{generation}
+          AND expires_at &gt; CLOCK_TIMESTAMP()
+    </update>
+
+    <!-- 先锁行再检查数据库时间，并清理本地缓存以保证重复校验实际执行。 -->
+    <select id="lockAndCheck" parameterType="com.company.hrms.astra.store.pg.WriterLease"
+            resultType="_boolean" flushCache="true" useCache="false">
+        WITH locked_lease AS MATERIALIZED (
+            SELECT holder_pod, generation, expires_at
+            FROM writer_leases
+            WHERE session_key = #{sessionKey}
+            FOR UPDATE
+        )
+        SELECT EXISTS (
+            SELECT 1
+            FROM locked_lease
+            WHERE holder_pod = #{holderPod} AND generation = #{generation}
+              AND expires_at &gt; NOW() AND expires_at &gt; CLOCK_TIMESTAMP()
+        )
+    </select>
+</mapper>
