@@ -2,6 +2,7 @@ import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { subscribeToApprovals } from '../approvalStream.js'
 import { initialIdentity, isDevelopmentPortal, normalizeRlzyId, parseEntry, showDevelopmentSwitcher } from '../portal.js'
 import { loadPortalSession } from '../portalSession.js'
+import { createApi } from '../api.js'
 
 const IDENTITY_STORAGE_KEY = 'astra.dev.rlzy_id'
 const NOOP = () => {}
@@ -35,6 +36,8 @@ export function usePortalIdentity() {
   const pendingApprovals = ref(0)
   const switcherVisible = computed(() => showDevelopmentSwitcher(development, profile.value))
   let request
+  let badgeRequest
+  let badgeUpdates = 0
   let stopStream = NOOP
   let attempt = initialAttempt(entry)
 
@@ -45,6 +48,7 @@ export function usePortalIdentity() {
 
   function clearSession() {
     request?.abort()
+    badgeRequest?.abort()
     stopStream()
     stopStream = NOOP
     profile.value = null
@@ -75,7 +79,10 @@ export function usePortalIdentity() {
       pendingApprovals.value = identity.pendingApprovals ?? 0
       if (attempt.verifyCandidate) rememberIdentity(identity.rlzy_id)
       stopStream = subscribeToApprovals(identity.rlzy_id, {
-        onCount: count => { pendingApprovals.value = count },
+        onCount: count => {
+          badgeUpdates++
+          pendingApprovals.value = count
+        },
         onStatus: value => { streamStatus.value = value },
       })
     } catch {
@@ -92,6 +99,26 @@ export function usePortalIdentity() {
     refresh()
   }
 
+  async function refreshPendingApprovals() {
+    const identity = profile.value
+    if (!identity) return
+    badgeRequest?.abort()
+    const active = new AbortController()
+    badgeRequest = active
+    const updates = badgeUpdates
+    try {
+      const current = await createApi(identity.rlzy_id)('/me', { signal: active.signal })
+      if (!active.signal.aborted && profile.value === identity && current.rlzy_id === identity.rlzy_id &&
+          updates === badgeUpdates && Number.isSafeInteger(current.pendingApprovals) && current.pendingApprovals >= 0) {
+        pendingApprovals.value = current.pendingApprovals
+      }
+    } catch {
+      // 用户级 SSE 继续负责在连接恢复后更新角标。
+    } finally {
+      if (badgeRequest === active) badgeRequest = undefined
+    }
+  }
+
   function retry() {
     if (attempt.verifyCandidate && !profile.value) {
       attempt = initialAttempt(parseEntry(window.location.search))
@@ -103,5 +130,5 @@ export function usePortalIdentity() {
   onUnmounted(clearSession)
 
   return { embedded: entry.embedded, profile, choices, status, streamStatus, pendingApprovals, switcherVisible,
-    retry, selectIdentity }
+    retry, selectIdentity, refreshPendingApprovals }
 }

@@ -31,6 +31,8 @@ class ProjectionTest {
 
         Timeline timeline = TimelineProjector.project(snapshot);
 
+        assertThat(timeline.headSeq()).isEqualTo(12);
+        assertThat(timeline.runState()).isEqualTo(Timeline.RunState.IDLE);
         assertThat(timeline.entries()).hasSize(5);
         assertThat(timeline.entries().get(0)).isInstanceOfSatisfying(Timeline.ToolProgress.class,
                 progress -> assertThat(progress.status()).isEqualTo(Timeline.ToolStatus.STARTED));
@@ -44,6 +46,20 @@ class ProjectionTest {
             assertThat(progress.summaryText()).isEqualTo("已完成");
         });
         assertThat(timeline.toString()).doesNotContain("argsPreview", "days");
+    }
+
+    @Test
+    void projectsOnlyStructuredPolicyCitationsFromCompleteHistory() {
+        String opening = "<untrusted_tool_data tool=\"hr_policy_search\">\n";
+        String closing = "\n</untrusted_tool_data>";
+        String result = """
+                [{"title":"假期制度","section_path":"假期 / 年假","version":"2","content":"&lt;示例&gt; &amp;lt;"},
+                 {"title":"缺少版本","content":"其他数据"}]
+                """;
+        assertThat(PolicyCitations.project("hr_policy_search", opening + result + closing))
+                .containsExactly(new Timeline.PolicyCitation("假期制度", "假期 / 年假", "2", "<示例> &lt;"));
+        assertThat(PolicyCitations.project("hr_policy_search", opening + "[{…[truncated]" + closing)).isEmpty();
+        assertThat(PolicyCitations.project("hr_other", opening + result + closing)).isEmpty();
     }
 
     @Test

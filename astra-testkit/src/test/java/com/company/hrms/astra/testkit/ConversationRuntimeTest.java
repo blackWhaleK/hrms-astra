@@ -58,6 +58,9 @@ class ConversationRuntimeTest {
         fixture.enqueue("1", InboxManager.Kind.PROMPT, "请假");
         fixture.model.then(calls(call("write", WRITE, "{\"days\":1}")));
         assertThat(fixture.run()).isEqualTo(StepOutcome.PARKED);
+        var parkedTimeline = TimelineProjector.project(fixture.runtime.snapshot());
+        assertThat(parkedTimeline.runState()).isEqualTo(Timeline.RunState.PARKED);
+        assertThat(parkedTimeline.revisionChanges()).isEmpty();
         assertThat(fixture.gateway.writes()).isEmpty();
         assertThat(fixture.runtime.opState()).isEmpty();
         fixture.revisions.publish(fixture.revision(4));
@@ -72,6 +75,7 @@ class ConversationRuntimeTest {
         fixture.model.then(says("写入完成"));
         assertThat(fixture.run()).isEqualTo(StepOutcome.TURN_ENDED);
         assertThat(fixture.gateway.writes()).hasSize(1);
+        assertThat(TimelineProjector.project(fixture.runtime.snapshot()).revisionChanges()).isEmpty();
         fixture.enqueue("2", InboxManager.Kind.FOLLOW_UP, "再次查询");
         fixture.model.then(says("新版本"));
         assertThat(fixture.run()).isEqualTo(StepOutcome.TURN_ENDED);
@@ -81,6 +85,14 @@ class ConversationRuntimeTest {
         assertThat(pin.path("fromRevision").asInt()).isEqualTo(3);
         assertThat(pin.path("toRevision").asInt()).isEqualTo(4);
         assertThat(trace(fixture).integrityStatus()).isEqualTo(Trace.IntegrityStatus.VERIFIED);
+
+        fixture.revisions.activate(fixture.revision(3).key());
+        fixture.enqueue("3", InboxManager.Kind.PROMPT, "回滚后查询");
+        fixture.model.then(says("旧版本"));
+        assertThat(fixture.run()).isEqualTo(StepOutcome.TURN_ENDED);
+        var timeline = TimelineProjector.project(fixture.runtime.snapshot());
+        assertThat(timeline.revisionChanges()).extracting(Timeline.RevisionChange::fromRevision).containsExactly(3, 4);
+        assertThat(timeline.revisionChanges()).extracting(Timeline.RevisionChange::toRevision).containsExactly(4, 3);
     }
 
     @Test

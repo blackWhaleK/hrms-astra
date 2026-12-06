@@ -98,6 +98,7 @@ class ServerIntegrationTest {
             assertThat(result.lines().toString()).contains("text_delta", "已核对", "hr_policy_search", "hr_my_profile",
                     "hr_payslip", "请在界面查看", "turn/end").doesNotContain("net_pay", "gross_pay", "00000000009");
             assertThat(result.ids()).isSorted().doesNotHaveDuplicates().startsWith(1L);
+            assertThat(result.lines().toString()).contains("\"assistantSeq\"", "\"offset\":0");
             assertThat(gateway.chat).hasSize(2);
             assertThat(gateway.chat.get(1).toString()).contains("年假与调休管理办法", "000****0009", "请在界面查看")
                     .doesNotContain("net_pay", "gross_pay", "00000000009");
@@ -169,6 +170,7 @@ class ServerIntegrationTest {
             var pending = client.get(APPROVALS, ADMIN, 200).get(0);
             assertThat(pending.path("summary").asText()).contains("联系电话").doesNotContain(PHONE);
             assertThat(pending.toString()).doesNotContain(PHONE, "argsPreview");
+            assertThat(pending.path("sessionKey").asText("")).isEmpty();
             String answerPath = APPROVALS + "/" + pending.path("decisionId").asText() + "/answer";
             try (var stream = client.stream(contact.path(), contact.lastSeq(), null, EMPLOYEE)) {
                 var first = client.postStatus(answerPath, ADMIN, answer(false, 1));
@@ -178,8 +180,11 @@ class ServerIntegrationTest {
                 assertThat(read(stream, lines -> contains(lines, "turn/end")).lines().toString()).contains("申请被拒绝");
             }
             assertThat(receipts(db)).isEqualTo(1);
-            assertThat(client.get(APPROVALS + "?status=COMPLETED", ADMIN, 200).toString())
+            var completed = client.get(APPROVALS + "?status=COMPLETED", ADMIN, 200);
+            assertThat(completed.toString())
                     .contains("REJECTED", "CONSUMED").doesNotContain(PHONE);
+            assertThat(completed).anySatisfy(item ->
+                    assertThat(item.path("sessionKey").asText()).isEqualTo(leave.key()));
             assertThat(client.get("/api/v1/me", ADMIN, 200).path("pendingApprovals").asInt()).isZero();
 
             var denied = submit(client, EMPLOYEE, "越权申请");
@@ -495,6 +500,16 @@ class ServerIntegrationTest {
 
     private static void verifyDetailsAndTrace(Api client, String session) throws Exception {
         var timeline = client.get(session + "/timeline", EMPLOYEE, 200);
+        assertThat(timeline.path("runState").asText()).isEqualTo("IDLE");
+        assertThat(timeline.path("headSeq").asLong()).isPositive();
+        var citations = new ArrayList<JsonNode>();
+        timeline.path("entries").forEach(entry -> entry.path("citations").forEach(citations::add));
+        assertThat(citations).anySatisfy(citation -> {
+            assertThat(citation.path("title").asText()).contains("年假与调休管理办法");
+            assertThat(citation.path("sectionPath").asText()).isNotBlank();
+            assertThat(citation.path("version").asText()).isNotBlank();
+            assertThat(citation.path("content").asText()).isNotBlank();
+        });
         long seq = 0;
         for (var entry : timeline.path("entries")) {
             if ("secureCard".equals(entry.path("kind").asText())) {
@@ -593,8 +608,18 @@ class ServerIntegrationTest {
 
         String text(int length) throws Exception {
             var text = new StringBuilder();
+            long assistantSeq = 0;
             while (text.length() < length) {
-                text.append(await("text_delta", data -> true).data().path("text").textValue());
+                var frame = await("text_delta", data -> true);
+                assertThat(frame.id()).isZero();
+                assertThat(frame.data().path("offset").asInt(-1)).isEqualTo(text.length());
+                long seq = frame.data().path("assistantSeq").asLong();
+                assertThat(seq).isPositive();
+                if (assistantSeq != 0) {
+                    assertThat(seq).isEqualTo(assistantSeq);
+                }
+                assistantSeq = seq;
+                text.append(frame.data().path("text").textValue());
             }
             return text.toString();
         }

@@ -20,6 +20,7 @@
             <arg column="answered_by_name" javaType="string"/>
             <arg column="answered_at" javaType="java.time.Instant"
                  typeHandler="com.company.hrms.astra.store.pg.typehandler.InstantTimestamptzTypeHandler"/>
+            <arg column="owned_session_key" javaType="string"/>
         </constructor>
     </resultMap>
 
@@ -41,7 +42,9 @@
     <select id="listApprovals" resultMap="approvalItem">
         SELECT d.decision_id, d.group_id, d.agent_id, d.pinned_agent_rev, d.tool_name, d.requester_name,
                d.requester_dept_name, d.summary, d.revision, d.status, d.created_at, d.expires_at,
-               d.answered_by_name, d.answered_at
+               d.answered_by_name, d.answered_at,
+               (SELECT s.session_key FROM sessions s
+                WHERE s.session_key = d.session_key AND s.owner_rlzy_id = #{rlzyId}) AS owned_session_key
         <include refid="memberDecisions"/>
         <choose>
             <when test="pending"><include refid="pending"/></when>

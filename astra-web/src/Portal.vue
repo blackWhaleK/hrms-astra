@@ -1,13 +1,24 @@
 <script setup>
 import { computed } from 'vue'
+import ChatView from './components/ChatView.vue'
+import ApprovalsView from './components/ApprovalsView.vue'
 import IdentitySelect from './components/IdentitySelect.vue'
 import WorkbenchView from './components/WorkbenchView.vue'
 import { usePortalIdentity } from './composables/usePortalIdentity.js'
 import { usePortalNavigation } from './composables/usePortalNavigation.js'
+import { newCommandId } from './commandId.js'
 
-const { embedded, profile, choices, status, streamStatus, pendingApprovals, switcherVisible, retry, selectIdentity } =
-  usePortalIdentity()
-const { views, activeView } = usePortalNavigation(embedded, profile)
+const {
+  embedded, profile, choices, status, streamStatus, pendingApprovals, switcherVisible, retry, selectIdentity,
+  refreshPendingApprovals,
+} = usePortalIdentity()
+const { views, activeView, selection, clearChatSelection } = usePortalNavigation(embedded, profile)
+const clientId = newCommandId()
+
+function switchIdentity(rlzyId) {
+  clearChatSelection()
+  selectIdentity(rlzyId)
+}
 
 const notices = {
   loading: ['正在核验身份', '正在连接人事工作台。'],
@@ -61,7 +72,7 @@ const streamLabel = computed(() => ({
             label="开发身份"
             :identities="profile.devSwitcher.identities"
             :selected="profile.rlzy_id"
-            @select="selectIdentity"
+            @select="switchIdentity"
           />
           <div class="profile">
             <span class="profile-initial" aria-hidden="true">{{ profile.name?.slice(0, 1) }}</span>
@@ -78,14 +89,24 @@ const streamLabel = computed(() => ({
           <div class="page-heading">
             <h1>{{ activeView.title }}</h1>
             <p v-if="embedded" class="section-note">{{ profile.name }}<template v-if="profile.deptName"> · {{ profile.deptName }}</template></p>
-            <p v-else-if="activeView.key === 'chat'">查看为当前身份开放的人事助手。</p>
           </div>
-          <WorkbenchView
+          <ChatView
+            v-if="activeView.key === 'chat'"
             :key="profile.rlzy_id"
-            :active-view="activeView"
             :agents="profile.agents ?? []"
-            :pending-approvals="pendingApprovals"
+            :rlzy-id="profile.rlzy_id"
+            :client-id="clientId"
+            :selection="selection"
           />
+          <ApprovalsView
+            v-else-if="activeView.key === 'approvals'"
+            :key="profile.rlzy_id"
+            :rlzy-id="profile.rlzy_id"
+            :pending-approvals="pendingApprovals"
+            :stream-status="streamStatus"
+            @changed="refreshPendingApprovals"
+          />
+          <WorkbenchView v-else :key="profile.rlzy_id" :active-view="activeView.key" />
         </template>
 
         <section v-else class="surface access-state" aria-labelledby="access-title">

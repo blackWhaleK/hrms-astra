@@ -1,0 +1,42 @@
+<script setup>
+import { computed } from 'vue'
+import { useConversation } from '../composables/useConversation.js'
+import ChatTimeline from './ChatTimeline.vue'
+import MessageComposer from './MessageComposer.vue'
+
+const props = defineProps({
+  sessionKey: { type: String, required: true },
+  decisionId: { type: String, default: '' },
+  rlzyId: { type: String, required: true },
+  clientId: { type: String, required: true },
+  agentNames: { type: Map, required: true },
+})
+const { summary, timeline, previews, runState, status, error, forbidden, loading, load, send, cancel } =
+  useConversation(props.rlzyId, props.sessionKey)
+const states = { IDLE: '空闲', RUNNING: '运行中', PARKED: '等待审批' }
+const connections = { connecting: '正在建立会话连接', reconnecting: '正在恢复会话连接' }
+const agent = computed(() => props.agentNames.get(summary.value?.agentId) ?? summary.value?.agentId)
+</script>
+
+<template>
+  <section v-if="timeline" class="surface chat-session" aria-label="当前会话">
+    <header class="chat-session-header">
+      <div>
+        <h2>{{ summary.title }}</h2>
+        <p v-if="agent" class="section-note">{{ agent }}</p>
+      </div>
+      <span class="state-pill" :data-state="runState" role="status">{{ states[runState] }}</span>
+    </header>
+    <p v-if="connections[status]" class="chat-connection section-note" role="status">{{ connections[status] }}</p>
+    <p v-if="error" class="chat-connection form-error" role="alert">{{ error }}</p>
+    <ChatTimeline :timeline="timeline" :previews="previews" :rlzy-id="rlzyId" :decision-id="decisionId" />
+    <MessageComposer :run-state="runState" :client-id="clientId" :send="send" :cancel="cancel" />
+  </section>
+  <section v-else class="surface chat-empty" aria-label="会话加载状态">
+    <p v-if="loading" role="status">正在加载会话…</p>
+    <template v-else-if="error">
+      <p class="form-error" role="alert">{{ error }}</p>
+      <button v-if="!forbidden" type="button" class="secondary-button" @click="load">重试</button>
+    </template>
+  </section>
+</template>

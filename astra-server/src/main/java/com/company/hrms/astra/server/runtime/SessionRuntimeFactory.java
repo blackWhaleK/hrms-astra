@@ -43,10 +43,10 @@ public final class SessionRuntimeFactory {
 
     private SessionRuntime open(Summary session, Identity identity, EventStore store) {
         var sessionKey = session.sessionKey();
-        var settings = new SessionRuntime.Session(sessionKey, session.agentId(), identity.actor(), identity.scope(),
-                text -> textNotifications.publish(sessionKey, text));
+        var settings = new SessionRuntime.Session(sessionKey, session.agentId(), identity.actor(), identity.scope());
         return new SessionRuntime(settings, new SessionRuntime.Services(store, ports.revisions(),
-                ports.blobs(), ports.model(), ports.hrms(), ports.approvals(), ports.cipher(), ports.clock()));
+                ports.blobs(), ports.model(), ports.hrms(), ports.approvals(), ports.cipher(), ports.clock()),
+                (seq, chunks) -> textNotifications.publish(sessionKey, seq, chunks));
     }
 
 }

@@ -17,7 +17,9 @@ import com.company.hrms.astra.spi.model.ModelAdapter;
 import com.company.hrms.astra.spi.scope.DataScope;
 
 import java.time.Clock;
+import java.util.List;
 import java.util.Optional;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /** 会话的账本驱动运行时。一个驱动拥有推进权，消息、取消及审批可经账本并发提交。 */
@@ -30,6 +32,11 @@ public final class SessionRuntime implements LoopContext {
     private final ToolBatchRunner tools;
 
     public SessionRuntime(Session settings, Services services) {
+        this(settings, services, (seq, chunks) -> chunks.forEach(settings.textDeltas()));
+    }
+
+    public SessionRuntime(Session settings, Services services, BiConsumer<Long, List<String>> confirmedText) {
+        SpiChecks.require(confirmedText != null, "confirmedText");
         journal = new SessionJournal(services.store(),
                 new SessionJournal.Identity(settings.sessionKey(), settings.agentId(), settings.actor()), services.clock());
         revisions = services.revisions();
@@ -40,7 +47,7 @@ public final class SessionRuntime implements LoopContext {
         tools = new ToolBatchRunner(journal, new ToolBatchRunner.Ports(revisions, settings.scope(), prompts,
                 decisions, effects, new ToolResults(services.cipher())));
         model = new ModelStep(journal, new ModelStep.Ports(revisions, prompts, services.blobs(), services.model(),
-                settings.textDeltas()));
+                confirmedText));
         var snapshot = journal.load();
         LedgerSnapshot.restore(settings.sessionKey(), snapshot.head(), snapshot.events(), snapshot.state().registers());
     }
@@ -211,6 +218,10 @@ public final class SessionRuntime implements LoopContext {
 
     /** 会话身份、数据权限和已验收流式正文的接收端。 */
     public record Session(String sessionKey, String agentId, Actor actor, DataScope scope, Consumer<String> textDeltas) {
+        public Session(String sessionKey, String agentId, Actor actor, DataScope scope) {
+            this(sessionKey, agentId, actor, scope, ignored -> { });
+        }
+
         public Session {
             SpiChecks.text(sessionKey, "sessionKey");
             SpiChecks.text(agentId, "agentId");

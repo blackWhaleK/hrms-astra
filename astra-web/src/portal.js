@@ -38,5 +38,5 @@ export function availableViews(embedded, roles = []) {
 }
 
 export function resolveView(hash, views) {
-  return views.find(view => '#/' + view.key === hash) ?? CHAT
+  return views.find(view => '#/' + view.key === hash || (view.key === CHAT.key && hash.startsWith('#/chat?'))) ?? CHAT
 }

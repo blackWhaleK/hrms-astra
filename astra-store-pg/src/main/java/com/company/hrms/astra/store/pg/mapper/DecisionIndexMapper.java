@@ -24,6 +24,6 @@ public interface DecisionIndexMapper {
     record ApprovalItem(String decisionId, String groupId, String agentId, int pinnedAgentRevision, String toolName,
                         String requesterName, String requesterDeptName, String summary, int revision,
                         DecisionSnapshot.Status status, Instant createdAt, Instant expiresAt,
-                        String answeredByName, Instant answeredAt) {
+                        String answeredByName, Instant answeredAt, String sessionKey) {
     }
 }

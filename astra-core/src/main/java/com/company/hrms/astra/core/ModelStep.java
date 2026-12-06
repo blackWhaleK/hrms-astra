@@ -16,7 +16,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
 import static com.company.hrms.astra.protocol.EventTypes.*;
 
@@ -43,8 +43,8 @@ final class ModelStep {
         }
         var accepted = journal.update(batch -> accept(batch, response, compact));
         // 格式纠偏和取消时丢弃未验收的推理正文，避免客户端看到随后作废的输出。
-        if (accepted.publish()) {
-            chunks.forEach(ports.textDeltas());
+        if (accepted.assistantSeq() > 0 && !chunks.isEmpty()) {
+            ports.textDeltas().accept(accepted.assistantSeq(), List.copyOf(chunks));
         }
         return accepted.outcome();
     }
@@ -67,38 +67,39 @@ final class ModelStep {
 
     private static Accepted accept(SessionJournal.Batch batch, ModelResponse response, boolean compact) {
         if (ProgramCounter.read(batch.prior()).orElseThrow().control().status() == OpState.ControlStatus.CANCEL_REQUESTED) {
-            return new Accepted(TurnLifecycle.end(batch, "cancelled"), false);
+            return Accepted.withoutText(TurnLifecycle.end(batch, "cancelled"));
         }
         if (compact) {
             return acceptCompaction(batch, response);
         }
         var correction = VerifierT0.correction(response);
         if (correction.isPresent()) {
-            return new Accepted(correct(batch, correction.get()), false);
+            return Accepted.withoutText(correct(batch, correction.get()));
         }
         var calls = uniqueCalls(batch, response.message().toolCalls());
+        long assistantSeq = batch.nextSeq();
         addAssistant(batch, response.message().text(), calls);
         if (calls.isEmpty()) {
-            return new Accepted(TurnLifecycle.end(batch, "completed"), true);
+            return new Accepted(TurnLifecycle.end(batch, "completed"), assistantSeq);
         }
         for (var call : calls) {
             batch.add(new SessionJournal.Body(TOOL_CALL, callData(call), Origin.MODEL, Trust.TRUSTED), null, null, null);
         }
         ProgramCounter.mark(batch, OpState.PhaseKind.TOOLS);
-        return new Accepted(StepOutcome.RUNNING, true);
+        return new Accepted(StepOutcome.RUNNING, assistantSeq);
     }
 
     private static Accepted acceptCompaction(SessionJournal.Batch batch, ModelResponse response) {
         if (VerifierT0.correction(response).isPresent() || !response.message().toolCalls().isEmpty()
                 || response.message().text().isBlank()) {
             ProgramCounter.mark(batch, OpState.PhaseKind.FAILURE);
-            return new Accepted(StepOutcome.RUNNING, false);
+            return Accepted.withoutText(StepOutcome.RUNNING);
         }
         // 摘要仍是模型派生数据；taint 由账本保持，不能借压缩清洗不可信来源。
         batch.add(new SessionJournal.Body(COMPACTION_SUMMARY,
                 CoreJson.object().put("summaryText", response.message().text()), Origin.MODEL, Trust.UNTRUSTED),
                 null, null, null);
-        return new Accepted(TurnLifecycle.nextStep(batch), false);
+        return Accepted.withoutText(TurnLifecycle.nextStep(batch));
     }
 
     private static StepOutcome correct(SessionJournal.Batch batch, String reason) {
@@ -151,9 +152,12 @@ final class ModelStep {
     }
 
     record Ports(RevisionPinResolver revisions, PromptComposer prompts, ContentBlobStore blobs,
-                 ModelAdapter model, Consumer<String> textDeltas) {
+                 ModelAdapter model, BiConsumer<Long, List<String>> textDeltas) {
     }
 
-    private record Accepted(StepOutcome outcome, boolean publish) {
+    private record Accepted(StepOutcome outcome, long assistantSeq) {
+        static Accepted withoutText(StepOutcome outcome) {
+            return new Accepted(outcome, 0);
+        }
     }
 }

@@ -272,16 +272,16 @@ public final class SseHub implements SmartLifecycle {
             if (delta == null) {
                 return false;
             }
-            String text;
+            Delta frame;
             try {
-                text = textNotifications.decrypt(delta);
+                frame = textNotifications.decrypt(delta);
             } catch (AstraException | IllegalArgumentException invalid) {
                 // 未通过认证的广播不能进入正文，也不能中断该客户端的持久事件补拉。
                 LOG.warn("sseTextInvalid sessionKey={} rlzyId={} traceId={} failureType={}",
                         key, rlzyId, traceId, invalid.getClass().getSimpleName());
                 return true;
             }
-            emitter.send(SseEmitter.event().name(TEXT_EVENT).data(new Delta(text)));
+            emitter.send(SseEmitter.event().name(TEXT_EVENT).data(frame));
             return true;
         }
 
@@ -316,8 +316,8 @@ public final class SseHub implements SmartLifecycle {
         @Override void unregister() { approvers.remove(this); }
     }
 
-    /** SSE 已验收的正文片段，没有持久化游标。 */
-    public record Delta(String text) {
+    /** 已验收的正文片段，位置用于合并同一回复。只有 ledger 帧推进持久化游标。 */
+    public record Delta(String text, long assistantSeq, int offset) {
     }
 
     /** 由已鉴权人员的当前审批投影计算的角标。 */

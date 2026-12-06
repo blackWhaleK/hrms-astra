@@ -7,9 +7,11 @@ import java.time.Instant;
 import java.util.List;
 
 /** 已验证会话的前端对话时间轴，仅携带渲染需要的安全字段。 */
-public record Timeline(String sessionKey, List<Entry> entries) {
+public record Timeline(String sessionKey, List<Entry> entries, long headSeq, RunState runState,
+                       List<RevisionChange> revisionChanges) {
     public Timeline {
         entries = List.copyOf(entries);
+        revisionChanges = List.copyOf(revisionChanges);
     }
 
     /** 时间轴项目共享事件位置，利用类型区分渲染方式。 */
@@ -26,6 +28,15 @@ public record Timeline(String sessionKey, List<Entry> entries) {
 
     /** 可直接用于前端跳转或恢复订阅的事件位置。 */
     public record Position(long seq, Instant at) {
+    }
+
+    /** 与时间轴链头属于同一个账本快照的会话状态。 */
+    public enum RunState {
+        IDLE, RUNNING, PARKED
+    }
+
+    /** 仅记录新回合采用不同助手修订的位置。 */
+    public record RevisionChange(Position position, int fromRevision, int toRevision) {
     }
 
     /** 用户或助手的可见正文。 */
@@ -46,7 +57,14 @@ public record Timeline(String sessionKey, List<Entry> entries) {
 
     /** 相同 toolUseId 的调用和完成事件可关联为一张工具进度卡。 */
     public record ToolProgress(Position position, String toolUseId, String toolName, ToolStatus status,
-                               String summaryText) implements Entry {
+                               String summaryText, List<PolicyCitation> citations) implements Entry {
+        public ToolProgress {
+            citations = List.copyOf(citations);
+        }
+    }
+
+    /** 已落账的可见制度引用，只携带出处与正文片段。 */
+    public record PolicyCitation(String title, String sectionPath, String version, String content) {
     }
 
     /** 展示原始审批位置与最新状态，只携带安全审批摘要。 */

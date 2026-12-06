@@ -156,67 +156,18 @@ h1, h2, p { margin: 0; }
 .page-heading { margin-bottom: 36px; }
 .page-heading h1 { font-size: clamp(1.7rem, 4vw, 2.4rem); letter-spacing: -.035em; line-height: 1.2; }
 .page-heading p { margin-top: 10px; color: var(--muted); }
-.section-heading { display: flex; align-items: baseline; gap: 12px; margin-bottom: 14px; }
-.section-heading h2, .surface h2 { font-size: 1.12rem; }
+.surface h2 { font-size: 1.12rem; }
 .section-note { color: var(--muted); font-size: .84rem; }
 .surface { background: #fff; border: 1px solid var(--border); border-radius: 13px; }
-.agent-grid, .admin-grid {
+.admin-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
   gap: 16px;
 }
-.agent-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: minmax(45px, auto) auto 1fr;
-  align-items: start;
-  gap: 12px;
-  padding: 20px;
-  text-align: left;
-  color: var(--text);
-  min-height: 160px;
-}
-.agent-card:hover { border-color: #9ca9d6; }
-.agent-card[aria-pressed="true"] { background: #f9faff; border-color: #7589d7; }
-.agent-card strong, .agent-description { grid-column: 1 / -1; }
-.agent-card strong { font-size: 1.03rem; }
-.agent-description { color: var(--muted); font-size: .89rem; }
-.agent-icon {
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 11px;
-  background: #e8edff;
-  color: #3e58b7;
-  font-weight: 750;
-}
-.agent-icon[data-color="1"] { background: #def1e8; color: #246549; }
-.agent-icon[data-color="2"] { background: #f9ebd9; color: #885b22; }
-.agent-version {
-  border-radius: 6px;
-  background: #eef0f6;
-  color: #465675;
-  font-size: .76rem;
-  padding: 2px 8px;
-  white-space: nowrap;
-}
-.current-agent {
-  margin-top: 18px;
-  padding: 16px 20px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.current-agent strong { display: block; font-size: .93rem; }
-.current-agent .agent-version { margin-left: auto; }
-.current-dot { height: 8px; width: 8px; border-radius: 50%; background: var(--accent); }
 .empty, .admin-grid li { padding: 22px; color: var(--muted); }
 .empty h2, .admin-grid h2 { color: var(--text); }
 .empty p, .admin-grid p { margin-top: 8px; }
 .admin-grid { list-style: none; padding: 0; margin: 0; }
-.approvals-overview { display: flex; align-items: center; justify-content: space-between; max-width: 500px; padding: 22px; }
-.approvals-overview strong { font-size: 2.5rem; color: var(--accent); font-variant-numeric: tabular-nums; }
 .access-state { max-width: 530px; padding: 30px; }
 .access-state h1 { font-size: 1.55rem; }
 .access-state p { margin-top: 8px; color: var(--muted); }
