@@ -11,6 +11,7 @@ import com.company.hrms.astra.spi.tool.ToolSchema;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.openai.OpenAiChatOptions;
 
 import java.io.IOException;
@@ -136,6 +137,22 @@ class SpringAiModelAdapterTest {
             assertThat(server.request().path("stream").asBoolean()).isFalse();
             assertThat(server.request().path("top_k").asInt()).isEqualTo(10);
             assertThat(((OpenAiChatOptions) configuredModel.getDefaultOptions()).getToolCallbacks()).hasSize(1);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void fallsBackWhenModelReportsMissingOrPortableDefaults(boolean missingDefaults) throws IOException {
+        var options = missingDefaults ? null : ChatOptions.builder().build();
+        var reply = Reply.json("""
+                {"choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"好"}}]}
+                """);
+        try (var server = new OpenAiTestServer(CHAT_PATH, reply)) {
+            var adapter = new SpringAiModelAdapter(server.chatWithDefaultOptions(options));
+            var response = adapter.respond(request(false, List.of()), delta -> {});
+            assertThat(response.message().text()).isEqualTo("好");
+            assertThat(server.request().path("model").asText()).isEqualTo(MODEL);
+            assertThat(server.request().hasNonNull("tools")).isFalse();
         }
     }
 

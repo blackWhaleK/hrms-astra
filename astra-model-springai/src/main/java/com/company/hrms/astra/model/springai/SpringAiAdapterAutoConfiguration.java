@@ -1,5 +1,6 @@
 package com.company.hrms.astra.model.springai;
 
+import com.company.hrms.astra.spi.model.EmbeddingAdapter;
 import com.company.hrms.astra.spi.model.ModelAdapter;
 import org.springframework.ai.model.openai.autoconfigure.OpenAiChatAutoConfiguration;
 import org.springframework.ai.model.openai.autoconfigure.OpenAiEmbeddingAutoConfiguration;
@@ -23,7 +24,7 @@ public class SpringAiAdapterAutoConfiguration {
 
     @Bean
     @ConditionalOnBean(OpenAiEmbeddingModel.class)
-    @ConditionalOnMissingBean(SpringAiEmbeddingAdapter.class)
+    @ConditionalOnMissingBean(EmbeddingAdapter.class)
     SpringAiEmbeddingAdapter springAiEmbeddingAdapter(OpenAiEmbeddingModel model) {
         return new SpringAiEmbeddingAdapter(model);
     }

@@ -1,5 +1,6 @@
 package com.company.hrms.astra.model.springai;
 
+import io.micrometer.observation.ObservationRegistry;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.sun.net.httpserver.HttpExchange;
@@ -10,6 +11,8 @@ import org.springframework.ai.openai.OpenAiEmbeddingModel;
 import org.springframework.ai.openai.OpenAiEmbeddingOptions;
 import org.springframework.ai.openai.api.OpenAiApi;
 import org.springframework.ai.document.MetadataMode;
+import org.springframework.ai.chat.prompt.ChatOptions;
+import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.retry.support.RetryTemplate;
 
 import java.io.IOException;
@@ -51,6 +54,16 @@ final class OpenAiTestServer implements AutoCloseable {
     OpenAiChatModel chat(OpenAiChatOptions options) {
         return OpenAiChatModel.builder().openAiApi(api()).defaultOptions(options)
                 .retryTemplate(NO_RETRY).build();
+    }
+
+    OpenAiChatModel chatWithDefaultOptions(ChatOptions reportedOptions) {
+        return new OpenAiChatModel(api(), OpenAiChatOptions.builder().build(), ToolCallingManager.builder().build(),
+                NO_RETRY, ObservationRegistry.NOOP) {
+            @Override
+            public ChatOptions getDefaultOptions() {
+                return reportedOptions;
+            }
+        };
     }
 
     OpenAiEmbeddingModel embedding(String model) {

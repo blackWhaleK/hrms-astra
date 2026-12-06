@@ -5,6 +5,7 @@ import com.company.hrms.astra.protocol.ErrorCode;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.util.List;
 
 import static com.company.hrms.astra.model.springai.OpenAiTestServer.EMBEDDINGS_PATH;
 import static com.company.hrms.astra.model.springai.OpenAiTestServer.Reply;
@@ -24,6 +25,36 @@ class SpringAiEmbeddingAdapterTest {
             assertThat(adapter.embed("请假制度")).containsExactly(0.25f, -0.5f, 0.75f);
             assertThat(server.request().path("model").asText()).isEqualTo("test-embedding");
             assertThat(server.request().at("/input/0").asText()).isEqualTo("请假制度");
+        }
+    }
+
+    @Test
+    void sendsABatchAndRestoresGatewayVectorsToInputOrder() throws IOException {
+        var reply = Reply.json("""
+                {"data":[{"index":1,"embedding":[0.5]},{"index":0,"embedding":[0.25]}]}
+                """);
+        try (var server = new OpenAiTestServer(EMBEDDINGS_PATH, reply)) {
+            var adapter = new SpringAiEmbeddingAdapter(server.embedding("test-embedding"));
+            assertThat(adapter.embedAll(List.of())).isEmpty();
+            assertThat(server.request()).isNull();
+            var vectors = adapter.embedAll(List.of("第一节", "第二节"));
+            assertThat(vectors).hasSize(2);
+            assertThat(vectors.get(0)).containsExactly(0.25f);
+            assertThat(vectors.get(1)).containsExactly(0.5f);
+            assertThat(server.request().path("input").toString()).isEqualTo("[\"第一节\",\"第二节\"]");
+        }
+    }
+
+    @Test
+    void rejectsDuplicateBatchIndices() throws IOException {
+        var reply = Reply.json("""
+                {"data":[{"index":0,"embedding":[0.25]},{"index":0,"embedding":[0.5]}]}
+                """);
+        try (var server = new OpenAiTestServer(EMBEDDINGS_PATH, reply)) {
+            var adapter = new SpringAiEmbeddingAdapter(server.embedding("test-embedding"));
+            assertThatThrownBy(() -> adapter.embedAll(List.of("第一节", "第二节")))
+                    .isInstanceOfSatisfying(AstraException.class,
+                            failure -> assertThat(failure.code()).isEqualTo(ErrorCode.E_RELATION));
         }
     }
 

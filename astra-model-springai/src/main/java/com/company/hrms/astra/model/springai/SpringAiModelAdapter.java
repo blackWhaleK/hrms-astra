@@ -68,7 +68,9 @@ public final class SpringAiModelAdapter implements ModelAdapter {
     }
 
     private static OpenAiChatModel schemaOnlyModel(OpenAiChatModel supplied) {
-        var defaults = (OpenAiChatOptions) supplied.getDefaultOptions();
+        var savedOptions = supplied.getDefaultOptions();
+        var defaults = savedOptions instanceof OpenAiChatOptions openAiOptions ? openAiOptions.copy()
+                : OpenAiChatOptions.builder().internalToolExecutionEnabled(false).streamUsage(true).build();
         // Spring AI 会用模型默认工具填补空列表。清理副本，保证只有当前回合的 Schema 能被披露。
         defaults.setToolNames(Set.of());
         defaults.setToolCallbacks(List.of());
