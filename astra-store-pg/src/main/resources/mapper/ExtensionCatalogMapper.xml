@@ -1,0 +1,247 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.company.hrms.astra.store.pg.mapper.ExtensionCatalogMapper">
+    <resultMap id="skill" type="com.company.hrms.astra.store.pg.PgExtensionCatalog$SkillVersion">
+        <constructor>
+            <arg column="skill_id" javaType="string"/>
+            <arg column="name" javaType="string"/>
+            <arg column="revision_no" javaType="_int"/>
+            <arg column="description" javaType="string"/>
+            <arg column="markdown_body" javaType="string"/>
+            <arg column="activation_mode" javaType="com.company.hrms.astra.spi.skill.ActivationMode"/>
+            <arg column="content_sha256" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="tool" type="com.company.hrms.astra.store.pg.PgExtensionCatalog$ToolVersion">
+        <constructor>
+            <arg column="tool_name" javaType="string"/>
+            <arg column="revision_no" javaType="_int"/>
+            <arg column="description" javaType="string"/>
+            <arg column="input_schema" javaType="com.fasterxml.jackson.databind.JsonNode"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler"/>
+            <arg column="meta_spec" javaType="com.fasterxml.jackson.databind.JsonNode"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler"/>
+            <arg column="http_spec" javaType="com.fasterxml.jackson.databind.JsonNode"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler"/>
+            <arg column="policy_hash" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="model" type="com.company.hrms.astra.store.pg.PgExtensionCatalog$ModelSettings">
+        <constructor>
+            <arg column="primary_model" javaType="string"/>
+            <arg column="fast_model" javaType="string"/>
+            <arg column="compaction_model" javaType="string"/>
+            <arg column="max_steps_per_turn" javaType="_int"/>
+            <arg column="max_tokens_per_turn" javaType="_int"/>
+            <arg column="context_window" javaType="_int"/>
+            <arg column="streaming_enabled" javaType="_boolean"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="agentSpec" type="com.company.hrms.astra.store.pg.PgExtensionCatalog$AgentSpec">
+        <constructor>
+            <arg javaType="com.company.hrms.astra.store.pg.PgExtensionCatalog$ModelSettings" resultMap="model"/>
+            <arg column="persona_prompt" javaType="string"/>
+            <arg column="prompt_sha256" javaType="string"/>
+            <arg column="bound_skills" javaType="com.fasterxml.jackson.databind.JsonNode"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler"/>
+            <arg column="tool_snapshots" javaType="com.fasterxml.jackson.databind.JsonNode"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler"/>
+            <arg column="toolset_fingerprint" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="agent" type="com.company.hrms.astra.store.pg.PgExtensionCatalog$AgentVersion">
+        <constructor>
+            <arg column="agent_id" javaType="string"/>
+            <arg column="revision_no" javaType="_int"/>
+            <arg javaType="com.company.hrms.astra.store.pg.PgExtensionCatalog$AgentSpec" resultMap="agentSpec"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="agentHeader" type="com.company.hrms.astra.store.pg.PgExtensionCatalog$AgentHeader">
+        <constructor>
+            <arg column="agent_id" javaType="string"/>
+            <arg column="name" javaType="string"/>
+            <arg column="description" javaType="string"/>
+            <arg column="allowed_roles" javaType="java.util.List"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.TextListTypeHandler"/>
+        </constructor>
+    </resultMap>
+
+    <insert id="setPluginEnabled">
+        INSERT INTO plugin_states (plugin_id, enabled, updated_by) VALUES (#{id}, #{enabled}, #{rlzyId})
+        ON CONFLICT (plugin_id) DO UPDATE
+        SET enabled = EXCLUDED.enabled, updated_by = EXCLUDED.updated_by, updated_at = NOW()
+    </insert>
+
+    <select id="pluginEnabled" resultType="boolean">
+        SELECT enabled FROM plugin_states WHERE plugin_id = #{pluginId}
+    </select>
+
+    <insert id="ensureSkill">
+        INSERT INTO skills (skill_id, name, source_type, updated_by)
+        VALUES (#{skill.skillId}, #{skill.name}, #{sourceType}, #{rlzyId})
+        ON CONFLICT (skill_id) DO NOTHING
+    </insert>
+
+    <select id="lockSkill" resultType="string" flushCache="true" useCache="false">
+        SELECT name FROM skills WHERE skill_id = #{id} FOR UPDATE
+    </select>
+
+    <select id="nextSkillRevision" resultType="int">
+        SELECT COALESCE(MAX(revision_no), 0) + 1 FROM skill_revisions WHERE skill_id = #{id}
+    </select>
+
+    <insert id="insertSkill">
+        INSERT INTO skill_revisions (skill_id, revision_no, description, markdown_body, activation_mode,
+                                     content_sha256, published_by, changelog)
+        VALUES (#{skill.skillId}, #{revision}, #{skill.description}, #{skill.markdownBody}, #{skill.activationMode},
+                #{hash}, #{publication.rlzyId}, #{publication.changelog})
+    </insert>
+
+    <sql id="skillRows">
+        SELECT r.skill_id, s.name, r.revision_no, r.description, r.markdown_body, r.activation_mode, r.content_sha256
+        FROM skill_revisions r JOIN skills s ON r.skill_id = s.skill_id
+    </sql>
+
+    <select id="activeSkill" resultMap="skill">
+        <include refid="skillRows"/>
+        WHERE s.skill_id = #{id} AND s.enabled AND r.revision_no = s.active_revision
+    </select>
+
+    <select id="skill" resultMap="skill">
+        <include refid="skillRows"/>
+        WHERE s.skill_id = #{id} AND r.revision_no = #{revision}
+    </select>
+
+    <update id="activateSkill">
+        UPDATE skills s SET active_revision = #{revision}, updated_by = #{rlzyId}, updated_at = NOW()
+        WHERE s.skill_id = #{id} AND EXISTS (
+            SELECT 1 FROM skill_revisions r WHERE r.skill_id = s.skill_id AND r.revision_no = #{revision}
+        )
+    </update>
+
+    <insert id="ensureTool">
+        INSERT INTO declarative_tools (tool_name, display_name, updated_by)
+        VALUES (#{tool.toolName}, #{tool.displayName}, #{rlzyId})
+        ON CONFLICT (tool_name) DO NOTHING
+    </insert>
+
+    <select id="lockTool" resultType="string" flushCache="true" useCache="false">
+        SELECT tool_name FROM declarative_tools WHERE tool_name = #{id} FOR UPDATE
+    </select>
+
+    <select id="nextToolRevision" resultType="int">
+        SELECT COALESCE(MAX(revision_no), 0) + 1 FROM declarative_tool_revisions WHERE tool_name = #{id}
+    </select>
+
+    <insert id="insertTool">
+        INSERT INTO declarative_tool_revisions (tool_name, revision_no, description, input_schema, meta_spec,
+                                               http_spec, policy_hash, published_by, changelog)
+        VALUES (#{tool.toolName}, #{revision}, #{tool.description},
+                #{tool.inputSchema,typeHandler=com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler},
+                #{tool.metaSpec,typeHandler=com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler},
+                #{tool.httpSpec,typeHandler=com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler},
+                #{tool.policyHash}, #{publication.rlzyId}, #{publication.changelog})
+    </insert>
+
+    <sql id="toolRows">
+        SELECT r.tool_name, r.revision_no, r.description, r.input_schema, r.meta_spec, r.http_spec, r.policy_hash
+        FROM declarative_tool_revisions r JOIN declarative_tools t ON r.tool_name = t.tool_name
+    </sql>
+
+    <select id="activeTool" resultMap="tool">
+        <include refid="toolRows"/>
+        WHERE t.tool_name = #{id} AND t.enabled AND r.revision_no = t.active_revision
+    </select>
+
+    <select id="tool" resultMap="tool">
+        <include refid="toolRows"/>
+        WHERE t.tool_name = #{id} AND r.revision_no = #{revision}
+    </select>
+
+    <update id="activateTool">
+        UPDATE declarative_tools t SET active_revision = #{revision}, updated_by = #{rlzyId}, updated_at = NOW()
+        WHERE t.tool_name = #{id} AND EXISTS (
+            SELECT 1 FROM declarative_tool_revisions r WHERE r.tool_name = t.tool_name AND r.revision_no = #{revision}
+        )
+    </update>
+
+    <insert id="ensureAgent">
+        INSERT INTO agents (agent_id, name, description, allowed_roles, updated_by)
+        VALUES (#{agent.agentId}, #{agent.name}, #{agent.description,jdbcType=VARCHAR},
+                #{agent.allowedRoles,typeHandler=com.company.hrms.astra.store.pg.typehandler.TextListTypeHandler},
+                #{rlzyId})
+        ON CONFLICT (agent_id) DO NOTHING
+    </insert>
+
+    <select id="lockAgent" resultType="string" flushCache="true" useCache="false">
+        SELECT agent_id FROM agents WHERE agent_id = #{id} FOR UPDATE
+    </select>
+
+    <select id="nextAgentRevision" resultType="int">
+        SELECT COALESCE(MAX(revision_no), 0) + 1 FROM agent_revisions WHERE agent_id = #{id}
+    </select>
+
+    <insert id="insertAgent">
+        INSERT INTO agent_revisions (agent_id, revision_no, primary_model, fast_model, compaction_model,
+                                     persona_prompt, prompt_sha256, bound_skills, tool_snapshots, toolset_fingerprint,
+                                     max_steps_per_turn, max_tokens_per_turn, context_window, streaming_enabled,
+                                     published_by, changelog)
+        VALUES (#{id}, #{revision}, #{spec.model.primaryModel}, #{spec.model.fastModel,jdbcType=VARCHAR},
+                #{spec.model.compactionModel,jdbcType=VARCHAR}, #{spec.persona}, #{spec.promptHash},
+                #{spec.boundSkills,typeHandler=com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler},
+                #{spec.toolSnapshots,typeHandler=com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler},
+                #{spec.toolsetFingerprint}, #{spec.model.maxSteps}, #{spec.model.maxTokens},
+                #{spec.model.contextWindow}, #{spec.model.streaming}, #{publication.rlzyId}, #{publication.changelog})
+    </insert>
+
+    <sql id="agentRows">
+        SELECT r.agent_id, r.revision_no, r.primary_model, r.fast_model, r.compaction_model, r.persona_prompt,
+               r.prompt_sha256, r.bound_skills, r.tool_snapshots, r.toolset_fingerprint, r.max_steps_per_turn,
+               r.max_tokens_per_turn, r.context_window, r.streaming_enabled
+        FROM agent_revisions r JOIN agents a ON a.agent_id = r.agent_id
+    </sql>
+
+    <select id="activeAgent" resultMap="agent">
+        <include refid="agentRows"/>
+        WHERE a.agent_id = #{id} AND a.enabled AND r.revision_no = a.active_revision
+    </select>
+
+    <select id="agent" resultMap="agent">
+        <include refid="agentRows"/>
+        WHERE a.agent_id = #{id} AND r.revision_no = #{revision}
+    </select>
+
+    <select id="enabledAgents" resultMap="agentHeader">
+        SELECT agent_id, name, description, allowed_roles FROM agents WHERE enabled ORDER BY agent_id
+    </select>
+
+    <update id="activateAgent">
+        UPDATE agents a SET active_revision = #{revision}, updated_by = #{rlzyId}, updated_at = NOW()
+        WHERE a.agent_id = #{id} AND EXISTS (
+            SELECT 1 FROM agent_revisions r WHERE r.agent_id = a.agent_id AND r.revision_no = #{revision}
+        )
+    </update>
+
+    <update id="saveAgentDraft">
+        UPDATE agents SET draft_config = #{draft,typeHandler=com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler},
+            updated_by = #{rlzyId}, updated_at = NOW()
+        WHERE agent_id = #{id}
+    </update>
+
+    <update id="saveSkillDraft">
+        UPDATE skills SET draft_spec = #{draft,typeHandler=com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler},
+            updated_by = #{rlzyId}, updated_at = NOW()
+        WHERE skill_id = #{id}
+    </update>
+
+    <update id="saveToolDraft">
+        UPDATE declarative_tools SET draft_spec = #{draft,typeHandler=com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler},
+            updated_by = #{rlzyId}, updated_at = NOW()
+        WHERE tool_name = #{id}
+    </update>
+</mapper>

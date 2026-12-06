@@ -11,4 +11,19 @@
     </parent>
 
     <artifactId>astra-hr</artifactId>
+
+    <dependencies>
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>astra-spi</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>astra-store-pg</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>astra-search-es7</artifactId>
+        </dependency>
+    </dependencies>
 </project>

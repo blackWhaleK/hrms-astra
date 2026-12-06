@@ -20,6 +20,10 @@ final class PgTestDatabase implements AutoCloseable {
     private final AnnotationConfigApplicationContext context;
 
     PgTestDatabase() {
+        this(false);
+    }
+
+    PgTestDatabase(boolean upgradeFromV1) {
         String schema = "astra_it_" + UUID.randomUUID().toString().replace("-", "");
         dataSource = new PGSimpleDataSource();
         var environment = System.getenv();
@@ -27,10 +31,16 @@ final class PgTestDatabase implements AutoCloseable {
         dataSource.setUser(environment.getOrDefault("ASTRA_PG_IT_USER", DEFAULT_USER));
         dataSource.setPassword(environment.getOrDefault("ASTRA_PG_IT_PASSWORD", DEFAULT_PASSWORD));
         dataSource.setCurrentSchema(schema);
-        flyway = Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
-                .locations("classpath:db/migration").cleanDisabled(false).load();
-        flyway.migrate();
+        var configuration = Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
+                .locations("classpath:db/migration").cleanDisabled(false);
+        if (upgradeFromV1) {
+            configuration.target("1").load().migrate();
+            JdbcClient.create(dataSource).sql("INSERT INTO plugin_states (plugin_id, updated_by) VALUES ('existing', 'test')")
+                    .update();
+        }
+        flyway = configuration.target("latest").load();
         try {
+            flyway.migrate();
             context = startStoreContext();
         } catch (RuntimeException | Error failure) {
             try {
@@ -65,6 +75,10 @@ final class PgTestDatabase implements AutoCloseable {
 
     PgContentBlobStore contentBlobs() {
         return context.getBean(PgContentBlobStore.class);
+    }
+
+    PgMockHrmsSeed mockSeed() {
+        return context.getBean(PgMockHrmsSeed.class);
     }
 
     // 直接查验库内状态，也可注入故障来验证生产 Mapper 的恢复与回滚。

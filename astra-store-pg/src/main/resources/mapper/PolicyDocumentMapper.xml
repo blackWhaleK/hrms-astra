@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.company.hrms.astra.store.pg.mapper.PolicyDocumentMapper">
+    <insert id="insertIfAbsent">
+        INSERT INTO policy_documents (doc_id, title, category, visibility, version, raw_content, uploaded_by)
+        VALUES (#{docId}, #{title}, #{category}, #{visibility}, #{version}, #{rawContent}, 'system')
+        ON CONFLICT (doc_id) DO NOTHING
+    </insert>
+
+    <select id="pendingIds" resultType="string">
+        SELECT doc_id FROM policy_documents WHERE index_status IN ('PENDING', 'FAILED') ORDER BY doc_id
+    </select>
+
+    <select id="lockPending" resultType="com.company.hrms.astra.store.pg.mapper.PolicyDocumentMapper$Document"
+            flushCache="true" useCache="false">
+        SELECT doc_id, title, category, visibility, version, raw_content
+        FROM policy_documents
+        WHERE doc_id = #{docId} AND index_status IN ('PENDING', 'FAILED')
+        FOR UPDATE
+    </select>
+
+    <update id="markIndexed">
+        UPDATE policy_documents SET index_status = 'INDEXED', chunk_count = #{chunkCount},
+            error_message = NULL, updated_at = NOW()
+        WHERE doc_id = #{docId}
+    </update>
+
+    <update id="markFailed">
+        UPDATE policy_documents SET index_status = 'FAILED', chunk_count = 0,
+            error_message = '制度索引同步失败', updated_at = NOW()
+        WHERE doc_id = #{docId}
+    </update>
+</mapper>

@@ -25,6 +25,7 @@ class PgMigrationTest {
                     SELECT table_name
                     FROM information_schema.tables
                     WHERE table_schema = CURRENT_SCHEMA() AND table_name <> 'flyway_schema_history'
+                      AND LEFT(table_name, LENGTH('mock_hrms_')) <> 'mock_hrms_'
                     """).query(String.class).list();
             assertThat(tables).containsExactlyInAnyOrder("sessions", "writer_leases", "events", "registers",
                     "content_blobs", "inbox_commands", "plugin_states", "skills", "skill_revisions",
@@ -41,6 +42,7 @@ class PgMigrationTest {
                     SELECT indexname
                     FROM pg_indexes
                     WHERE schemaname = CURRENT_SCHEMA() AND indexname LIKE 'idx_%'
+                      AND LEFT(tablename, LENGTH('mock_hrms_')) <> 'mock_hrms_'
                     """).query(String.class).list();
             assertThat(indexes).containsExactlyInAnyOrder("idx_sessions_owner_activity", "idx_sessions_retention",
                     "idx_sessions_run_state", "idx_writer_leases_expires", "idx_events_session_type",

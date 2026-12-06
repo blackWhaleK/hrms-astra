@@ -8,7 +8,7 @@
 ## 当前状态概览
 
 - **当前所处里程碑**：`M1：数据库、模型、ES7 混合检索与 HR 只读闭环`
-- **下一步待办任务**：`M1-4：实现内置 HR 插件、只读工具与 Mock HRMS`
+- **下一步待办任务**：`M1-5：接入身份过滤、会话与只读对话 REST/SSE`
 - **基础设施状态**：JDK 17、Maven 3.10、OrbStack PostgreSQL 16.16 与 Elasticsearch 7.17.24、`docker-compose.yml`、`.env` 已就绪
 
 ---
@@ -26,7 +26,15 @@
 - [x] **M1-1**（`astra-store-pg`）：编写 Flyway `V1__init_astra_schema.sql`，使用官方原生 MyBatis `3.0.4`（`@Mapper` 接口 + `resources/mapper/*.xml` 分离）实现账本读写、寄存器投影、内容寻址 `content_blobs` 与分布式 `writer_leases` 租约锁
 - [x] **M1-2**（`astra-model-springai`）：封装 `OpenAiChatModel`（强制 `internalToolExecutionEnabled(false)`）与 `OpenAiEmbeddingModel`
 - [x] **M1-3**（`astra-search-es7`）：基于 `RestClient` 实现 ES 7.x 索引初始化、分词器自动降级探测、`dense_vector` 余弦 `script_score` + BM25 + RRF 混合检索
-- [ ] **M1-4**（`astra-hr` + 热扩展）：实现 4 个内置 HR 代码插件、10 个只读工具（含工资条 L4 加密隔离）、持久化 `MockHrmsGateway`（种子员工/考勤/假期/薪酬/制度数据）、声明式 HTTP 工具执行器与版本化 Skill 加载器
+- [x] **M1-4**（`astra-hr` + 热扩展）：按规格 §8.1 逐项交付 4 个内置 HR 代码插件及 11 个只读工具（含工资条 L4 加密隔离）、持久化 `MockHrmsGateway`、3 个预置 Agent v1、声明式只读 HTTP 工具执行器与版本化 Skill 加载器
+  - [x] V2 迁移、组织与员工种子数据
+  - [x] Mock HRMS 网关、假期、考勤、薪酬与幂等单据
+  - [x] 四个内置插件与 11 个只读工具
+  - [x] 八篇制度示例、确定性切块与 ES7 同步
+  - [x] 声明式只读 HTTP 执行器与响应脱敏
+  - [x] PG 版本目录与回合精确修订读取端口
+  - [x] 预置 Agent v1、Skill 装载和运行时接线
+  - [x] 全量 clean test 与 V1 校验和复核
 - [ ] **M1-5**（`astra-server`）：实现 `RlzyIdentityFilter`（`X-Rlzy-Id` / `rlzy_id` 免登录解析）、会话与只读对话 REST/SSE 接口，联调本地 PG + ES 容器跑通只读闭环
 
 ### M2：后台可配审批组、受控写操作与跨副本恢复
@@ -91,3 +99,11 @@
 | 2026-12-06 | M1-2 模型适配与全量验收 | Spring AI 1.1.2 承接 Chat、Embedding 和 SSE 聚合。每次推理强制关闭内部工具执行、启用流式用量，仅披露 Astra 提供的 Schema。网关单帧携带多个工具片段时可按 Agent 切换为非流式。网关异常映射为 `E_SEAM_MISSING` 并保留 cause，缺少有效响应时使用 `E_RELATION` | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 成功，152 个测试全部通过，包含模型模块 14 个和 PG 模块 11 个，零编译警告、失败、错误或跳过。模型用例使用本机模拟网关 |
 | 2026-12-06 | M1-3 前置依赖收敛 | `EmbeddingAdapter` 提供单条及批量向量端口，Spring AI 批量按网关索引还原输入顺序，自动配置尊重已有端口实现。Chat 默认选项缺失或类型不匹配时使用受控默认值 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-model-springai -am test` 通过，模型模块 19 个测试全部通过 |
 | 2026-12-06 | M1-3 ES7 混合检索 | RestClient 初始化 `astra_policy_chunks_v1` 和读写别名，按 IK、SmartCN、standard 顺序探测。批量写入使用 UTF-8，写入与查询校验向量。两路召回均先按角色及分类过滤，再各取 20 条并用 RRF `k=60` 融合取前 5 条 | 直接执行 `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 成功，163 个测试全部通过，ES 模块 6 个（4 个真库用例），零编译警告、失败、错误或跳过。核对 ES 7.17.24 上的 standard 回退与测试索引、别名清理，确认检索模块类路径无 Spring AI 或 Elasticsearch 客户端 |
+| 2026-12-06 | M1-4 V2 迁移与组织种子 | V2 创建 8 张 `mock_hrms_*` 表。mock 模式启动或显式调用时按事务幂等初始化 6 部门、35 员工、汇报链与 HRBP 管辖关系。V1 文件保持原样 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true test` 通过，165 个测试。PG 随机 schema 验证 V1 升级、迁移重跑和种子保留本地修改 |
+| 2026-12-06 | M1-4 Mock HRMS 业务数据 | 目录先解析可信权限范围，再按范围检索和聚合。工资单查询固定本人，单据查单按原人员、业务类型及幂等键过滤 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true test` 通过，167 个测试，含 PG 真库范围过滤、考勤异常、本人薪酬与幂等查单 |
+| 2026-12-06 | M1-4 内置只读插件 | 四个插件注册 11 个只读工具。档案输出角色相关脱敏结果，嵌套数组支持逐项脱敏。工资条只提供固定模型摘要，金额进入已有的加密明细通道 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true test` 通过，169 个测试，含薪酬跨人拒绝、摘要和序列化隔离、字段脱敏及插件注册 |
+| 2026-12-06 | M1-4 制度示例与同步 | 复用 V1 制度文档表，标题栈生成章节路径，按段落或句边界切分至最多 720 字符。同步按文档串行，重试以稳定切块 ID 写入 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true test` 通过，171 个测试，含 PG 与 ES7 真库同步、角色过滤、重复初始化和旧版本替换 |
+| 2026-12-06 | M1-4 声明式只读 HTTP 执行器 | 按原始数据源及域名白名单限制目标，禁用重定向。发布绑定时校验受控路径、模板、工具前缀与 L1 至 L3 只读元数据 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true test` 通过，173 个测试。回环 HTTP 用例验证分组件编码、JSON 节点替换、身份及幂等头、投影脱敏、写工具和重定向拒绝 |
+| 2026-12-06 | M1-4 PG 版本库与内核端口 | 复用 V1 插件、Skill、声明式工具与 Agent 表，使用配置行锁分配修订，旧回合通过纯 Java 查询端口读取精确版本 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true test` 通过，174 个测试，含 PG 跨上下文读取、并发发布、历史修订、草稿隔离与回滚 |
+| 2026-12-06 | M1-4 Agent v1 与运行时接线 | 三个预置 Agent 按员工、经理、HRBP/管理员入口绑定工具和 Skill。发布冻结工具策略与提示词摘要。插件开关应用于后续 Agent 发布，已发布配置按精确修订加载 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true test` 通过，176 个测试，含 PG 冷加载、声明式 HTTP 和 Skill 独立升级以及真实模拟工资条的密文落账与模型摘要隔离 |
+| 2026-12-06 | M1-4 全量验收 | 样本业务数据限定于预置员工。PG 冷恢复继续采用已锁定修订，下一回合采用新的生效修订。核对 V1 SHA-256 与 Git 基线一致，复核内核无 Spring/MyBatis 依赖及外围模块的单向依赖 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 通过，176 个测试，零编译警告、失败、错误或跳过，包含 PostgreSQL 16.16 和 Elasticsearch 7.17.24 真库测试 |

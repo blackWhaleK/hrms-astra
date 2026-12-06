@@ -58,6 +58,18 @@ public final class Es7VectorStore {
         return Es7ReciprocalRankFusion.rank(vectorHits, keywordHits);
     }
 
+    void removeDocument(String docId) {
+        var query = Map.of("query", Map.of("term", Map.of(Es7Fields.DOC_ID, docId)));
+        var response = Es7Requests.call("delete-document-chunks", () -> client.post()
+                .uri(builder -> builder.pathSegment(settings.alias(), "_delete_by_query")
+                        .queryParam("refresh", true).build())
+                .contentType(MediaType.APPLICATION_JSON).body(query).retrieve().body(JsonNode.class));
+        var body = Es7Requests.body(response);
+        Es7Requests.require(body.path("failures").isArray() && body.path("failures").isEmpty()
+                        && !body.path("timed_out").asBoolean(true) && body.path("version_conflicts").asInt(-1) == 0,
+                "ES7 制度旧切块清理未完成");
+    }
+
     private List<PolicyChunk> recall(Map<String, Object> query, Es7PolicyQueries.Access access) {
         var response = Es7Requests.call("search", () -> client.post()
                 .uri(builder -> builder.pathSegment(settings.alias(), "_search")

@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.company.hrms.astra.store.pg.mapper.MockHrmsDataMapper">
+    <resultMap id="json" type="com.company.hrms.astra.store.pg.mapper.MockHrmsDataMapper$Payload">
+        <constructor>
+            <arg column="payload" javaType="com.fasterxml.jackson.databind.JsonNode"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="receipt" type="com.company.hrms.astra.store.pg.mapper.MockHrmsDataMapper$Receipt">
+        <constructor>
+            <arg column="receipt_id" javaType="string"/>
+            <arg column="status" javaType="string"/>
+            <arg column="target_rlzy_id" javaType="string"/>
+            <arg column="arguments" javaType="com.fasterxml.jackson.databind.JsonNode"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler"/>
+        </constructor>
+    </resultMap>
+
+    <!-- 仅为预置人员创建样本，保留同一环境中额外导入的模拟员工。 -->
+    <sql id="sampleEmployees">
+        GENERATE_SERIES(1, 35) AS n
+        JOIN mock_hrms_employees e ON e.rlzy_id = 'RL' || LPAD(n::TEXT, 6, '0')
+    </sql>
+
+    <insert id="seedLeave">
+        INSERT INTO mock_hrms_leave_balances (rlzy_id, leave_type, remaining_days)
+        SELECT e.rlzy_id, leave_type, days
+        FROM <include refid="sampleEmployees"/>
+        CROSS JOIN (VALUES ('ANNUAL', 8.5), ('SICK', 12), ('COMPENSATORY', 2)) AS balance(leave_type, days)
+        ORDER BY rlzy_id, leave_type
+        ON CONFLICT (rlzy_id, leave_type) DO NOTHING
+    </insert>
+
+    <insert id="seedLeaveRecords">
+        INSERT INTO mock_hrms_leave_records (record_id, rlzy_id, leave_type, start_date, end_date, status)
+        SELECT e.rlzy_id || '-L1', e.rlzy_id, 'ANNUAL', DATE '2026-11-19', DATE '2026-11-20', 'APPROVED'
+        FROM <include refid="sampleEmployees"/> ORDER BY e.rlzy_id
+        ON CONFLICT (record_id) DO NOTHING
+    </insert>
+
+    <insert id="seedAttendance">
+        INSERT INTO mock_hrms_attendance_records (rlzy_id, work_date, clock_in, clock_out, status)
+        SELECT rlzy_id, work_date,
+               CASE WHEN status = 'MISSING_PUNCH' THEN NULL
+                    WHEN status = 'LATE' THEN TIME '09:28' ELSE TIME '08:55' END,
+               TIME '18:02', status
+        FROM <include refid="sampleEmployees"/>
+        CROSS JOIN (VALUES (DATE '2026-12-01'), (DATE '2026-12-02'), (DATE '2026-12-03')) AS dates(work_date)
+        CROSS JOIN LATERAL (
+            SELECT CASE WHEN (n + EXTRACT(DAY FROM work_date)) % 7 = 0 THEN 'MISSING_PUNCH'
+                        WHEN (n + EXTRACT(DAY FROM work_date)) % 5 = 0 THEN 'LATE'
+                        ELSE 'NORMAL' END AS status
+        ) AS attendance
+        ORDER BY rlzy_id, work_date
+        ON CONFLICT (rlzy_id, work_date) DO NOTHING
+    </insert>
+
+    <insert id="seedPayslips">
+        INSERT INTO mock_hrms_payslips (rlzy_id, pay_month, gross_pay, deductions, net_pay)
+        SELECT rlzy_id, pay_month, gross_pay, gross_pay * 0.14, gross_pay * 0.86
+        FROM <include refid="sampleEmployees"/>
+        CROSS JOIN (VALUES (DATE '2026-10-01'), (DATE '2026-11-01')) AS months(pay_month)
+        CROSS JOIN LATERAL (SELECT 10000 + n * 275 AS gross_pay) AS pay
+        ORDER BY rlzy_id, pay_month
+        ON CONFLICT (rlzy_id, pay_month) DO NOTHING
+    </insert>
+
+    <sql id="scope">
+        <choose>
+            <when test="rlzyIds != null and !rlzyIds.isEmpty()">
+                e.rlzy_id IN
+                <foreach collection="rlzyIds" item="rlzyId" open="(" separator="," close=")">#{rlzyId}</foreach>
+            </when>
+            <otherwise>FALSE</otherwise>
+        </choose>
+    </sql>
+
+    <select id="findEmployeesInDepartments"
+            resultType="com.company.hrms.astra.store.pg.mapper.MockHrmsDataMapper$DepartmentMember">
+        SELECT rlzy_id, dept_id FROM mock_hrms_employees
+        WHERE
+        <choose>
+            <when test="deptIds != null and !deptIds.isEmpty()">
+                dept_id IN
+                <foreach collection="deptIds" item="deptId" open="(" separator="," close=")">#{deptId}</foreach>
+            </when>
+            <otherwise>FALSE</otherwise>
+        </choose>
+        ORDER BY rlzy_id
+    </select>
+
+    <select id="findAllEmployeeIds" resultType="string">
+        SELECT rlzy_id FROM mock_hrms_employees ORDER BY rlzy_id
+    </select>
+
+    <select id="searchEmployees" resultMap="json">
+        SELECT COALESCE(JSONB_AGG(TO_JSONB(scoped) ORDER BY scoped.rlzy_id), '[]'::JSONB) AS payload
+        FROM (
+            SELECT e.rlzy_id, e.name, e.dept_id, d.name AS dept_name, e.job_title
+            FROM mock_hrms_employees e
+            JOIN mock_hrms_departments d ON d.dept_id = e.dept_id
+            WHERE <include refid="scope"/>
+            <if test="deptId != null">AND e.dept_id = #{deptId}</if>
+            <if test="query != null">
+                AND (STRPOS(LOWER(e.name), LOWER(#{query})) &gt; 0
+                     OR STRPOS(LOWER(e.rlzy_id), LOWER(#{query})) &gt; 0)
+            </if>
+            ORDER BY e.rlzy_id
+            LIMIT #{limit}
+        ) AS scoped
+    </select>
+
+    <select id="headcount" resultMap="json">
+        SELECT COALESCE(JSONB_AGG(TO_JSONB(scoped) ORDER BY scoped.dept_id), '[]'::JSONB) AS payload
+        FROM (
+            SELECT e.dept_id, d.name AS dept_name, COUNT(*) AS headcount
+            FROM mock_hrms_employees e
+            JOIN mock_hrms_departments d ON d.dept_id = e.dept_id
+            WHERE <include refid="scope"/>
+            <if test="deptId != null">AND e.dept_id = #{deptId}</if>
+            GROUP BY e.dept_id, d.name
+        ) AS scoped
+    </select>
+
+    <select id="leaveBalance" resultMap="json">
+        SELECT COALESCE(JSONB_AGG(JSONB_BUILD_OBJECT('leave_type', leave_type, 'remaining_days', remaining_days)
+                                  ORDER BY leave_type), '[]'::JSONB) AS payload
+        FROM mock_hrms_leave_balances WHERE rlzy_id = #{rlzyId}
+    </select>
+
+    <select id="leaveRecords" resultMap="json">
+        SELECT COALESCE(JSONB_AGG(TO_JSONB(r) ORDER BY r.start_date DESC, r.record_id), '[]'::JSONB) AS payload
+        FROM mock_hrms_leave_records r
+        WHERE r.rlzy_id = #{rlzyId} AND r.end_date &gt;= #{startDate} AND r.start_date &lt;= #{endDate}
+    </select>
+
+    <select id="attendance" resultMap="json">
+        SELECT COALESCE(JSONB_AGG(TO_JSONB(a) ORDER BY a.work_date DESC), '[]'::JSONB) AS payload
+        FROM mock_hrms_attendance_records a
+        WHERE a.rlzy_id = #{rlzyId} AND a.work_date BETWEEN #{startDate} AND #{endDate}
+    </select>
+
+    <select id="teamOverview" resultMap="json">
+        SELECT JSONB_BUILD_OBJECT(
+            'work_date', #{workDate,jdbcType=DATE},
+            'headcount', COUNT(*),
+            'normal', COUNT(*) FILTER (WHERE a.status = 'NORMAL'),
+            'late', COUNT(*) FILTER (WHERE a.status = 'LATE'),
+            'missing_punch', COUNT(*) FILTER (WHERE a.status = 'MISSING_PUNCH'),
+            'on_leave', COUNT(*) FILTER (WHERE EXISTS (
+                SELECT 1 FROM mock_hrms_leave_records r
+                WHERE r.rlzy_id = e.rlzy_id AND r.status = 'APPROVED'
+                  AND #{workDate} BETWEEN r.start_date AND r.end_date
+            ))
+        ) AS payload
+        FROM mock_hrms_employees e
+        LEFT JOIN mock_hrms_attendance_records a ON a.rlzy_id = e.rlzy_id AND a.work_date = #{workDate}
+        WHERE <include refid="scope"/>
+    </select>
+
+    <select id="payslip" resultMap="json">
+        SELECT TO_JSONB(p) AS payload FROM mock_hrms_payslips p
+        WHERE p.rlzy_id = #{rlzyId} AND p.pay_month = #{payMonth}
+    </select>
+
+    <insert id="insertReceipt">
+        INSERT INTO mock_hrms_write_receipts (effect_id, rlzy_id, target_rlzy_id, operation, arguments, receipt_id, status)
+        VALUES (#{request.effectId}, #{request.rlzyId}, #{request.targetRlzyId,jdbcType=VARCHAR}, #{request.operation},
+                #{request.arguments,typeHandler=com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler},
+                #{receiptId}, 'ACCEPTED')
+        ON CONFLICT (effect_id) DO NOTHING
+    </insert>
+
+    <select id="findReceipt" resultMap="receipt">
+        SELECT receipt_id, status, target_rlzy_id, arguments
+        FROM mock_hrms_write_receipts
+        WHERE effect_id = #{effectId} AND rlzy_id = #{rlzyId} AND operation = #{operation}
+    </select>
+</mapper>

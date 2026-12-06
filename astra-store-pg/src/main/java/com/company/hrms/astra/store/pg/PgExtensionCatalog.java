@@ -1,0 +1,277 @@
+package com.company.hrms.astra.store.pg;
+
+import com.company.hrms.astra.protocol.AstraException;
+import com.company.hrms.astra.protocol.ErrorCode;
+import com.company.hrms.astra.protocol.JcsCanonicalizer;
+import com.company.hrms.astra.protocol.Sha256;
+import com.company.hrms.astra.spi.SpiChecks;
+import com.company.hrms.astra.spi.skill.ActivationMode;
+import com.company.hrms.astra.spi.skill.SkillDef;
+import com.company.hrms.astra.store.pg.mapper.ExtensionCatalogMapper;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Supplier;
+
+/** 线程安全的 PG 扩展目录。发布事务在所属配置行锁下分配新修订并切换指针。 */
+public final class PgExtensionCatalog {
+    private static final JsonMapper JSON = new JsonMapper();
+
+    private final ExtensionCatalogMapper mapper;
+    private final TransactionTemplate transactions;
+
+    PgExtensionCatalog(ExtensionCatalogMapper mapper, PlatformTransactionManager manager) {
+        this.mapper = mapper;
+        transactions = new TransactionTemplate(manager);
+    }
+
+    public void setPluginEnabled(String pluginId, boolean enabled, String rlzyId) {
+        SpiChecks.text(pluginId, "pluginId");
+        SpiChecks.text(rlzyId, "rlzy_id");
+        mapper.setPluginEnabled(pluginId, enabled, rlzyId);
+    }
+
+    public boolean pluginEnabled(String pluginId) {
+        return !Boolean.FALSE.equals(mapper.pluginEnabled(pluginId));
+    }
+
+    public void initializeSkill(SkillDef skill, Publication publication) {
+        transactions.executeWithoutResult(tx -> {
+            if (mapper.ensureSkill(skill, "BUILTIN", publication.rlzyId()) == 1) {
+                mapper.insertSkill(skill, 1, contentHash(skill), publication);
+            }
+        });
+    }
+
+    public int publishSkill(SkillDef skill, Publication publication) {
+        return inTransaction(() -> {
+            mapper.ensureSkill(skill, "ADMIN", publication.rlzyId());
+            // 名称位于 V1 主表，保持稳定以便旧版 SkillDef 可以精确重建。
+            SpiChecks.require(skill.name().equals(mapper.lockSkill(skill.skillId())), "skill.name");
+            int revision = mapper.nextSkillRevision(skill.skillId());
+            mapper.insertSkill(skill, revision, contentHash(skill), publication);
+            requireRevision(mapper.activateSkill(skill.skillId(), revision, publication.rlzyId()));
+            return revision;
+        });
+    }
+
+    public Optional<SkillVersion> activeSkill(String skillId) {
+        return verifiedSkill(mapper.activeSkill(skillId));
+    }
+
+    public Optional<SkillVersion> skill(String skillId, int revision) {
+        return verifiedSkill(mapper.skill(skillId, revision));
+    }
+
+    public void activateSkill(String skillId, int revision, String rlzyId) {
+        skill(skillId, revision).orElseThrow(PgExtensionCatalog::missing);
+        requireRevision(mapper.activateSkill(skillId, revision, rlzyId));
+    }
+
+    public int publishTool(ToolSpec tool, Publication publication) {
+        return inTransaction(() -> {
+            mapper.ensureTool(tool, publication.rlzyId());
+            requireLocked(mapper.lockTool(tool.toolName()));
+            int revision = mapper.nextToolRevision(tool.toolName());
+            mapper.insertTool(tool, revision, publication);
+            requireRevision(mapper.activateTool(tool.toolName(), revision, publication.rlzyId()));
+            return revision;
+        });
+    }
+
+    public Optional<ToolVersion> activeTool(String toolName) {
+        return Optional.ofNullable(mapper.activeTool(toolName));
+    }
+
+    public Optional<ToolVersion> tool(String toolName, int revision) {
+        return Optional.ofNullable(mapper.tool(toolName, revision));
+    }
+
+    public void activateTool(String toolName, int revision, String rlzyId) {
+        var target = tool(toolName, revision).orElseThrow(PgExtensionCatalog::missing);
+        requireReadOnly(target.toolName(), target.metaSpec());
+        requireRevision(mapper.activateTool(toolName, revision, rlzyId));
+    }
+
+    public void initializeAgent(AgentHeader agent, AgentSpec spec, Publication publication) {
+        transactions.executeWithoutResult(tx -> {
+            if (mapper.ensureAgent(agent, publication.rlzyId()) == 1) {
+                mapper.insertAgent(agent.agentId(), 1, spec, publication);
+            }
+        });
+    }
+
+    public int publishAgent(AgentHeader agent, AgentSpec spec, Publication publication) {
+        return inTransaction(() -> {
+            mapper.ensureAgent(agent, publication.rlzyId());
+            requireLocked(mapper.lockAgent(agent.agentId()));
+            int revision = mapper.nextAgentRevision(agent.agentId());
+            mapper.insertAgent(agent.agentId(), revision, spec, publication);
+            requireRevision(mapper.activateAgent(agent.agentId(), revision, publication.rlzyId()));
+            return revision;
+        });
+    }
+
+    public Optional<AgentVersion> activeAgent(String agentId) {
+        return Optional.ofNullable(mapper.activeAgent(agentId));
+    }
+
+    public Optional<AgentVersion> agent(String agentId, int revision) {
+        return Optional.ofNullable(mapper.agent(agentId, revision));
+    }
+
+    public List<AgentHeader> enabledAgents() {
+        return List.copyOf(mapper.enabledAgents());
+    }
+
+    public void activateAgent(String agentId, int revision, String rlzyId) {
+        requireRevision(mapper.activateAgent(agentId, revision, rlzyId));
+    }
+
+    public void saveDraft(ConfigType type, String id, JsonNode specification, String rlzyId) {
+        var draft = SpiChecks.jsonObject(specification, "draft");
+        SpiChecks.text(rlzyId, "rlzy_id");
+        int updated = switch (type) {
+            case AGENT -> mapper.saveAgentDraft(id, draft, rlzyId);
+            case SKILL -> mapper.saveSkillDraft(id, draft, rlzyId);
+            case TOOL -> mapper.saveToolDraft(id, draft, rlzyId);
+        };
+        requireRevision(updated);
+    }
+
+    public <T> T inTransaction(Supplier<T> action) {
+        return transactions.execute(tx -> action.get());
+    }
+
+    private static Optional<SkillVersion> verifiedSkill(SkillVersion version) {
+        if (version != null && !contentHash(version.definition()).equals(version.contentHash())) {
+            throw new AstraException(ErrorCode.E_LEDGER_INTEGRITY, "Skill 修订内容摘要不一致");
+        }
+        return Optional.ofNullable(version);
+    }
+
+    private static String contentHash(SkillDef skill) {
+        return Sha256.hex(JcsCanonicalizer.canonicalize(JSON.valueToTree(skill)));
+    }
+
+    private static void requireLocked(String id) {
+        if (id == null) {
+            throw missing();
+        }
+    }
+
+    private static void requireRevision(int affected) {
+        if (affected != 1) {
+            throw missing();
+        }
+    }
+
+    private static AstraException missing() {
+        return new AstraException(ErrorCode.E_SEAM_MISSING, "扩展配置或修订不存在");
+    }
+
+    private static void requireReadOnly(String toolName, JsonNode metadata) {
+        if (!toolName.startsWith("ext_hr_") || !metadata.path("readOnly").asBoolean(false)
+                || metadata.path("outward").asBoolean(true) || metadata.path("destructive").asBoolean(true)
+                || !Set.of("L1", "L2", "L3").contains(metadata.path("sensitivity").asText())) {
+            throw new AstraException(ErrorCode.E_FORBIDDEN, "仅可发布或启用 L1 至 L3 的声明式只读工具");
+        }
+    }
+
+    /** 草稿归属的版本目录。 */
+    public enum ConfigType { AGENT, SKILL, TOOL }
+
+    /** 管理发布操作的可信身份和修订说明。 */
+    public record Publication(String rlzyId, String changelog) {
+        public Publication {
+            SpiChecks.text(rlzyId, "rlzy_id");
+            SpiChecks.text(changelog, "changelog");
+        }
+    }
+
+    /** Agent 标识、展示字段及入口角色。 */
+    public record AgentHeader(String agentId, String name, String description, List<String> allowedRoles) {
+        public AgentHeader {
+            SpiChecks.text(agentId, "agentId");
+            SpiChecks.text(name, "agent.name");
+            allowedRoles = List.copyOf(SpiChecks.names(allowedRoles, "agent.allowedRoles"));
+        }
+    }
+
+    /** 冻结的模型参数，保留 V1 表中的完整路由和预算字段。 */
+    public record ModelSettings(String primaryModel, String fastModel, String compactionModel,
+                                int maxSteps, int maxTokens, int contextWindow, boolean streaming) {
+        public ModelSettings {
+            SpiChecks.text(primaryModel, "primaryModel");
+            SpiChecks.require(maxSteps > 0 && maxTokens > 0 && contextWindow > 0, "agent.modelBudget");
+        }
+    }
+
+    /** 代理发布所需的完整静态快照，防御性复制两个 JSON 列。 */
+    public record AgentSpec(ModelSettings model, String persona, String promptHash,
+                            JsonNode boundSkills, JsonNode toolSnapshots, String toolsetFingerprint) {
+        public AgentSpec {
+            SpiChecks.require(model != null, "agent.model");
+            SpiChecks.text(persona, "agent.persona");
+            SpiChecks.text(promptHash, "agent.promptHash");
+            SpiChecks.text(toolsetFingerprint, "agent.toolsetFingerprint");
+            SpiChecks.require(boundSkills != null && boundSkills.isArray(), "agent.boundSkills");
+            SpiChecks.require(toolSnapshots != null && toolSnapshots.isArray(), "agent.toolSnapshots");
+            boundSkills = SpiChecks.json(boundSkills, "agent.boundSkills");
+            toolSnapshots = SpiChecks.json(toolSnapshots, "agent.toolSnapshots");
+        }
+
+        @Override public JsonNode boundSkills() { return boundSkills.deepCopy(); }
+        @Override public JsonNode toolSnapshots() { return toolSnapshots.deepCopy(); }
+    }
+
+    /** 已发布 Agent 行及冻结的静态配置。 */
+    public record AgentVersion(String agentId, int revision, AgentSpec spec) {
+    }
+
+    /** 已发布 Skill 行，包含构造运行时定义所需的全部字段。 */
+    public record SkillVersion(String skillId, String name, int revision,
+                               String description, String markdownBody, ActivationMode activationMode, String contentHash) {
+        public SkillDef definition() {
+            return new SkillDef(skillId, name, description, markdownBody, activationMode);
+        }
+    }
+
+    /** 待发布声明式工具 JSON 快照，在持久化入口拒绝写工具。 */
+    public record ToolSpec(String toolName, String displayName, String description, JsonNode inputSchema,
+                           JsonNode metaSpec, JsonNode httpSpec, String policyHash) {
+        public ToolSpec {
+            SpiChecks.text(toolName, "toolName");
+            SpiChecks.text(displayName, "displayName");
+            SpiChecks.text(description, "description");
+            SpiChecks.text(policyHash, "policyHash");
+            inputSchema = SpiChecks.jsonObject(inputSchema, "tool.inputSchema");
+            metaSpec = SpiChecks.jsonObject(metaSpec, "tool.metaSpec");
+            httpSpec = SpiChecks.jsonObject(httpSpec, "tool.httpSpec");
+            requireReadOnly(toolName, metaSpec);
+        }
+
+        @Override public JsonNode inputSchema() { return inputSchema.deepCopy(); }
+        @Override public JsonNode metaSpec() { return metaSpec.deepCopy(); }
+        @Override public JsonNode httpSpec() { return httpSpec.deepCopy(); }
+    }
+
+    /** 已发布声明式工具修订，原 HTTP 策略不随当前指针移动。 */
+    public record ToolVersion(String toolName, int revision, String description, JsonNode inputSchema,
+                              JsonNode metaSpec, JsonNode httpSpec, String policyHash) {
+        public ToolVersion {
+            inputSchema = SpiChecks.jsonObject(inputSchema, "tool.inputSchema");
+            metaSpec = SpiChecks.jsonObject(metaSpec, "tool.metaSpec");
+            httpSpec = SpiChecks.jsonObject(httpSpec, "tool.httpSpec");
+        }
+
+        @Override public JsonNode inputSchema() { return inputSchema.deepCopy(); }
+        @Override public JsonNode metaSpec() { return metaSpec.deepCopy(); }
+        @Override public JsonNode httpSpec() { return httpSpec.deepCopy(); }
+    }
+}

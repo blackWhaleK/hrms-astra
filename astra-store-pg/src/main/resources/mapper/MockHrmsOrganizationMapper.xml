@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.company.hrms.astra.store.pg.mapper.MockHrmsOrganizationMapper">
+    <resultMap id="employee" type="com.company.hrms.astra.store.pg.mapper.MockHrmsOrganizationMapper$Employee">
+        <constructor>
+            <arg column="rlzy_id" javaType="string"/>
+            <arg column="name" javaType="string"/>
+            <arg column="dept_id" javaType="string"/>
+            <arg column="dept_name" javaType="string"/>
+            <arg column="manager_rlzy_id" javaType="string"/>
+            <arg column="role" javaType="string"/>
+            <arg column="job_title" javaType="string"/>
+            <arg column="phone" javaType="string"/>
+            <arg column="identity_number" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <insert id="seedDepartments">
+        INSERT INTO mock_hrms_departments (dept_id, name, parent_dept_id)
+        VALUES ('D01', '综合管理部', NULL), ('D02', '人力资源部', 'D01'),
+               ('D03', '研发部', 'D01'), ('D04', '运营部', 'D01'),
+               ('D05', '财务部', 'D01'), ('D06', '客户服务部', 'D01')
+        ON CONFLICT (dept_id) DO NOTHING
+    </insert>
+
+    <insert id="seedEmployees">
+        INSERT INTO mock_hrms_employees (
+            rlzy_id, name, dept_id, manager_rlzy_id, role, job_title, phone, identity_number
+        )
+        SELECT 'RL' || LPAD(n::TEXT, 6, '0'),
+               '模拟员工' || LPAD(n::TEXT, 2, '0'),
+               'D' || LPAD(dept::TEXT, 2, '0'),
+               CASE WHEN n = 1 THEN NULL
+                    WHEN n BETWEEN 2 AND 6 THEN 'RL000001'
+                    ELSE 'RL' || LPAD(dept::TEXT, 6, '0') END,
+               CASE WHEN n = 1 THEN 'ADMIN'
+                    WHEN n BETWEEN 2 AND 6 THEN 'MANAGER'
+                    WHEN n IN (7, 8) THEN 'HRBP' ELSE 'EMPLOYEE' END,
+               CASE WHEN n = 1 THEN '总监'
+                    WHEN n BETWEEN 2 AND 6 THEN '部门经理'
+                    WHEN n IN (7, 8) THEN '人力资源伙伴'
+                    WHEN n % 3 = 0 THEN '高级专员' ELSE '专员' END,
+               '0000000' || LPAD(n::TEXT, 4, '0'),
+               LPAD(n::TEXT, 18, '0')
+        FROM (
+            SELECT n, CASE WHEN n &lt;= 6 THEN n
+                           WHEN n = 7 THEN 2
+                           WHEN n = 8 THEN 4
+                           ELSE (n - 9) % 6 + 1 END AS dept
+            FROM GENERATE_SERIES(1, 35) AS n
+        ) AS employees
+        ORDER BY n
+        ON CONFLICT (rlzy_id) DO NOTHING
+    </insert>
+
+    <insert id="seedHrbpDepartments">
+        INSERT INTO mock_hrms_hrbp_departments (rlzy_id, dept_id)
+        VALUES ('RL000007', 'D02'), ('RL000007', 'D03'), ('RL000008', 'D04'),
+               ('RL000008', 'D05'), ('RL000008', 'D06')
+        ON CONFLICT (rlzy_id, dept_id) DO NOTHING
+    </insert>
+
+    <select id="findEmployee" resultMap="employee">
+        SELECT e.rlzy_id, e.name, e.dept_id, d.name AS dept_name, e.manager_rlzy_id,
+               e.role, e.job_title, e.phone, e.identity_number
+        FROM mock_hrms_employees e
+        JOIN mock_hrms_departments d ON d.dept_id = e.dept_id
+        WHERE e.rlzy_id = #{rlzyId}
+    </select>
+
+    <select id="findSubordinates" resultType="string">
+        WITH RECURSIVE reports (rlzy_id) AS (
+            SELECT rlzy_id FROM mock_hrms_employees WHERE manager_rlzy_id = #{rlzyId}
+            UNION
+            SELECT e.rlzy_id FROM mock_hrms_employees e JOIN reports r ON e.manager_rlzy_id = r.rlzy_id
+        )
+        SELECT rlzy_id FROM reports WHERE rlzy_id &lt;&gt; #{rlzyId} ORDER BY rlzy_id
+    </select>
+
+    <select id="findManagedDepartments" resultType="string">
+        SELECT dept_id FROM mock_hrms_hrbp_departments WHERE rlzy_id = #{rlzyId} ORDER BY dept_id
+    </select>
+
+    <select id="departments" resultType="com.company.hrms.astra.store.pg.mapper.MockHrmsOrganizationMapper$Department">
+        SELECT dept_id, name, parent_dept_id FROM mock_hrms_departments ORDER BY dept_id
+    </select>
+</mapper>

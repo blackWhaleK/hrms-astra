@@ -25,6 +25,18 @@ public final class Es7PolicySearchService {
         store.upsertAll(batch, embeddings.embedAll(batch.stream().map(PolicyChunk::content).toList()));
     }
 
+    public void replaceDocument(String docId, List<PolicyChunk> chunks) {
+        SpiChecks.text(docId, "docId");
+        var batch = SpiChecks.list(chunks, "chunks");
+        SpiChecks.require(!batch.isEmpty() && batch.stream().allMatch(chunk -> chunk.document().docId().equals(docId)),
+                "chunks.docId");
+        SpiChecks.names(batch.stream().map(PolicyChunk::chunkId).toList(), "chunkIds");
+        var vectors = embeddings.embedAll(batch.stream().map(PolicyChunk::content).toList());
+        // 先移除旧引用，避免权限收紧后的旧版本继续被召回。
+        store.removeDocument(docId);
+        store.upsertAll(batch, vectors);
+    }
+
     public List<PolicySearchHit> search(PolicySearchRequest request) {
         Objects.requireNonNull(request);
         return store.search(request, embeddings.embed(request.text()));

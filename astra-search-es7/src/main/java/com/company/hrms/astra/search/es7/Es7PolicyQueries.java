@@ -47,10 +47,12 @@ final class Es7PolicyQueries {
 
         static Access from(PolicySearchRequest request) {
             var allowed = EnumSet.of(Visibility.ALL);
-            for (Visibility scope : List.of(Visibility.MANAGER, Visibility.HR)) {
-                if (request.actor().roles().contains(scope.name())) {
-                    allowed.add(scope);
-                }
+            var roles = request.actor().roles();
+            if (roles.contains("MANAGER") || roles.contains("ADMIN")) {
+                allowed.add(Visibility.MANAGER);
+            }
+            if (roles.contains("HR") || roles.contains("HRBP") || roles.contains("ADMIN")) {
+                allowed.add(Visibility.HR);
             }
             return new Access(allowed, request.categories());
         }

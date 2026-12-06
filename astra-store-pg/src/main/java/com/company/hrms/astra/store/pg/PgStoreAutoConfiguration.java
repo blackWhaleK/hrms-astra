@@ -1,6 +1,10 @@
 package com.company.hrms.astra.store.pg;
 
 import com.company.hrms.astra.store.pg.mapper.ContentBlobMapper;
+import com.company.hrms.astra.store.pg.mapper.ExtensionCatalogMapper;
+import com.company.hrms.astra.store.pg.mapper.MockHrmsDataMapper;
+import com.company.hrms.astra.store.pg.mapper.MockHrmsOrganizationMapper;
+import com.company.hrms.astra.store.pg.mapper.PolicyDocumentMapper;
 import com.company.hrms.astra.store.pg.mapper.SessionMapper;
 import com.company.hrms.astra.store.pg.mapper.WriterLeaseMapper;
 import org.apache.ibatis.annotations.Mapper;
@@ -10,6 +14,8 @@ import org.mybatis.spring.boot.autoconfigure.MybatisAutoConfiguration;
 import org.mybatis.spring.boot.autoconfigure.MybatisProperties;
 import org.mybatis.spring.boot.autoconfigure.SqlSessionFactoryBeanCustomizer;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandidate;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -49,6 +55,28 @@ public class PgStoreAutoConfiguration {
     @Bean
     PgWriterLeases pgWriterLeases(SessionMapper sessions, WriterLeaseMapper leases, PlatformTransactionManager manager) {
         return new PgWriterLeases(sessions, leases, manager);
+    }
+
+    @Bean
+    PgMockHrmsSeed pgMockHrmsSeed(MockHrmsOrganizationMapper organization, MockHrmsDataMapper data,
+                                PlatformTransactionManager manager) {
+        return new PgMockHrmsSeed(organization, data, manager);
+    }
+
+    @Bean
+    PgPolicyDocuments pgPolicyDocuments(PolicyDocumentMapper documents, PlatformTransactionManager manager) {
+        return new PgPolicyDocuments(documents, manager);
+    }
+
+    @Bean
+    PgExtensionCatalog pgExtensionCatalog(ExtensionCatalogMapper catalog, PlatformTransactionManager manager) {
+        return new PgExtensionCatalog(catalog, manager);
+    }
+
+    @Bean
+    @ConditionalOnProperty(prefix = "astra.hrms", name = "mode", havingValue = "mock")
+    ApplicationRunner mockHrmsSeedRunner(PgMockHrmsSeed seed) {
+        return arguments -> seed.initialize();
     }
 
     private static Resource[] resolveMappers(ResourcePatternResolver resources) {
