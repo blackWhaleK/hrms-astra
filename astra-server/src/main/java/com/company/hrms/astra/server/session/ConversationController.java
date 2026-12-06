@@ -54,7 +54,7 @@ public final class ConversationController {
         SpiChecks.require(body.commandId() != null && body.commandId().length() <= 64, "commandId");
         var command = new InboxManager.Command(body.clientId(), body.commandId(), kind, body.text());
         boolean accepted = runtimes.commands(session, identity).enqueue(command);
-        runner.wake(session, trace(request));
+        runner.wake(session.sessionKey(), trace(request));
         return ResponseEntity.accepted().body(new Accepted(accepted));
     }
 
@@ -64,7 +64,7 @@ public final class ConversationController {
         var session = views.owned(id, identity.actor());
         boolean requested = runtimes.commands(session, identity).cancel();
         if (requested) {
-            runner.wake(session, trace(request));
+            runner.wake(session.sessionKey(), trace(request));
         }
         return ResponseEntity.accepted().body(new Cancelled(requested));
     }

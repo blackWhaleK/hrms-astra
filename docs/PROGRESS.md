@@ -8,7 +8,7 @@
 ## 当前状态概览
 
 - **当前所处里程碑**：`M2：后台可配审批组、受控写操作与跨副本恢复`
-- **下一步待办任务**：`M2-3：实现基于 PostgreSQL LISTEN / NOTIFY 的多副本 SSE 和唤醒`
+- **下一步待办任务**：`M2-3 已通过验收，待独立审查`
 - **基础设施状态**：JDK 17、Maven 3.10、OrbStack PostgreSQL 16.16 与 Elasticsearch 7.17.24、`docker-compose.yml`、`.env` 已就绪
 
 ---
@@ -52,7 +52,10 @@
   - [x] 五个标准写工具、Mock 回执和 Agent 绑定层兜底
   - [x] 预置 Agent 初始化与只读 v1 平滑升级
   - [x] 审批列表、作答和租约续跑验收
-- [ ] **M2-3**：实现基于 PostgreSQL `LISTEN / NOTIFY` 的多副本 SSE 实时广播与唤醒机制
+- [x] **M2-3**：实现基于 PostgreSQL `LISTEN / NOTIFY` 的多副本 SSE 实时广播与唤醒机制
+  - [x] PostgreSQL 独立监听连接、事务内账本与审批信号
+  - [x] 跨副本唤醒、会话流与用户级审批角标
+  - [x] 双副本故障恢复和全量验收
 - [ ] **M2-4**：实现写操作超时幂等查单（`findReceiptByIdempotencyKey`）、`UncertainEffectFence` 拦截与管理员人工对账接口，完成故障注入恢复测试
 
 ### M3：Web 工作台（Vue 3 极简少依赖）与 K8s 生产交付
@@ -131,3 +134,6 @@
 | 2026-12-06 | M2-2 标准写工具 | 内置工具完整注册，代码写工具在 Agent 绑定层校验兜底，声明式写工具继续双层校验。写工具使用现有幂等回执表，入职和调岗在审批前校验目的部门 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-hr -am test` 通过 |
 | 2026-12-06 | M2-2 预置 Agent 升级 | Mock 先初始化规则再发布写工具，缺少覆盖或 HTTP 首次初始化时只绑定读工具。只为未修改的出厂只读 v1 幂等发布 v2，旧快照与模型、Skill 修订保留 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-server -am test` 通过 |
 | 2026-12-06 | M2-2 审批续跑与全量验收 | 审批列表和角标使用当前组与账本冻结资格，作答在账本更新中校验修订、过期和禁止自批。审批摘要只投影允许字段。PARKED 释放租约，作答后唤醒并沿原修订续跑，扫描补偿丢失唤醒与过期。五种工具使用原 effectId 保存和复用业务回执 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 通过，189 个测试，零编译警告、失败、错误或跳过。真实 HTTP 覆盖同意、驳回、并发作答、资格撤销、越权与回合版本锁定，内核用例验证过期边界 |
+| 2026-12-06 | M2-3 PG 通知接线 | 通道按 Schema 隔离。账本和审批变化在同一 PG 事务登记通知，监听端使用独立连接并在重连注册后触发补拉 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-store-pg -am test` 通过，PG 模块 20 个测试 |
+| 2026-12-06 | M2-3 服务接线 | 复用 PG 会话写租约与恢复扫描。会话流按序号补拉，已验收正文切片后认证加密。待办流复用 `countPending`，监听恢复后重新发送当前总数 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-server -am test` 通过，既有服务测试全绿 |
+| 2026-12-06 | M2-3 双副本验收 | 双实例共享随机隔离 Schema。推迟恢复扫描验证通知唤醒与跨实例租约接管，强制结束 B 的 PG 监听连接后验证漏收通知由账本游标与角标重算补齐。验证跨副本取消、L4 隔离、超 8 KB 多字节正文切片以及两类 SSE 的停机重连事件 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 通过，190 个测试全部通过，无编译警告、失败、错误或跳过 |

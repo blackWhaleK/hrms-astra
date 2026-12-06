@@ -9,6 +9,8 @@ import com.company.hrms.astra.store.pg.mapper.DecisionIndexMapper;
 import com.company.hrms.astra.store.pg.mapper.EventMapper;
 import com.company.hrms.astra.store.pg.mapper.InboxCommandMapper;
 import com.company.hrms.astra.store.pg.mapper.RegisterMapper;
+import com.company.hrms.astra.store.pg.mapper.NotificationMapper;
+import com.company.hrms.astra.store.pg.notify.PgNotifications;
 import com.company.hrms.astra.store.pg.mapper.SessionMapper;
 import com.company.hrms.astra.store.pg.mapper.WriterLeaseMapper;
 import org.mybatis.spring.SqlSessionTemplate;
@@ -28,26 +30,30 @@ public final class PgEventStore implements EventStore {
     private final PlatformTransactionManager manager;
     private final WriterLeaseMapper leases;
     private final WriterLease lease;
+    private final PgEventStore coordinator;
     private final PgSessionRows sessions;
     private final PgEventRows events;
     private final PgRegisterRows registers;
     private final PgDecisionRows decisions;
+    private final PgNotifications notifications;
     private final TransactionTemplate read;
     private final TransactionTemplate write;
 
     public PgEventStore(SqlSessionTemplate sqlSession, PlatformTransactionManager manager) {
-        this(sqlSession, manager, null);
+        this(sqlSession, manager, null, null);
     }
 
-    private PgEventStore(SqlSessionTemplate sqlSession, PlatformTransactionManager manager, WriterLease lease) {
+    private PgEventStore(SqlSessionTemplate sqlSession, PlatformTransactionManager manager, WriterLease lease, PgEventStore coordinator) {
         this.sqlSession = sqlSession;
         this.manager = manager;
         this.lease = lease;
+        this.coordinator = coordinator == null ? this : coordinator;
         leases = sqlSession.getMapper(WriterLeaseMapper.class);
         sessions = new PgSessionRows(sqlSession.getMapper(SessionMapper.class));
         events = new PgEventRows(sqlSession.getMapper(EventMapper.class), sqlSession.getMapper(InboxCommandMapper.class));
         registers = new PgRegisterRows(sqlSession.getMapper(RegisterMapper.class));
         decisions = new PgDecisionRows(sqlSession.getMapper(DecisionIndexMapper.class));
+        notifications = new PgNotifications(sqlSession.getMapper(NotificationMapper.class));
         write = new TransactionTemplate(manager);
         read = new TransactionTemplate(manager);
         // REPEATABLE_READ 让链头、事件和寄存器来自同一数据库快照。
@@ -58,7 +64,12 @@ public final class PgEventStore implements EventStore {
 
     /** 返回绑定已取得的租约令牌的写入句柄，续期沿用同一代际。 */
     public PgEventStore withLease(WriterLease lease) {
-        return new PgEventStore(sqlSession, manager, Objects.requireNonNull(lease));
+        return new PgEventStore(sqlSession, manager, Objects.requireNonNull(lease), coordinator);
+    }
+
+    @Override
+    public EventStore writingCoordinator() {
+        return coordinator;
     }
 
     @Override
@@ -89,11 +100,19 @@ public final class PgEventStore implements EventStore {
         // 数据库投影均在预演成功后写入。任一步失败即回滚同批事件和链头。
         prepared.rows().forEach(events::append);
         registers.sync(previous.state(), prepared.state());
-        decisions.sync(previous.state(), prepared.state());
+        boolean approvalsChanged = decisions.sync(previous.state(), prepared.state());
         sessions.advance(locked, prepared);
         var rows = new ArrayList<>(previous.events());
         rows.addAll(prepared.rows());
         var result = new LedgerSnapshot(prepared.state(), prepared.head(), rows);
+        // PostgreSQL 只在事务提交后分发信号，订阅者读取到的状态与链头始终一致。
+        notifications.committed(key);
+        if (lease == null && batch.expectedSeq() > 0) {
+            notifications.wake(key);
+        }
+        if (approvalsChanged) {
+            notifications.approvalsChanged();
+        }
         // 长批次若耗尽租期，同事务回滚；行锁阻止其他持有者在提交前抢占。
         if (lease != null) {
             PgWriterLeases.lockAndValidate(leases, key, lease);

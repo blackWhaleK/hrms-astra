@@ -7,6 +7,7 @@ import com.company.hrms.astra.store.pg.PgWriterLeases;
 import com.company.hrms.astra.store.pg.WriterLease;
 import com.company.hrms.astra.store.pg.mapper.SessionMapper;
 import com.company.hrms.astra.store.pg.mapper.SessionMapper.Summary;
+import com.company.hrms.astra.store.pg.notify.PgNotifications;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.availability.AvailabilityChangeEvent;
@@ -42,10 +43,11 @@ public final class SessionRunner implements SmartLifecycle {
     private final String holder;
     private final Duration ttl;
     private final Duration renewInterval;
+    private final long recoveryIntervalMillis;
     private final ThreadPoolExecutor workers = new ThreadPoolExecutor(WORKERS, WORKERS, 0, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(QUEUE_SIZE));
     private final ScheduledThreadPoolExecutor timers = new ScheduledThreadPoolExecutor(2);
-    private final java.util.Set<String> scheduled = ConcurrentHashMap.newKeySet();
+    private final ConcurrentHashMap<String, AtomicBoolean> scheduled = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, WriterLease> held = new ConcurrentHashMap<>();
     private volatile boolean running;
 
@@ -61,6 +63,10 @@ public final class SessionRunner implements SmartLifecycle {
         renewInterval = Duration.ofSeconds(environment.getProperty("astra.runtime.lease-renew-interval-seconds", Long.class, 10L));
         if (renewInterval.isNegative() || renewInterval.isZero() || renewInterval.compareTo(ttl) >= 0) {
             throw new IllegalArgumentException("租约续期间隔须小于有效期");
+        }
+        recoveryIntervalMillis = environment.getProperty("astra.runtime.recovery-interval-ms", Long.class, 1_000L);
+        if (recoveryIntervalMillis <= 0) {
+            throw new IllegalArgumentException("恢复扫描间隔须为正数");
         }
         timers.setRemoveOnCancelPolicy(true);
     }
@@ -81,18 +87,37 @@ public final class SessionRunner implements SmartLifecycle {
     @Override
     public void start() {
         running = true;
-        timers.scheduleWithFixedDelay(this::recover, 1, 1, TimeUnit.SECONDS);
+        timers.scheduleWithFixedDelay(this::recover, recoveryIntervalMillis, recoveryIntervalMillis, TimeUnit.MILLISECONDS);
     }
 
-    public void wake(Summary session, String traceId) {
-        if (!running || !scheduled.add(session.sessionKey())) {
+    @EventListener
+    void onNotification(PgNotifications.Signal signal) {
+        if (signal.kind() == PgNotifications.Kind.WAKE) {
+            wake(signal.sessionKey(), "-");
+        }
+    }
+
+    public void wake(String sessionKey, String traceId) {
+        if (!running) {
+            return;
+        }
+        var task = new AtomicBoolean();
+        var queued = scheduled.compute(sessionKey, (key, previous) -> {
+            if (previous == null) {
+                return task;
+            }
+            // 作答可能正好发生在本副本释放租约的窗口，当前任务返回后再检查一次。
+            previous.set(true);
+            return previous;
+        });
+        if (task != queued) {
             return;
         }
         try {
-            workers.execute(() -> advance(session, traceId));
+            workers.execute(() -> advance(sessionKey, traceId));
         } catch (RejectedExecutionException busy) {
             // 队列满时保留持久化 inbox，扫描器会在可用容量出现后补唤醒。
-            scheduled.remove(session.sessionKey());
+            scheduled.remove(sessionKey);
         }
     }
 
@@ -101,18 +126,24 @@ public final class SessionRunner implements SmartLifecycle {
             return;
         }
         try {
-            sessions.runnable(QUEUE_SIZE + WORKERS).forEach(session -> wake(session, "-"));
+            sessions.runnable(QUEUE_SIZE + WORKERS).forEach(session -> wake(session.sessionKey(), "-"));
         } catch (RuntimeException failure) {
             logFailure("-", "-", "-", failure);
         }
     }
 
-    private void advance(Summary session, String traceId) {
+    private void advance(String sessionKey, String traceId) {
+        String rlzyId = "-";
         try {
             if (!running) {
                 return;
             }
-            var identity = identities.find(session.ownerRlzyId());
+            var session = sessions.runnableByKey(sessionKey).orElse(null);
+            if (session == null) {
+                return;
+            }
+            rlzyId = session.ownerRlzyId();
+            var identity = identities.find(rlzyId);
             if (identity.isEmpty()) {
                 return;
             }
@@ -121,9 +152,11 @@ public final class SessionRunner implements SmartLifecycle {
                 drive(session, identity.get(), acquired.get(), traceId);
             }
         } catch (RuntimeException failure) {
-            logFailure(session.sessionKey(), session.ownerRlzyId(), traceId, failure);
+            logFailure(sessionKey, rlzyId, traceId, failure);
         } finally {
-            scheduled.remove(session.sessionKey());
+            if (scheduled.remove(sessionKey).get()) {
+                wake(sessionKey, traceId);
+            }
         }
     }
 

@@ -50,9 +50,8 @@
         LIMIT #{limit} OFFSET #{offset}
     </select>
 
-    <select id="runnable" resultMap="summary">
-        <include refid="summaries"/>
-        WHERE s.status = 'ACTIVE' AND (
+    <sql id="runnableCondition">
+        s.status = 'ACTIVE' AND (
             s.run_state = 'RUNNING' OR (s.run_state = 'IDLE' AND EXISTS (
                 SELECT 1 FROM registers r
                 WHERE r.session_key = s.session_key AND r.register = 'inbox'
@@ -74,6 +73,16 @@
                 )
             ))
         )
+    </sql>
+
+    <select id="runnableByKey" resultMap="summary">
+        <include refid="summaries"/>
+        WHERE s.session_key = #{sessionKey} AND <include refid="runnableCondition"/>
+    </select>
+
+    <select id="runnable" resultMap="summary">
+        <include refid="summaries"/>
+        WHERE <include refid="runnableCondition"/>
         ORDER BY s.last_activity_at, s.session_key
         LIMIT #{limit}
     </select>

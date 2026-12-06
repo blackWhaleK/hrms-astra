@@ -73,7 +73,7 @@ public final class ApprovalController {
             }
             throw failure;
         }
-        runner.wake(session, (String) request.getAttribute(RlzyIdentityFilter.TRACE_ID));
+        runner.wake(session.sessionKey(), (String) request.getAttribute(RlzyIdentityFilter.TRACE_ID));
         if (committed.status() == DecisionSnapshot.Status.EXPIRED) {
             throw new AstraException(ErrorCode.E_VERIFICATION_REQUIRED, "审批已过期");
         }

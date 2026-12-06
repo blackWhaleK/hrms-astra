@@ -30,6 +30,8 @@ public interface SessionMapper {
 
     List<Summary> listOwned(@Param("rlzyId") String rlzyId, @Param("limit") int limit, @Param("offset") int offset);
 
+    Optional<Summary> runnableByKey(@Param("sessionKey") String sessionKey);
+
     List<Summary> runnable(@Param("limit") int limit);
 
     /** 会话列表、授权及调度共用的持久化快照。 */

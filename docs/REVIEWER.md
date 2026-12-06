@@ -20,7 +20,7 @@
 - **工作区路径**：`/Users/Admin/JavaProjects/hrms-astra`（macOS Apple Silicon `arm64`）
 - **JDK & Maven**：Temurin JDK `17.0.21.1` + Apache Maven `3.10.2`（Maven 安装在 `/Users/Admin/Library/apache-maven-3.10.2`，调用 `run_command` 跑 `mvn` 若遇沙箱拦截，设置 `BypassSandbox: true` 即可）
 - **本地容器**：已安装 `/Applications/OrbStack.app`，本机 Compose 的 PostgreSQL 16.16（`localhost:5432/hrms_astra`）与 Elasticsearch 7.17.24（`localhost:9200`）已常驻运行。无需额外环境变量，直接执行 `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 即可跑通全量单元与真库集成测试。
-- **已完成里程碑基线**：`M0`（内核全模块）、`M1`（`store-pg` / `model-springai` / `search-es7` / `hr` / `server` 只读对话闭环）与 `M2-1 ~ M2-2`（审批组路由与覆盖强校验、5 个标准写工具与 `PARKED` 挂起续跑，累计 189 个测试）均已通过独立审查并提交至本地 Git `main` 分支；下一阶段为 `M2-3`（PG `LISTEN/NOTIFY` 多副本广播与唤醒）。
+- **已完成里程碑基线**：`M0`（内核全模块）、`M1`（`store-pg` / `model-springai` / `search-es7` / `hr` / `server` 只读对话闭环）与 `M2-1 ~ M2-3`（审批组路由与覆盖强校验、5 个标准写工具与 `PARKED` 挂起续跑、PG `LISTEN/NOTIFY` 多副本广播与断线恢复，累计 190 个测试）均已通过独立审查并提交至本地 Git `main` 分支；下一阶段为 `M2-4`（写操作超时幂等查单、`UncertainEffectFence` 拦截与管理员人工对账闭环）。
 
 ---
 

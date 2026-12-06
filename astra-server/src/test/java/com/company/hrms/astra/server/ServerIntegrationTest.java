@@ -1,6 +1,14 @@
 package com.company.hrms.astra.server;
 
+import com.company.hrms.astra.core.InboxManager;
 import com.company.hrms.astra.hr.http.HttpToolSpec;
+import com.company.hrms.astra.server.identity.IdentityDirectory;
+import com.company.hrms.astra.server.runtime.SessionRunner;
+import com.company.hrms.astra.server.runtime.SessionRuntimeFactory;
+import com.company.hrms.astra.store.pg.approval.ApprovalGroup;
+import com.company.hrms.astra.store.pg.approval.PgApprovalStore;
+import com.company.hrms.astra.store.pg.mapper.SessionMapper;
+import com.company.hrms.astra.store.pg.notify.PgNotifications;
 import com.company.hrms.astra.hr.revision.HrExtensionCatalog;
 import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.spi.tool.DeferLoading;
@@ -18,6 +26,10 @@ import org.junit.jupiter.api.Timeout;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.PayloadApplicationEvent;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.client.RestClient;
@@ -35,12 +47,14 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Predicate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -64,9 +78,11 @@ class ServerIntegrationTest {
     @Timeout(100)
     void servesTheReadOnlyConversationWithDurableReplayAndOwnerOnlyPayroll() throws Exception {
         try (var resources = new Infrastructure(); var gateway = new MockOpenAiGateway();
-             var application = SpringApplication.run(AstraServerApplication.class, resources.arguments(gateway.url()))) {
-            int port = ((ServletWebServerApplicationContext) application).getWebServer().getPort();
-            var client = new Api(port);
+             var application = launchReplica(resources, gateway, "read-writer");
+             var subscriber = launchReplica(resources, gateway, "read-subscriber")) {
+            subscriber.getBean(SessionRunner.class).stop();
+            var client = api(application);
+            var reader = api(subscriber);
             verifyIdentity(client);
             var created = client.post("/api/v1/sessions", EMPLOYEE, """
                     {"agentId":"hr-self-service","title":"只读验收"}
@@ -78,7 +94,7 @@ class ServerIntegrationTest {
             assertThat(client.get("/api/v1/sessions", ADMIN, 200)).isEmpty();
             assertThat(client.get(session, ADMIN, 403).path("code").asText()).isEqualTo("E_FORBIDDEN");
 
-            var result = runConversation(client, session);
+            var result = runConversation(client, reader, session);
             assertThat(result.lines().toString()).contains("text_delta", "已核对", "hr_policy_search", "hr_my_profile",
                     "hr_payslip", "请在界面查看", "turn/end").doesNotContain("net_pay", "gross_pay", "00000000009");
             assertThat(result.ids()).isSorted().doesNotHaveDuplicates().startsWith(1L);
@@ -86,7 +102,7 @@ class ServerIntegrationTest {
             assertThat(gateway.chat.get(1).toString()).contains("年假与调休管理办法", "000****0009", "请在界面查看")
                     .doesNotContain("net_pay", "gross_pay", "00000000009");
             verifyDetailsAndTrace(client, session);
-            verifyReplayAndCancellation(client, session, result, gateway);
+            verifyReplayAndCancellation(client, reader, session, result, gateway);
         }
     }
 
@@ -170,6 +186,123 @@ class ServerIntegrationTest {
             assertThat(denied.stream().lines().toString()).contains("E_DATA_SCOPE").doesNotContain("parked", "effect/intent");
             assertThat(client.get(APPROVALS, ADMIN, 200)).isEmpty();
             assertThat(receipts(db)).isEqualTo(1);
+        }
+    }
+
+    @Test
+    @Timeout(80)
+    void wakesAnotherReplicaAndRestoresBothLiveStreamsAfterPostgresDisconnect() throws Exception {
+        String longReply = "薪".repeat(1799) + "🧾" + "详情🧾".repeat(1200);
+        try (var resources = new Infrastructure();
+             var gateway = new MockOpenAiGateway(request -> {
+                 var messages = request.path("messages");
+                 var last = messages.get(messages.size() - 1);
+                 if ("tool".equals(last.path("role").asText()) || "断线窗口消息".equals(last.path("content").asText())) {
+                     return MockOpenAiGateway.reply(longReply);
+                 }
+                 return approvalChat(request);
+             });
+             var replicaA = launchReplica(resources, gateway, "approval-api");
+             var replicaB = launchReplica(resources, gateway, "approval-worker")) {
+            // 两节点的恢复扫描均推迟到测试窗口之后，且只有 B 有资格消费 A 接收的命令。
+            replicaA.getBean(SessionRunner.class).stop();
+            var apiA = api(replicaA);
+            var apiB = api(replicaB);
+            var db = JdbcClient.create(replicaA.getBean(javax.sql.DataSource.class));
+            apiB.get("/api/v1/me/stream", null, 401);
+            try (var badge = new LiveStream(apiB.events("/api/v1/me/stream?rlzy_id=" + EMPLOYEE, HRBP))) {
+                badge.awaitCount(0);
+                var parked = submit(apiA, ADMIN, "批准请假");
+                assertThat(parked.stream().lines().toString()).contains("parked");
+                assertParkedAndReleased(db, parked.key());
+                assertThat(leaseHolder(db, parked)).startsWith("approval-worker-");
+                badge.awaitCount(1);
+                try (var queryBadge = new LiveStream(apiB.events("/api/v1/me/stream?rlzy_id=" + HRBP, null))) {
+                    queryBadge.awaitCount(1);
+                }
+                String members = GROUPS + "/mock-hr-approvers/members";
+                apiA.delete(members + "/" + HRBP, ADMIN, 204);
+                badge.awaitCount(0);
+                try (var conversation = new LiveStream(apiB.stream(parked.path(), parked.lastSeq(), null, ADMIN));
+                     var remoteText = new LiveStream(apiA.stream(parked.path(), parked.lastSeq(), null, ADMIN))) {
+                    verifyListenerRecovery(replicaA, replicaB, db, parked, badge, conversation);
+                    var pending = apiA.get(APPROVALS, HRBP, 200).get(0);
+                    String path = APPROVALS + "/" + pending.path("decisionId").asText() + "/answer";
+                    apiA.post(path, HRBP, answer(true, 1), 200);
+                    badge.awaitCount(0);
+                    assertThat(remoteText.text(longReply.length())).isEqualTo(longReply);
+                    assertThat(conversation.text(longReply.length())).isEqualTo(longReply);
+                    assertThat(leaseHolder(db, parked)).startsWith("approval-worker-");
+                    assertThat(receipts(db)).isEqualTo(1);
+
+                    verifyGracefulShutdown(replicaB, badge, conversation);
+                }
+            }
+        }
+    }
+
+    private static void verifyListenerRecovery(ConfigurableApplicationContext replicaA,
+                                               ConfigurableApplicationContext replicaB, JdbcClient db,
+                                               Submitted parked, LiveStream badge, LiveStream conversation) throws Exception {
+        int previousPid = listenerPid(db);
+        var received = new CopyOnWriteArrayList<PgNotifications.Signal>();
+        replicaB.addApplicationListener(event -> {
+            if (event instanceof PayloadApplicationEvent<?> payload && payload.getPayload() instanceof PgNotifications.Signal signal) {
+                received.add(signal);
+            }
+        });
+        var sessions = replicaA.getBean(SessionMapper.class);
+        var identity = replicaA.getBean(IdentityDirectory.class).find(ADMIN).orElseThrow();
+        var runtime = replicaA.getBean(SessionRuntimeFactory.class).commands(sessions.summary(parked.key()).orElseThrow(),
+                identity);
+        var member = new ApprovalGroup.Member("mock-hr-approvers", HRBP, "测试审批人", null);
+        var tx = new TransactionTemplate(replicaA.getBean(PlatformTransactionManager.class));
+        tx.executeWithoutResult(status -> {
+            replicaA.getBean(PgApprovalStore.class).saveMember(member, ADMIN);
+            assertThat(runtime.enqueue(new InboxManager.Command("web", "during-disconnect",
+                    InboxManager.Kind.STEER, "断线窗口消息"))).isTrue();
+            // 写入已准备好但尚未提交。先让数据库结束 B 的连接，再提交两个信号。
+            assertThat(db.sql("SELECT PG_TERMINATE_BACKEND(:pid, 1000)").param("pid", previousPid)
+                    .query(Boolean.class).single()).isTrue();
+        });
+        var recovered = conversation.await("ledger", data -> data.path("data").path("commandId").asText()
+                .equals("during-disconnect"));
+        assertThat(recovered.id()).isEqualTo(parked.lastSeq() + 1);
+        badge.awaitCount(1);
+        assertThat(listenerPid(db)).isNotEqualTo(previousPid);
+        assertThat(received).noneMatch(signal -> signal.kind() == PgNotifications.Kind.LEDGER
+                && parked.key().equals(signal.sessionKey()));
+        assertThat(received).noneMatch(signal -> signal.kind() == PgNotifications.Kind.APPROVALS);
+    }
+
+    private static int listenerPid(JdbcClient db) {
+        return db.sql("SELECT pid FROM pg_stat_activity WHERE application_name = 'astra-listen:approval-worker'")
+                .query(Integer.class).single();
+    }
+
+    private static String leaseHolder(JdbcClient db, Submitted session) {
+        return db.sql("SELECT holder_pod FROM writer_leases WHERE session_key = :key")
+                .param("key", session.key()).query(String.class).single();
+    }
+
+    private static ConfigurableApplicationContext launchReplica(Infrastructure resources, MockOpenAiGateway gateway,
+                                                                String pod) {
+        var arguments = new ArrayList<>(Arrays.asList(resources.arguments(gateway.url())));
+        arguments.remove("--server.shutdown=immediate");
+        arguments.add("--astra.pod-name=" + pod);
+        arguments.add("--astra.runtime.recovery-interval-ms=120000");
+        return SpringApplication.run(AstraServerApplication.class, arguments.toArray(String[]::new));
+    }
+
+    private static Api api(ApplicationContext application) {
+        return new Api(((ServletWebServerApplicationContext) application).getWebServer().getPort());
+    }
+
+    private static void verifyGracefulShutdown(ConfigurableApplicationContext replica, LiveStream... streams)
+            throws Exception {
+        replica.close();
+        for (var stream : streams) {
+            assertThat(stream.await("reconnect", data -> true).data().path("reason").asText()).isEqualTo("shutdown");
         }
     }
 
@@ -349,8 +482,8 @@ class ServerIntegrationTest {
         assertThat(configuredAdmin.path("dataScope").asText()).isEqualTo("ALL");
     }
 
-    private static StreamResult runConversation(Api client, String session) throws Exception {
-        try (var stream = client.stream(session, 0, null)) {
+    private static StreamResult runConversation(Api client, Api reader, String session) throws Exception {
+        try (var stream = reader.stream(session, 0, null)) {
             String command = """
                     {"text":"查年假制度、我的档案和十一月工资条","kind":"PROMPT","clientId":"web","commandId":"first"}
                     """;
@@ -392,14 +525,14 @@ class ServerIntegrationTest {
         });
     }
 
-    private static void verifyReplayAndCancellation(Api client, String session, StreamResult first,
+    private static void verifyReplayAndCancellation(Api client, Api reader, String session, StreamResult first,
                                                      MockOpenAiGateway gateway) throws Exception {
         long finalSeq = first.ids().get(first.ids().size() - 1);
-        try (var replay = client.stream(session, 0, finalSeq - 1)) {
+        try (var replay = reader.stream(session, 0, finalSeq - 1)) {
             var caughtUp = read(replay, lines -> contains(lines, "id:" + finalSeq));
             assertThat(caughtUp.ids()).containsExactly(finalSeq);
         }
-        try (var second = client.stream(session, finalSeq, null)) {
+        try (var second = reader.stream(session, finalSeq, null)) {
             client.post(session + "/messages", EMPLOYEE, """
                     {"text":"再核对一次","clientId":"web","commandId":"second"}
                     """, 202);
@@ -439,6 +572,72 @@ class ServerIntegrationTest {
     }
 
     private record StreamResult(List<String> lines, List<Long> ids) {
+    }
+
+    private record SseFrame(String event, long id, JsonNode data) {
+    }
+
+    private static final class LiveStream implements AutoCloseable {
+        private final InputStream stream;
+        private final BufferedReader reader;
+
+        LiveStream(InputStream stream) {
+            this.stream = stream;
+            reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8));
+        }
+
+        void awaitCount(int count) throws Exception {
+            var frame = await("pending_approvals", data -> data.path("pendingApprovals").asInt(-1) == count);
+            assertThat(frame.data()).isEqualTo(JSON.createObjectNode().put("pendingApprovals", count));
+        }
+
+        String text(int length) throws Exception {
+            var text = new StringBuilder();
+            while (text.length() < length) {
+                text.append(await("text_delta", data -> true).data().path("text").textValue());
+            }
+            return text.toString();
+        }
+
+        SseFrame await(String event, Predicate<JsonNode> matches) throws Exception {
+            return CompletableFuture.supplyAsync(() -> {
+                try {
+                    SseFrame frame;
+                    do {
+                        frame = next();
+                    } while (!event.equals(frame.event()) || !matches.test(frame.data()));
+                    return frame;
+                } catch (IOException failure) {
+                    throw new UncheckedIOException(failure);
+                }
+            }).get(TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+        }
+
+        private SseFrame next() throws IOException {
+            String event = "";
+            long id = 0;
+            for (String line; (line = reader.readLine()) != null; ) {
+                if (line.startsWith("event:")) {
+                    event = line.substring(6).strip();
+                } else if (line.startsWith("id:")) {
+                    id = Long.parseLong(line.substring(3).strip());
+                } else if (line.startsWith("data:")) {
+                    var data = JSON.readTree(line.substring(5));
+                    assertThat(reader.readLine()).isEmpty();
+                    return new SseFrame(event, id, data);
+                }
+            }
+            throw new AssertionError("SSE 提前结束");
+        }
+
+        @Override
+        public void close() throws IOException {
+            try {
+                stream.close();
+            } finally {
+                reader.close();
+            }
+        }
     }
 
     private static final class Api {
@@ -486,6 +685,14 @@ class ServerIntegrationTest {
             if (previous != null) {
                 builder.header("Last-Event-ID", previous.toString());
             }
+            return events(builder);
+        }
+
+        InputStream events(String path, String rlzyId) throws Exception {
+            return events(request(path, rlzyId).header("Accept", "text/event-stream"));
+        }
+
+        private InputStream events(HttpRequest.Builder builder) throws Exception {
             var response = transport.send(builder.GET().build(), HttpResponse.BodyHandlers.ofInputStream());
             assertThat(response.statusCode()).isEqualTo(200);
             return response.body();

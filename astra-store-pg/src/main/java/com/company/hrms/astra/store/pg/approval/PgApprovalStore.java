@@ -5,6 +5,7 @@ import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.store.pg.mapper.ApprovalMapper;
 import com.company.hrms.astra.store.pg.mapper.ApprovalMapper.AuditChange;
+import com.company.hrms.astra.store.pg.notify.PgNotifications;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -29,9 +30,11 @@ public final class PgApprovalStore implements ApprovalRouter {
 
     private final ApprovalMapper mapper;
     private final TransactionTemplate transactions;
+    private final PgNotifications notifications;
 
-    public PgApprovalStore(ApprovalMapper mapper, PlatformTransactionManager manager) {
+    public PgApprovalStore(ApprovalMapper mapper, PlatformTransactionManager manager, PgNotifications notifications) {
         this.mapper = mapper;
+        this.notifications = notifications;
         transactions = new TransactionTemplate(manager);
     }
 
@@ -66,6 +69,7 @@ public final class PgApprovalStore implements ApprovalRouter {
             }
             audit(rlzyId, create ? Operation.CREATE : Operation.UPDATE, GROUP_TARGET, group.groupId(),
                     JSON.valueToTree(group));
+            notifications.approvalsChanged();
             return group;
         });
     }
@@ -82,6 +86,7 @@ public final class PgApprovalStore implements ApprovalRouter {
             requireFound(mapper.deleteGroup(groupId));
             validateCoverage();
             audit(rlzyId, Operation.DELETE, GROUP_TARGET, groupId, JSON.createObjectNode());
+            notifications.approvalsChanged();
             return null;
         });
     }
@@ -91,6 +96,7 @@ public final class PgApprovalStore implements ApprovalRouter {
             requireGroup(member.groupId());
             mapper.saveMember(member, rlzyId);
             audit(rlzyId, Operation.SAVE_MEMBER, GROUP_TARGET, member.groupId(), memberDetail(member.rlzyId()));
+            notifications.approvalsChanged();
             return member;
         });
     }
@@ -100,6 +106,7 @@ public final class PgApprovalStore implements ApprovalRouter {
             requireFound(mapper.deleteMember(groupId, memberRlzyId));
             validateCoverage();
             audit(rlzyId, Operation.REMOVE_MEMBER, GROUP_TARGET, groupId, memberDetail(memberRlzyId));
+            notifications.approvalsChanged();
             return null;
         });
     }
@@ -137,6 +144,7 @@ public final class PgApprovalStore implements ApprovalRouter {
             members.forEach(member -> mapper.saveMember(member, rlzyId));
             rules.forEach(rule -> mapper.insertRule(rule, rlzyId));
             audit(rlzyId, Operation.SEED, GROUP_TARGET, group.groupId(), JSON.createObjectNode());
+            notifications.approvalsChanged();
             return null;
         });
     }

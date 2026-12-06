@@ -7,6 +7,8 @@ import com.company.hrms.astra.store.pg.mapper.ExtensionCatalogMapper;
 import com.company.hrms.astra.store.pg.mapper.MockHrmsDataMapper;
 import com.company.hrms.astra.store.pg.mapper.MockHrmsOrganizationMapper;
 import com.company.hrms.astra.store.pg.mapper.PolicyDocumentMapper;
+import com.company.hrms.astra.store.pg.mapper.NotificationMapper;
+import com.company.hrms.astra.store.pg.notify.PgNotifications;
 import com.company.hrms.astra.store.pg.mapper.SessionMapper;
 import com.company.hrms.astra.store.pg.mapper.WriterLeaseMapper;
 import org.apache.ibatis.annotations.Mapper;
@@ -59,8 +61,9 @@ public class PgStoreAutoConfiguration {
     }
 
     @Bean
-    PgWriterLeases pgWriterLeases(SessionMapper sessions, WriterLeaseMapper leases, PlatformTransactionManager manager) {
-        return new PgWriterLeases(sessions, leases, manager);
+    PgWriterLeases pgWriterLeases(SessionMapper sessions, WriterLeaseMapper leases, PlatformTransactionManager manager,
+                                  PgNotifications notifications) {
+        return new PgWriterLeases(sessions, leases, manager, notifications);
     }
 
     @Bean
@@ -75,8 +78,13 @@ public class PgStoreAutoConfiguration {
     }
 
     @Bean
-    PgApprovalStore pgApprovalStore(ApprovalMapper approvals, PlatformTransactionManager manager) {
-        return new PgApprovalStore(approvals, manager);
+    PgNotifications pgNotifications(NotificationMapper mapper) {
+        return new PgNotifications(mapper);
+    }
+
+    @Bean
+    PgApprovalStore pgApprovalStore(ApprovalMapper approvals, PlatformTransactionManager manager, PgNotifications notifications) {
+        return new PgApprovalStore(approvals, manager, notifications);
     }
 
     @Bean

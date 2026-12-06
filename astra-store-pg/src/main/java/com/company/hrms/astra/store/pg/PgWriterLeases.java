@@ -4,6 +4,7 @@ import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.store.pg.mapper.SessionMapper;
 import com.company.hrms.astra.store.pg.mapper.WriterLeaseMapper;
+import com.company.hrms.astra.store.pg.notify.PgNotifications;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -21,10 +22,13 @@ public final class PgWriterLeases {
     private final SessionMapper sessions;
     private final WriterLeaseMapper leases;
     private final TransactionTemplate transaction;
+    private final PgNotifications notifications;
 
-    public PgWriterLeases(SessionMapper sessions, WriterLeaseMapper leases, PlatformTransactionManager manager) {
+    public PgWriterLeases(SessionMapper sessions, WriterLeaseMapper leases, PlatformTransactionManager manager,
+                          PgNotifications notifications) {
         this.sessions = sessions;
         this.leases = leases;
+        this.notifications = notifications;
         transaction = new TransactionTemplate(manager);
     }
 
@@ -55,7 +59,18 @@ public final class PgWriterLeases {
 
     public boolean release(WriterLease lease) {
         // 保留代际，使同一 Pod 重新取得租约时也能拒绝旧令牌。
-        return leases.release(Objects.requireNonNull(lease)) == 1;
+        Objects.requireNonNull(lease);
+        return Boolean.TRUE.equals(transaction.execute(status -> {
+            if (leases.release(lease) != 1) {
+                return false;
+            }
+            // 审批作答或新消息可能在上一持有者释放前到达，补发信号让竞争者看到已释放的租约。
+            if (sessions.runnableByKey(lease.sessionKey())
+                    .filter(session -> session.runState() != SessionMapper.RunState.RUNNING).isPresent()) {
+                notifications.wake(lease.sessionKey());
+            }
+            return true;
+        }));
     }
 
     static void lockAndValidate(WriterLeaseMapper leases, String sessionKey, WriterLease lease) {
