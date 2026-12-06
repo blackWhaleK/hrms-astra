@@ -123,7 +123,7 @@ AI 生成代码最容易犯的毛病是“堆砌巨型类、过度抽象、深�
   - 统一使用官方原生 **MyBatis**（`org.mybatis.spring.boot:mybatis-spring-boot-starter:3.0.4`），严格采用 **Java `@Mapper` 接口 + `src/main/resources/mapper/*.xml` 文件分离**模式；
   - **Java 与 SQL 彻底分离**：生产 `.java` 代码中严禁手写 SQL 字符串（禁止使用 `JdbcClient`、`JdbcTemplate` 编写业务 DAO，也禁止在 Mapper 接口上堆砌 `@Select/@Insert` 长 SQL 注解）；通过统一可复用的 MyBatis `TypeHandler`（如 JSONB、`BIGINT[]`/`TEXT[]`、`TIMESTAMPTZ`）配合 Java 17 `record` 构造映射，消除业务类手写 `ResultSet` 拆包代码；
   - **XML 可读性与防注入红线**：Mapper XML 内 SQL 关键字统一大写、缩进工整；多参数 Mapper 方法必须显式标注 `@Param`；参数绑定强制使用 `#{...}` 预编译占位符，**严禁使用 `${...}` 拼接任何业务或外部输入变量**。
-- **前端可读性（`astra-web`）**：统一使用 Vue 3 `<script setup lang="ts">`，严禁使用 `any` 类型；单文件组件（`.vue`）超过 **250 行**必须拆分子组件或抽离 `composables/useXxx.ts`。
+- **前端可读性（`astra-web`）**：采用 **Vue 3 + 极简少依赖** 路线（纯 JavaScript `<script setup>` + 原生语义化 CSS，不引入 TypeScript、Element Plus 等重型第三方 UI 组件库，最大限度降低企业内网 npm 依赖门槛）；保持单文件组件职责内聚，复杂页面合理拆分子组件或抽离 `composables/useXxx.js`。
 
 ---
 

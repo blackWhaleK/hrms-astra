@@ -55,8 +55,8 @@
 - [ ] **M2-3**：实现基于 PostgreSQL `LISTEN / NOTIFY` 的多副本 SSE 实时广播与唤醒机制
 - [ ] **M2-4**：实现写操作超时幂等查单（`findReceiptByIdempotencyKey`）、`UncertainEffectFence` 拦截与管理员人工对账接口，完成故障注入恢复测试
 
-### M3：Web 工作台（Vue 3）与 K8s 生产交付
-- [ ] **M3-1**（`astra-web`）：搭建 Vue 3 + TypeScript + Vite + Element Plus 工程，支持独立门户与 `?rlzy_id=...&embed=1` HRMS 嵌入模式及开发态身份切换器
+### M3：Web 工作台（Vue 3 极简少依赖）与 K8s 生产交付
+- [ ] **M3-1**（`astra-web`）：搭建 Vue 3 极简少依赖工程（纯 JavaScript + 原生 CSS，零重型第三方 UI 组件库），支持独立门户与 `?rlzy_id=...&embed=1` HRMS 嵌入模式及开发态身份切换器
 - [ ] **M3-2**：完成智能对话页（流式输出、Steer 插话、审批状态卡、制度引用抽屉、L4 工资条解锁卡）与审批中心页
 - [ ] **M3-3**：完成 Trace 瀑布流与单步分段 System Prompt / Tools 检视及版本 Diff 视图
 - [ ] **M3-4**：完成管理后台（Agent 编排与版本发布/回滚、插件开关、可视化声明式 HTTP 工具配置器、Skill 编辑器、审批组配置、制度上传重索引、对账与审计看板）

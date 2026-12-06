@@ -57,7 +57,7 @@
 | D5 | 目标业务系统 | **自研 HRMS**（先模拟数据开发，后续适配） | 抽象 `HrmsGateway` SPI；内置持久化 `MockHrmsGateway`，预留 `HttpHrmsGateway` |
 | D6 | 用户身份与登录 | **暂不考虑登录；HRMS 直接传递 `rlzy_id`** | `RlzyIdentityFilter` 读取 Header `X-Rlzy-Id` 或参数 `rlzy_id`，下游全程透传 `rlzy_id` |
 | D7 | 密码学与数据留存 | **暂不需国密；数据保留 3 个月（90 天）** | `SHA-256` 账本哈希链 + `AES-256-GCM` 薪酬明细加密；定时任务分批清理超 90 天会话数据 |
-| D8 | 前端交付形态 | **内置 Web 工作台** | Vue 3 + Element Plus，单包部署，支持独立门户与 HRMS `?embed=1` iframe 嵌入 |
+| D8 | 前端交付形态 | **内置 Web 工作台** | Vue 3 极简少依赖（纯 JS + 原生语义化 CSS，不引入重型 UI 组件库），单包部署，支持独立门户与 HRMS `?embed=1` iframe 嵌入 |
 | D9 | 后端技术基线 | **JDK 17 + Spring Boot 3.5.9 + Spring AI 1.1.2** | 有界线程池 + 事件唤醒零驻留；显式关闭 Spring AI 内置工具自动执行循环 |
 | D10 | 知识检索存储 | **Elasticsearch 7.x** | 排除 ES 8 自动配置，基于 `RestClient` 实现 ES 7.x `dense_vector` + BM25 + RRF 混合检索 |
 | D11 | 插件与扩展机制 | **代码插件 + 版本化 Skill + 声明式 HTTP 工具** | 研发可按 `AstraPlugin` 模块扩展；管理员可在后台零代码配置新 HRMS HTTP 接口工具与业务 SOP |
@@ -165,7 +165,7 @@ hrms-astra (parent pom)
 ├── astra-hr                # HR 插件包：实现 AstraPlugin，分装档案/考勤假期/薪酬/团队管理子包、DataScope/FieldMask、MockHrmsGateway
 ├── astra-store-pg          # PG 存储：MyBatis + XML Mapper 账本与版本库实现、租约锁、PG LISTEN/NOTIFY 总线、Flyway 迁移、90 天保留清理
 ├── astra-server            # 服务入口：Spring Boot 3.5.9 主程序、RlzyIdentityFilter、会话/审批/插件与版本管理 API、全局异常处理
-├── astra-web               # Web 工作台：Vue 3 + TypeScript + Vite + Element Plus（对话、审批、Trace、插件/提示词版本中心）
+├── astra-web               # Web 工作台：Vue 3 极简少依赖（纯 JS + 原生 CSS，对话、审批、Trace、插件/提示词版本中心）
 ├── astra-testkit           # 测试套件：内存账本、脚本化假模型、故障注入网关、Loop 与哈希链一致性测试
 └── deploy/helm             # K8s 部署：Helm Chart
 ```

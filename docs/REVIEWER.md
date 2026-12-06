@@ -81,8 +81,8 @@
   - 人工对账接口（`/api/v1/admin/reconcile/{decisionId}`）是否校验管理员/对账权限与乐观锁、记录 `audit_logs`，并在确认结果后正确解除围栏与同步账本状态？
 
 ### M3 阶段（`astra-web` 工作台 / 管理后台 / 90 天保留清理 / K8s Helm）
-- **前端选型与内网依赖适配（`M3-1`）**：
-  - 开工前须与人类确认前端构建工具与 UI 依赖是否符合公司内网私服准入范围（`TypeScript / Vite / Element Plus` 非后端硬绑定，可按内网实际情况降级或替换）；组件职责保持内聚，人员标识严格统一为 `rlzy_id` / `X-Rlzy-Id`。
+- **前端极简少依赖与内网合规（`M3-1`）**：
+  - 严格执行 **Vue 3 + 极简少依赖** 路线（纯 JavaScript `<script setup>` + 原生语义化 CSS，**禁止**引入 TypeScript、Element Plus 等重型第三方 UI 组件库及非必要 npm 包，如需构建工具等基础依赖须先遵循 `AGENTS.md` 第 7 节评估确认）；组件职责保持内聚，人员标识严格统一为 `rlzy_id` / `X-Rlzy-Id`。
   - 是否同时支持独立门户与 `?rlzy_id=...&embed=1` HRMS iframe 嵌入模式？开发态身份切换器在非 `mock` 或配置关闭时是否彻底隐藏？
 - **对话、审批与 Trace 安全交互（`M3-2 ~ M3-3`）**：
   - L4 工资条是否仅在本人显式点击解锁时请求 `/details/{seq}`，且严禁将解密后的薪酬明文写入 `localStorage` / `sessionStorage`？
