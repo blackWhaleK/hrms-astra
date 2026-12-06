@@ -11,6 +11,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -55,6 +56,13 @@ public final class RlzyIdentityFilter extends OncePerRequestFilter {
         if (settings.requireSignature()) {
             // §7.1 预留签名校验，启用配置时拒绝降级为无签名访问。
             reject(request, response, HttpStatus.SERVICE_UNAVAILABLE, ErrorCode.E_SEAM_MISSING, "身份签名校验不可用");
+            return;
+        }
+
+        if (HttpMethod.GET.matches(request.getMethod())
+                && DevelopmentIdentities.BOOTSTRAP_PATH.equals(request.getServletPath())) {
+            // 裸入口还没有人员标识，自举权限由端点按开关和 mock 模式共同校验。
+            chain.doFilter(request, response);
             return;
         }
 

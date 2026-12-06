@@ -7,8 +7,8 @@
 
 ## 当前状态概览
 
-- **当前所处里程碑**：`M2：后台可配审批组、受控写操作与跨副本恢复，已通过全量验收`
-- **下一步待办任务**：`M2-4 已通过验收，待独立审查`
+- **当前所处里程碑**：`M3：Web 工作台（Vue 3 极简少依赖）与 K8s 生产交付`
+- **下一步待办任务**：`M3-1 已通过验收，待独立审查`
 - **基础设施状态**：JDK 17、Maven 3.10、OrbStack PostgreSQL 16.16 与 Elasticsearch 7.17.24、`docker-compose.yml`、`.env` 已就绪
 
 ---
@@ -62,7 +62,10 @@
   - [x] 真库故障注入与全量验收
 
 ### M3：Web 工作台（Vue 3 极简少依赖）与 K8s 生产交付
-- [ ] **M3-1**（`astra-web`）：搭建 Vue 3 极简少依赖工程（纯 JavaScript + 原生 CSS，零重型第三方 UI 组件库），支持独立门户与 `?rlzy_id=...&embed=1` HRMS 嵌入模式及开发态身份切换器
+- [x] **M3-1**（`astra-web`）：搭建 Vue 3 极简少依赖工程（纯 JavaScript + 原生 CSS，零重型第三方 UI 组件库），支持独立门户与 `?rlzy_id=...&embed=1` HRMS 嵌入模式及开发态身份切换器
+  - [x] 裸入口身份自举与模拟目录严格门控
+  - [x] 独立门户与嵌入壳层、待办 SSE
+  - [x] 单 JAR 静态托管和全量验收
 - [ ] **M3-2**：完成智能对话页（流式输出、Steer 插话、审批状态卡、制度引用抽屉、L4 工资条解锁卡）与审批中心页
 - [ ] **M3-3**：完成 Trace 瀑布流与单步分段 System Prompt / Tools 检视及版本 Diff 视图
 - [ ] **M3-4**：完成管理后台（Agent 编排与版本发布/回滚、插件开关、可视化声明式 HTTP 工具配置器、Skill 编辑器、审批组配置、制度上传重索引、对账与审计看板）
@@ -143,3 +146,6 @@
 | 2026-12-06 | M2-4 内核恢复与对账状态机 | 冷恢复读取账本原键，命中时返回单号和状态。普通审批仍不可过期复活，历史未知单只允许在围栏有效时作答一次 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-testkit -am test` 通过 |
 | 2026-12-06 | M2-4 管理端对账 | 待办由决策状态和当前围栏共同确定，原始围栏事件提供完整 effectId。对账结论、围栏、索引、脱敏审计和通知同事务提交 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-server -am -Dtest=ReconciliationIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test` 通过，含审计失败回滚、权限拒绝和并发作答 |
 | 2026-12-06 | M2-4 真库故障注入与 M2 全量验收 | 验证写超时和副本冷接管只查原键并透传回执，未知结果拦截同参重提。验证两种管理端结论、历史过期单补对账、普通审批过期终态、权限和并发冲突、审计失败回滚及围栏解除后的 SSE 和重新申请 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 成功，193 个测试全部通过，无编译警告、失败、错误或跳过 |
+| 2026-12-06 | M3-1 开发身份自举 | 匿名自举仅开放精确 GET 路径，服务端同时校验开发开关、mock 模式和模拟网关实例，只返回模拟身份标识及姓名 | `PortalEntryIntegrationTest` 通过，含关闭开关、非 mock、替换网关及静态入口覆盖 |
+| 2026-12-06 | M3-1 Vue 工作台壳层 | 运行依赖仅 Vue。Vite 开发代理默认指向本机服务，可用 `ASTRA_API_TARGET` 覆盖。嵌入固定 URL 身份，门户按服务端角色裁剪 Hash 导航。身份切换清空资料和角标、关闭旧订阅，待办流支持浏览器与服务端重连 | `npm --prefix astra-web test` 通过 12 个原生单测，`npm --prefix astra-web run build` 成功。浏览器验收裸入口、身份切换、角标和嵌入隔离 |
+| 2026-12-06 | M3-1 单 JAR 与全量验收 | `web` profile 只在启用时检查并复制预构建产物。核对 11 个 JAR，只有 `astra-server` 含 `BOOT-INF`，其静态首页及引用的 JS/CSS 与 `dist` 一致。缺少首页时打包明确失败 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 通过，194 个测试全部通过，无编译警告、失败、错误或跳过。`mvn -B -ntp -Pweb -DskipTests package` 成功，额外通过 `-Pweb` 首页集成测试 |
