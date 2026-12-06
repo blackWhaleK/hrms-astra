@@ -20,7 +20,7 @@
 - **工作区路径**：`/Users/Admin/JavaProjects/hrms-astra`（macOS Apple Silicon `arm64`）
 - **JDK & Maven**：Temurin JDK `17.0.21.1` + Apache Maven `3.10.2`（Maven 安装在 `/Users/Admin/Library/apache-maven-3.10.2`，调用 `run_command` 跑 `mvn` 若遇沙箱拦截，设置 `BypassSandbox: true` 即可）
 - **本地容器**：已安装 `/Applications/OrbStack.app`，本机 Compose 的 PostgreSQL 16.16（`localhost:5432/hrms_astra`）与 Elasticsearch 7.17.24（`localhost:9200`）已常驻运行。无需额外环境变量，直接执行 `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 即可跑通全量单元与真库集成测试。
-- **已完成里程碑基线**：`M0`（内核全模块）与 `M1`（`store-pg` / `model-springai` / `search-es7` / `hr` / `server` 只读对话闭环，累计 177 个测试）均已通过独立审查并提交至本地 Git `main` 分支；下一阶段为 `M2`（审批组、受控写操作与跨副本恢复）。
+- **已完成里程碑基线**：`M0`（内核全模块）、`M1`（`store-pg` / `model-springai` / `search-es7` / `hr` / `server` 只读对话闭环）与 `M2-1 ~ M2-2`（审批组路由与覆盖强校验、5 个标准写工具与 `PARKED` 挂起续跑，累计 189 个测试）均已通过独立审查并提交至本地 Git `main` 分支；下一阶段为 `M2-3`（PG `LISTEN/NOTIFY` 多副本广播与唤醒）。
 
 ---
 
@@ -62,11 +62,42 @@
 - **HR 权限与薪酬机密**：全局人员标识是否严格统一为 `rlzyId` / `rlzy_id`？越权 `target_rlzy_id` 是否在 `effect/intent` 之前被 `DataScope` 拦截？`hr_payslip` 返回给大模型的文本是否**绝对不含任何具体金额数字**？
 - **Maven 打包红线**：`spring-boot-maven-plugin` 的 `repackage` 是否**仅存在于 `astra-server/pom.xml`**？
 
-### M2 ~ M4 阶段（审批组 / 写操作 / 多副本通知 / Web / K8s）
-- 启用 `outward` 工具（包括后台声明式 HTTP 工具）是否有启动/发布期审批规则覆盖强校验？声明式 HTTP 工具是否有防 SSRF 白名单域名限制？
-- 审批提交是否有 `expectedRevision` 乐观锁与 `forbid_self_approval` 校验？
-- PG `writer_leases` 写事件事务中是否使用 `FOR UPDATE` 校验租约 `generation` 与未过期？PG `LISTEN/NOTIFY` 监听连接断线是否有自动重连与游标补拉机制？
-- 90 天保留期清理任务是否有 `ShedLock` 保护、分批删除且不误删配置版本表？
+### M2 阶段（审批组 / 受控写操作 / 多副本通知 / 超时查单与人工对账）
+- **审批覆盖强校验与跨副本配置锁（`M2-1`）**：
+  - 已启用 Agent 绑定的 `outward` 工具及已启用的声明式 HTTP 写工具是否有 `requester_dept_id IS NULL` 可用兜底规则强校验（排除停用规则、停用组与空成员组）？
+  - 审批配置变更与扩展发布/启停/回滚是否在同一数据库事务互斥锁下校验覆盖完整性并原子写入 `audit_logs`？非 `mock` 空库首次启动是否无死锁？
+- **受控写操作与 `PARKED` 续跑闭环（`M2-2`）**：
+  - 越权目标员工或入职/调岗目的部门（`target_dept_id`）是否在创建审批单与 `effect/intent` 前返回 `E_DATA_SCOPE`？
+  - 审批作答是否在账本原子更新中同时校验“生成时冻结 `eligible_rlzy_ids` ∩ 当前启用组成员”、`expectedRevision` 乐观锁、过期时间，并对同意与驳回均执行 `forbid_self_approval`？
+  - 会话进入 `PARKED` 是否立即释放 `writer_leases`，唤醒后是否严格按回合启动锁定的 `pinnedAgentRevision` 续跑？审批列表与摘要是否隐藏手机号等敏感字段？
+- **PG `LISTEN/NOTIFY` 多副本广播与唤醒（`M2-3`）**：
+  - 监听连接是否独立于普通业务事务池，且具备**断线自动退避重连**能力？
+  - 重连恢复后是否触发活跃订阅的**账本游标（`seq`）补拉**与用户待办角标重算，确保断线窗口不漏状态？
+  - `NOTIFY` 载荷是否严控在 PostgreSQL `8000` 字节上限内（持久事件以信号触发游标拉取为准，`text_delta` 超长受控），且绝不包含 L4 薪酬等敏感明文？
+  - 监听线程与活跃 SSE 流是否纳入 `SmartLifecycle` 优雅停机（不泄漏连接、不阻塞上下文退出）？PG `writer_leases` 写事件事务是否全程使用 `FOR UPDATE` 校验租约 `generation` 与有效期？
+- **写操作超时查单与人工对账（`M2-4`）**：
+  - 写工具超时或崩溃恢复时是否**只调 `findReceiptByIdempotencyKey` 按原 `effectId` 查单**，严禁再次执行写 handler 或更换幂等键重发？
+  - 查单仍未确认时是否原子写入 `effect/settled(unknown)`、激活 `UncertainEffectFence` 拦截同业务目标重复写调用，并生成 `UNKNOWN_OUTCOME` 对账单？
+  - 人工对账接口（`/api/v1/admin/reconcile/{decisionId}`）是否校验管理员/对账权限与乐观锁、记录 `audit_logs`，并在确认结果后正确解除围栏与同步账本状态？
+
+### M3 阶段（`astra-web` 工作台 / 管理后台 / 90 天保留清理 / K8s Helm）
+- **前端选型与内网依赖适配（`M3-1`）**：
+  - 开工前须与人类确认前端构建工具与 UI 依赖是否符合公司内网私服准入范围（`TypeScript / Vite / Element Plus` 非后端硬绑定，可按内网实际情况降级或替换）；组件职责保持内聚，人员标识严格统一为 `rlzy_id` / `X-Rlzy-Id`。
+  - 是否同时支持独立门户与 `?rlzy_id=...&embed=1` HRMS iframe 嵌入模式？开发态身份切换器在非 `mock` 或配置关闭时是否彻底隐藏？
+- **对话、审批与 Trace 安全交互（`M3-2 ~ M3-3`）**：
+  - L4 工资条是否仅在本人显式点击解锁时请求 `/details/{seq}`，且严禁将解密后的薪酬明文写入 `localStorage` / `sessionStorage`？
+  - SSE 断线重连是否携带 `Last-Event-ID` 或 `after` 游标防止重复渲染或丢帧？渲染模型输出与外部工具文本是否防止 XSS 注入？
+  - Trace 视图能否准确展示每次模型调用锁定的 `agentRevision`、分段 System Prompt、披露工具集及跨步/跨版本文本 Diff？
+- **管理后台、数据留存与生产部署（`M3-4 ~ M3-5`）**：
+  - Agent 草稿编辑是否支持 `expectedUpdatedAt` 防多人覆盖？声明式 HTTP 工具管理是否保留 SSRF 白名单、禁重定向与审批覆盖强校验？
+  - 90 天保留期清理任务是否有 `ShedLock` 互斥保护、按批（Batch）删除防长事务锁表，且**绝对不误删**永久配置与版本表（`agents`、`skills`、`declarative_tools`、`policy_documents`、`approval_groups/rules`、`cost_daily`）？
+  - Helm Chart 是否落实非 root 容器运行、HPA + PDB、Ingress SSE `proxy-buffering: "off"` 与 `3600s` 超时配置？
+
+### M4 阶段（真实自研 HRMS 适配与整体验收）
+- **`HttpHrmsGateway` 生产适配红线（`M4-1`）**：
+  - 是否基于 `RestClient` + Resilience4j 实现连接/读取超时与熔断隔离，且所有请求统一透传 `X-Rlzy-Id` / `rlzy_id`、写请求强制携带 `Idempotency-Key: <effectId>`？
+  - 下游异常分类是否严密：明确的客户端参数/权限拒绝按失败处理，而网络超时、连接重置、`5xx` 等结果不确定错误**必须保留幂等键进入查单与 `UNKNOWN_OUTCOME` 围栏**，严禁盲目当作未落单重发？
+  - 网关请求与响应日志是否严格脱敏（不打印手机号、身份证号、银行卡号及薪酬明文）？
 
 ---
 
