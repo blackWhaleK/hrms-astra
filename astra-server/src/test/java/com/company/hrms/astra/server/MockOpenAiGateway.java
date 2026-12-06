@@ -15,16 +15,23 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 
 final class MockOpenAiGateway implements AutoCloseable {
     private static final ObjectMapper JSON = new ObjectMapper();
     private final HttpServer server;
+    private final Function<JsonNode, List<JsonNode>> script;
     private final AtomicInteger calls = new AtomicInteger();
     final List<JsonNode> chat = new CopyOnWriteArrayList<>();
     final CountDownLatch cancellationTurnStarted = new CountDownLatch(1);
     final CountDownLatch allowCancellationTurnResponse = new CountDownLatch(1);
 
     MockOpenAiGateway() throws IOException {
+        this(null);
+    }
+
+    MockOpenAiGateway(Function<JsonNode, List<JsonNode>> script) throws IOException {
+        this.script = script;
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/embeddings", this::embed);
         server.createContext("/v1/chat/completions", this::complete);
@@ -47,7 +54,12 @@ final class MockOpenAiGateway implements AutoCloseable {
     }
 
     private void complete(HttpExchange exchange) throws IOException {
-        chat.add(JSON.readTree(exchange.getRequestBody()));
+        JsonNode request = JSON.readTree(exchange.getRequestBody());
+        chat.add(request);
+        if (script != null) {
+            sendFrames(exchange, script.apply(request));
+            return;
+        }
         int number = calls.getAndIncrement();
         var frames = new ArrayList<JsonNode>();
         if (number == 0) {
@@ -74,6 +86,19 @@ final class MockOpenAiGateway implements AutoCloseable {
             frames.add(frame(JSON.createObjectNode().put("content", "制度、档案和工资条。"), null));
             frames.add(frame(JSON.createObjectNode(), "stop"));
         }
+        sendFrames(exchange, frames);
+    }
+
+    static List<JsonNode> propose(String toolName, String args) {
+        return List.of(frame(tool(0, "write", toolName, args), null), frame(JSON.createObjectNode(), "tool_calls"));
+    }
+
+    static List<JsonNode> reply(String text) {
+        return List.of(frame(JSON.createObjectNode().put("role", "assistant").put("content", text), null),
+                frame(JSON.createObjectNode(), "stop"));
+    }
+
+    private static void sendFrames(HttpExchange exchange, List<JsonNode> frames) throws IOException {
         var stream = new StringBuilder();
         frames.forEach(chunk -> stream.append("data: ").append(chunk).append("\n\n"));
         stream.append("data: [DONE]\n\n");

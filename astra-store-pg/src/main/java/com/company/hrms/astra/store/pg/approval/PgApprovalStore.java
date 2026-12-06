@@ -29,11 +29,9 @@ public final class PgApprovalStore implements ApprovalRouter {
 
     private final ApprovalMapper mapper;
     private final TransactionTemplate transactions;
-    private final Supplier<List<CodeTool>> codeTools;
 
-    public PgApprovalStore(ApprovalMapper mapper, PlatformTransactionManager manager, Supplier<List<CodeTool>> codeTools) {
+    public PgApprovalStore(ApprovalMapper mapper, PlatformTransactionManager manager) {
         this.mapper = mapper;
-        this.codeTools = codeTools;
         transactions = new TransactionTemplate(manager);
     }
 
@@ -143,6 +141,11 @@ public final class PgApprovalStore implements ApprovalRouter {
         });
     }
 
+    /** 检查准备绑定至 Agent 的写工具，支持 Agent 尚未创建的初始化顺序。 */
+    public boolean hasAgentFallback(String agentId, String toolName) {
+        return mapper.hasAgentFallback(agentId, toolName);
+    }
+
     /** 在启动种子完成后，使用与写入相同的事务锁检查最终配置。 */
     public void verifyConfiguration() {
         inConfigurationTransaction(() -> {
@@ -168,6 +171,11 @@ public final class PgApprovalStore implements ApprovalRouter {
                         hit.forbidSelfApproval()));
     }
 
+    @Override
+    public boolean isCurrentMember(String groupId, String rlzyId) {
+        return mapper.isCurrentMember(groupId, rlzyId);
+    }
+
     /** 所有审批与扩展配置写入共享事务锁，防止跨副本的变更合并后丢失覆盖。 */
     public <T> T inConfigurationTransaction(Supplier<T> operation) {
         return transactions.execute(status -> {
@@ -177,7 +185,7 @@ public final class PgApprovalStore implements ApprovalRouter {
     }
 
     private void validateCoverage() {
-        var gaps = mapper.missingCoverage(codeTools.get());
+        var gaps = mapper.missingCoverage();
         if (!gaps.isEmpty()) {
             throw new AstraException(ErrorCode.E_RELATION, "外部写工具缺少审批兜底规则 " + gaps,
                     Map.of(COVERAGE_DETAIL, List.copyOf(gaps)));
@@ -210,10 +218,6 @@ public final class PgApprovalStore implements ApprovalRouter {
 
     private static JsonNode memberDetail(String rlzyId) {
         return JSON.createObjectNode().put("rlzy_id", rlzyId);
-    }
-
-    /** 由已注册代码插件提供的不可变目录条目。 */
-    public record CodeTool(String pluginId, String toolName) {
     }
 
     /** 缺少审批兜底的工具，空 Agent 标识表示扩展目录层。 */

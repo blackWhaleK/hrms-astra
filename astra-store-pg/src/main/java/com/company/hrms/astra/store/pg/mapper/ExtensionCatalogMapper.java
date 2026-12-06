@@ -59,6 +59,8 @@ public interface ExtensionCatalogMapper {
 
     String lockAgent(String id);
 
+    boolean initialAgentUnmodified(@Param("agent") AgentHeader agent, @Param("publication") Publication publication);
+
     int nextAgentRevision(String id);
 
     void insertAgent(@Param("id") String id, @Param("revision") int revision, @Param("spec") AgentSpec spec,

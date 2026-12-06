@@ -38,7 +38,10 @@ final class ToolGate {
         }
         ObjectNode args = validate(batch, tool, call.rawArguments());
         String target = args.has(TARGET) ? args.path(TARGET).textValue() : input.actor().rlzyId();
-        if (!input.scope().allowsTarget(target) || (tool.meta().sensitivity() == com.company.hrms.astra.spi.tool.Sensitivity.L4
+        var operation = binding.operation();
+        boolean allowed = operation == null ? input.scope().allowsTarget(target)
+                : operation.allows(input.scope(), target, args);
+        if (!allowed || (tool.meta().sensitivity() == com.company.hrms.astra.spi.tool.Sensitivity.L4
                 && !input.actor().rlzyId().equals(target))) {
             throw new AstraException(ErrorCode.E_DATA_SCOPE, "目标员工超出管辖范围");
         }

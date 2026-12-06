@@ -9,6 +9,8 @@ import com.company.hrms.astra.hr.security.FieldMask;
 import com.company.hrms.astra.protocol.Actor;
 import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.protocol.ErrorCode;
+import com.company.hrms.astra.spi.hrms.HrmsGateway.ReceiptLookup;
+import com.company.hrms.astra.spi.hrms.HrmsGateway.WriteOperation;
 import com.company.hrms.astra.spi.plugin.PluginDefinition;
 import com.company.hrms.astra.spi.tool.Sensitivity;
 import com.company.hrms.astra.spi.tool.ToolInvocation;
@@ -24,6 +26,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -43,8 +47,12 @@ class HrReadToolsTest {
             var attendance = new HrAttendancePlugin(gateway);
             var policy = new HrPolicyPlugin(index.service());
             assertThat(List.of(profile, payroll, attendance, policy)).allSatisfy(PluginDefinition::from);
-            assertThat(List.of(profile, payroll, attendance, policy).stream().flatMap(plugin -> plugin.tools().stream()))
-                    .hasSize(11).allSatisfy(tool -> assertThat(tool.meta().readOnly()).isTrue());
+            var tools = List.of(profile, payroll, attendance, policy).stream().flatMap(plugin -> plugin.tools().stream()).toList();
+            assertThat(tools).hasSize(16);
+            assertThat(tools.stream().filter(tool -> tool.meta().readOnly())).hasSize(11);
+            assertThat(tools.stream().filter(tool -> tool.meta().outward())).extracting(tool -> tool.name())
+                    .containsExactlyInAnyOrder("hr_leave_apply", "hr_attendance_correction_apply", "hr_contact_update",
+                            "hr_onboarding_create", "hr_transfer_apply");
             Actor manager = gateway.getIdentity("RL000003").orElseThrow().actor();
             var employee = profile.tools().stream().filter(tool -> tool.name().equals("hr_employee_profile"))
                     .findFirst().orElseThrow();
@@ -63,6 +71,46 @@ class HrReadToolsTest {
             assertThatExceptionOfType(AstraException.class).isThrownBy(() -> payslip.handler().execute(
                     new ToolInvocation("s", manager, "other", args.put("target_rlzy_id", "RL000011"), null)))
                     .satisfies(failure -> assertThat(failure.code()).isEqualTo(ErrorCode.E_DATA_SCOPE));
+        }
+    }
+
+    @Test
+    void writeHandlersReturnTheSameBusinessReceiptForTheSameEffectId() throws Exception {
+        try (var database = new HrTestDatabase(); var context = database.open()) {
+            context.getBean(PgMockHrmsSeed.class).initialize();
+            var gateway = new MockHrmsGateway(context.getBean(MockHrmsOrganizationMapper.class),
+                    context.getBean(MockHrmsDataMapper.class), Clock.systemUTC());
+            var actor = gateway.getIdentity("RL000007").orElseThrow().actor();
+            var tools = Stream.concat(new HrProfilePlugin(gateway).tools().stream(), new HrAttendancePlugin(gateway).tools().stream())
+                    .filter(tool -> tool.meta().outward()).toList();
+            var payloads = Map.of(
+                    WriteOperation.LEAVE_APPLY, """
+                            {"leave_type":"ANNUAL","start_date":"2026-12-15","end_date":"2026-12-16"}
+                            """,
+                    WriteOperation.ATTENDANCE_CORRECTION_APPLY, """
+                            {"work_date":"2026-12-08","clock_side":"IN","corrected_time":"09:00"}
+                            """,
+                    WriteOperation.CONTACT_UPDATE, """
+                            {"phone":"13600001111"}
+                            """,
+                    WriteOperation.ONBOARDING_CREATE, """
+                            {"candidate_name":"示例","target_dept_id":"D02","job_title":"专员","start_date":"2027-01-01"}
+                            """,
+                    WriteOperation.TRANSFER_APPLY, """
+                            {"target_rlzy_id":"RL000007","target_dept_id":"D03","job_title":"专员","effective_date":"2027-01-01"}
+                            """);
+            var mapper = new ObjectMapper();
+            for (var entry : payloads.entrySet()) {
+                var operation = entry.getKey();
+                var tool = tools.stream().filter(item -> item.name().equals(operation.toolName())).findFirst().orElseThrow();
+                String effectId = "effect-" + operation.name();
+                var invocation = new ToolInvocation("s", actor, "call", mapper.readTree(entry.getValue()), effectId);
+                var result = tool.handler().execute(invocation);
+                assertThat(tool.handler().execute(invocation)).isEqualTo(result);
+                var receipt = gateway.findReceiptByIdempotencyKey(new ReceiptLookup(actor.rlzyId(), operation, effectId))
+                        .orElseThrow();
+                assertThat(result.summaryText()).contains(receipt.receiptId(), "ACCEPTED").doesNotContain("13600001111");
+            }
         }
     }
 

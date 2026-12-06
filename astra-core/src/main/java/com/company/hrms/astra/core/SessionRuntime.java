@@ -1,5 +1,6 @@
 package com.company.hrms.astra.core;
 
+import com.company.hrms.astra.ledger.DecisionSnapshot;
 import com.company.hrms.astra.ledger.EventStore;
 import com.company.hrms.astra.ledger.LedgerSnapshot;
 import com.company.hrms.astra.ledger.OpStateVerifier;
@@ -47,11 +48,25 @@ public final class SessionRuntime implements LoopContext {
     }
 
     public void answer(String decisionId, Actor approver, boolean approve) {
-        decisions.answer(decisionId, approver, approve);
+        answer(decisionId, approver, approve, null);
     }
 
     public void answer(String decisionId, Actor approver, boolean approve, String reason) {
-        decisions.answer(decisionId, approver, approve, reason);
+        decisions.answer(decisionId, new DecisionService.Reply(approver, approve, reason, null));
+    }
+
+    /** 在账本预演和原子追加边界内校验预期修订与当前作答资格。 */
+    public DecisionSnapshot answer(ApprovalAnswer answer) {
+        return decisions.answer(answer.decisionId(),
+                new DecisionService.Reply(answer.approver(), answer.approve(), answer.reason(), answer.expectedRevision()));
+    }
+
+    /** 已绑定可信审批人身份的乐观锁作答请求。 */
+    public record ApprovalAnswer(String decisionId, Actor approver, boolean approve, int expectedRevision, String reason) {
+        public ApprovalAnswer {
+            SpiChecks.text(decisionId, "decisionId");
+            SpiChecks.require(approver != null && expectedRevision > 0, "approvalAnswer");
+        }
     }
 
     public LedgerSnapshot snapshot() {

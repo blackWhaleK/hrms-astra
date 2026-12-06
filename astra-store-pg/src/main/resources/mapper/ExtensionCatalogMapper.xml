@@ -205,6 +205,20 @@
         SELECT agent_id FROM agents WHERE agent_id = #{id} FOR UPDATE
     </select>
 
+    <select id="initialAgentUnmodified" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM agents a JOIN agent_revisions r ON r.agent_id = a.agent_id AND r.revision_no = 1
+            WHERE a.agent_id = #{agent.agentId} AND a.enabled AND a.active_revision = 1 AND a.draft_config IS NULL
+              AND a.name = #{agent.name} AND a.description IS NOT DISTINCT FROM #{agent.description,jdbcType=VARCHAR}
+              AND a.allowed_roles = #{agent.allowedRoles,typeHandler=com.company.hrms.astra.store.pg.typehandler.TextListTypeHandler}
+              AND a.updated_by = #{publication.rlzyId} AND r.published_by = #{publication.rlzyId}
+              AND r.changelog = #{publication.changelog}
+              AND NOT EXISTS (
+                  SELECT 1 FROM agent_revisions later WHERE later.agent_id = a.agent_id AND later.revision_no &gt; 1
+              )
+        )
+    </select>
+
     <select id="nextAgentRevision" resultType="int">
         SELECT COALESCE(MAX(revision_no), 0) + 1 FROM agent_revisions WHERE agent_id = #{id}
     </select>

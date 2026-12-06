@@ -135,6 +135,7 @@ public class HrRuntimeAutoConfiguration {
     ApplicationRunner hrAgentSeedRunner(HrDefaultAgents defaults, Environment environment) {
         String model = environment.getProperty("spring.ai.openai.chat.options.model",
                 environment.getProperty("LLM_PRIMARY_MODEL", DEFAULT_MODEL));
-        return arguments -> defaults.initialize(model);
+        boolean mock = "mock".equals(environment.getProperty("astra.hrms.mode"));
+        return arguments -> defaults.initialize(model, mock);
     }
 }

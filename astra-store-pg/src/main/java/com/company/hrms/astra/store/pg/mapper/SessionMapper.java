@@ -24,6 +24,8 @@ public interface SessionMapper {
     int advance(@Param("sessionKey") String sessionKey, @Param("expectedSeq") long expectedSeq,
                 @Param("update") HeadUpdate update);
 
+    Optional<Summary> summary(@Param("sessionKey") String sessionKey);
+
     Optional<Summary> owned(@Param("sessionKey") String sessionKey, @Param("rlzyId") String rlzyId);
 
     List<Summary> listOwned(@Param("rlzyId") String rlzyId, @Param("limit") int limit, @Param("offset") int offset);

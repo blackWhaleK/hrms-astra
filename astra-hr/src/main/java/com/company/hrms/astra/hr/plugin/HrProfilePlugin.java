@@ -32,7 +32,8 @@ public final class HrProfilePlugin implements AstraPlugin {
                         requiring(schema("hr_employee_profile", "查询管辖范围内员工的脱敏档案", TARGET), TARGET),
                         SUPERVISORS),
                 read(gateway, ReadOperation.HEADCOUNT_REPORT,
-                        schema("hr_headcount_report", "按部门查询管辖范围内的在岗人数", DEPT), Sensitivity.L2, HR));
+                        schema("hr_headcount_report", "按部门查询管辖范围内的在岗人数", DEPT), Sensitivity.L2, HR),
+                HrWriteTools.contact(gateway), HrWriteTools.onboarding(gateway), HrWriteTools.transfer(gateway));
     }
 
     private static ToolDef profile(HrmsGateway gateway, ReadOperation operation,

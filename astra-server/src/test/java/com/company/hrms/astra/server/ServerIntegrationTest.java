@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.boot.SpringApplication;
+import org.springframework.context.ApplicationContext;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.client.RestClient;
@@ -55,6 +56,9 @@ class ServerIntegrationTest {
     private static final String WRITE_TOOL = "ext_hr_certificate_apply";
     private static final String CONFIGURED_ADMIN = "RL000010";
     private static final String SELF_SERVICE = "hr-self-service";
+    private static final String APPROVALS = "/api/v1/approvals";
+    private static final String HRBP = "RL000007";
+    private static final String PHONE = "13600009999";
 
     @Test
     @Timeout(100)
@@ -117,6 +121,154 @@ class ServerIntegrationTest {
                       AND target_id IN ('certificate', 'certificates') ORDER BY id
                     """).param("actor", CONFIGURED_ADMIN).query(String.class).list())
                     .containsExactly("CREATE", "SAVE_MEMBER", "UPDATE", "CREATE", "UPDATE");
+        }
+    }
+
+    @Test
+    @Timeout(100)
+    void approvalsResumeThePinnedTurnAndKeepDeniedOrRejectedWritesOutOfHrms() throws Exception {
+        try (var resources = new Infrastructure(); var gateway = new MockOpenAiGateway(ServerIntegrationTest::approvalChat);
+             var application = SpringApplication.run(AstraServerApplication.class, resources.arguments(gateway.url()))) {
+            var client = new Api(((ServletWebServerApplicationContext) application).getWebServer().getPort());
+            var db = JdbcClient.create(application.getBean(javax.sql.DataSource.class));
+
+            var leave = submit(client, ADMIN, "批准请假");
+            assertThat(leave.stream().lines().toString()).contains("parked");
+            assertParkedAndReleased(db, leave.key());
+            assertThat(receipts(db)).isZero();
+            verifyApprovedLeave(client, application, leave);
+            assertThat(receipts(db)).isEqualTo(1);
+            assertThat(db.sql("""
+                    SELECT COUNT(*) FROM mock_hrms_write_receipts w JOIN events e
+                      ON e.data ->> 'effectId' = w.effect_id
+                    WHERE e.session_key = :key AND e.type = 'effect/intent' AND w.operation = 'LEAVE_APPLY'
+                    """).param("key", leave.key()).query(Long.class).single()).isEqualTo(1);
+            assertThat(db.sql("""
+                    SELECT data ->> 'agentRevision' FROM events
+                    WHERE session_key = :key AND type = 'turn/start' AND data ->> 'trigger' = 'approval-resume'
+                    """).param("key", leave.key()).query(String.class).single()).isEqualTo("1");
+
+            var contact = submit(client, EMPLOYEE, "拒绝改电话");
+            assertThat(contact.stream().lines().toString()).contains("parked");
+            var pending = client.get(APPROVALS, ADMIN, 200).get(0);
+            assertThat(pending.path("summary").asText()).contains("联系电话").doesNotContain(PHONE);
+            assertThat(pending.toString()).doesNotContain(PHONE, "argsPreview");
+            String answerPath = APPROVALS + "/" + pending.path("decisionId").asText() + "/answer";
+            try (var stream = client.stream(contact.path(), contact.lastSeq(), null, EMPLOYEE)) {
+                var first = client.postStatus(answerPath, ADMIN, answer(false, 1));
+                var second = client.postStatus(answerPath, HRBP, answer(false, 1));
+                assertThat(List.of(first.get(TIMEOUT.toSeconds(), TimeUnit.SECONDS),
+                        second.get(TIMEOUT.toSeconds(), TimeUnit.SECONDS))).containsExactlyInAnyOrder(200, 409);
+                assertThat(read(stream, lines -> contains(lines, "turn/end")).lines().toString()).contains("申请被拒绝");
+            }
+            assertThat(receipts(db)).isEqualTo(1);
+            assertThat(client.get(APPROVALS + "?status=COMPLETED", ADMIN, 200).toString())
+                    .contains("REJECTED", "CONSUMED").doesNotContain(PHONE);
+            assertThat(client.get("/api/v1/me", ADMIN, 200).path("pendingApprovals").asInt()).isZero();
+
+            var denied = submit(client, EMPLOYEE, "越权申请");
+            assertThat(denied.stream().lines().toString()).contains("E_DATA_SCOPE").doesNotContain("parked", "effect/intent");
+            assertThat(client.get(APPROVALS, ADMIN, 200)).isEmpty();
+            assertThat(receipts(db)).isEqualTo(1);
+        }
+    }
+
+    private static void verifyApprovedLeave(Api client, ApplicationContext application, Submitted leave) throws Exception {
+        var pending = client.get(APPROVALS, HRBP, 200).get(0);
+        assertThat(pending.path("summary").asText()).contains("请假", "2026-12-15");
+        assertThat(pending.path("pinnedAgentRevision").asInt()).isEqualTo(1);
+        assertThat(client.get("/api/v1/me", HRBP, 200).path("pendingApprovals").asInt()).isEqualTo(1);
+        assertThat(client.get("/api/v1/me", ADMIN, 200).path("pendingApprovals").asInt()).isZero();
+        assertThat(client.get(APPROVALS, EMPLOYEE, 200)).isEmpty();
+
+        String path = APPROVALS + "/" + pending.path("decisionId").asText() + "/answer";
+        client.post(path, EMPLOYEE, answer(true, 1), 403);
+        client.post(path, ADMIN, answer(true, 1), 403);
+        client.post(path, ADMIN, answer(false, 1), 403);
+        client.post(path, HRBP, answer(true, 2), 409);
+
+        String members = GROUPS + "/mock-hr-approvers/members";
+        client.delete(members + "/" + HRBP, ADMIN, 204);
+        assertThat(client.get(APPROVALS, HRBP, 200)).isEmpty();
+        client.post(path, HRBP, answer(true, 1), 403);
+        client.post(members, ADMIN, JSON.createObjectNode().put("rlzy_id", HRBP).toString(), 200);
+
+        publishNextRevision(application);
+        try (var stream = client.stream(leave.path(), leave.lastSeq(), null, ADMIN)) {
+            assertThat(client.post(path, HRBP, answer(true, 1), 200).path("revision").asInt()).isEqualTo(2);
+            assertThat(read(stream, lines -> contains(lines, "turn/end")).lines().toString())
+                    .contains("approval-resume", "receipt_id");
+        }
+        client.post(path, HRBP, answer(true, 1), 409);
+    }
+
+    private static void publishNextRevision(ApplicationContext application) {
+        var store = application.getBean(PgExtensionCatalog.class);
+        var catalog = application.getBean(HrExtensionCatalog.class);
+        var header = store.enabledAgents().stream().filter(agent -> SELF_SERVICE.equals(agent.agentId()))
+                .findFirst().orElseThrow();
+        var current = store.activeAgent(SELF_SERVICE).orElseThrow().spec();
+        var draft = new HrExtensionCatalog.AgentDraft(header, current.model(), "审批挂起期间发布的新角色",
+                List.of("hr_contact_update", "hr_leave_apply"), List.of());
+        assertThat(catalog.publishAgent(draft, new Publication(ADMIN, "验证回合锁定"))).isEqualTo(2);
+    }
+
+    private static Submitted submit(Api client, String actor, String text) throws Exception {
+        String payload = JSON.createObjectNode().put("agentId", SELF_SERVICE).toString();
+        String key = client.post("/api/v1/sessions", actor, payload, 201)
+                .path("sessionKey").asText();
+        String path = "/api/v1/sessions/" + key;
+        try (var stream = client.stream(path, 0, null, actor)) {
+            String message = JSON.createObjectNode().put("text", text).put("clientId", "web").put("commandId", "first-" + key)
+                    .toString();
+            client.post(path + "/messages", actor, message, 202);
+            return new Submitted(key, path, read(stream, lines -> contains(lines, "turn/end")));
+        }
+    }
+
+    private static void assertParkedAndReleased(JdbcClient db, String key) throws InterruptedException {
+        var query = db.sql("""
+                SELECT s.run_state = 'PARKED' AND l.expires_at <= CLOCK_TIMESTAMP()
+                FROM sessions s JOIN writer_leases l USING (session_key) WHERE s.session_key = :key
+                """).param("key", key);
+        for (int attempt = 0; attempt < 100; attempt++) {
+            if (query.query(Boolean.class).single()) {
+                return;
+            }
+            Thread.sleep(20);
+        }
+        throw new AssertionError("PARKED 后仍未释放写租约");
+    }
+
+    private static long receipts(JdbcClient db) {
+        return db.sql("SELECT COUNT(*) FROM mock_hrms_write_receipts").query(Long.class).single();
+    }
+
+    private static String answer(boolean approve, int revision) {
+        return JSON.createObjectNode().put("approve", approve).put("expectedRevision", revision).toString();
+    }
+
+    private static List<JsonNode> approvalChat(JsonNode request) {
+        var messages = request.path("messages");
+        var last = messages.get(messages.size() - 1);
+        if ("tool".equals(last.path("role").asText())) {
+            return MockOpenAiGateway.reply("已收到处理结果。");
+        }
+        return switch (last.path("content").asText()) {
+            case "批准请假" -> MockOpenAiGateway.propose("hr_leave_apply", """
+                    {"leave_type":"ANNUAL","start_date":"2026-12-15","end_date":"2026-12-16","reason":"私人安排"}
+                    """);
+            case "拒绝改电话" -> MockOpenAiGateway.propose("hr_contact_update", JSON.createObjectNode().put("phone", PHONE).toString());
+            case "越权申请" -> MockOpenAiGateway.propose("hr_leave_apply", """
+                    {"leave_type":"ANNUAL","start_date":"2026-12-15","end_date":"2026-12-16","target_rlzy_id":"RL000008"}
+                    """);
+            default -> throw new IllegalArgumentException("未知模拟请求");
+        };
+    }
+
+    private record Submitted(String key, String path, StreamResult stream) {
+        long lastSeq() {
+            return stream.ids().get(stream.ids().size() - 1);
         }
     }
 
@@ -309,6 +461,12 @@ class ServerIntegrationTest {
             return json(builder.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(data)), status);
         }
 
+        CompletableFuture<Integer> postStatus(String path, String rlzyId, String data) {
+            var request = request(path, rlzyId).header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(data)).build();
+            return transport.sendAsync(request, HttpResponse.BodyHandlers.discarding()).thenApply(HttpResponse::statusCode);
+        }
+
         JsonNode put(String path, String rlzyId, String data, int status) throws Exception {
             return json(request(path, rlzyId).header("Content-Type", "application/json")
                     .PUT(HttpRequest.BodyPublishers.ofString(data)), status);
@@ -319,7 +477,11 @@ class ServerIntegrationTest {
         }
 
         InputStream stream(String session, long after, Long previous) throws Exception {
-            var builder = request(session + "/stream?rlzy_id=" + EMPLOYEE + "&after=" + after, null)
+            return stream(session, after, previous, EMPLOYEE);
+        }
+
+        InputStream stream(String session, long after, Long previous, String rlzyId) throws Exception {
+            var builder = request(session + "/stream?rlzy_id=" + rlzyId + "&after=" + after, null)
                     .header("Accept", "text/event-stream");
             if (previous != null) {
                 builder.header("Last-Event-ID", previous.toString());

@@ -2,7 +2,6 @@ package com.company.hrms.astra.store.pg.mapper;
 
 import com.company.hrms.astra.store.pg.approval.ApprovalGroup;
 import com.company.hrms.astra.store.pg.approval.ApprovalRule;
-import com.company.hrms.astra.store.pg.approval.PgApprovalStore.CodeTool;
 import com.company.hrms.astra.store.pg.approval.PgApprovalStore.CoverageGap;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.apache.ibatis.annotations.Mapper;
@@ -45,7 +44,11 @@ public interface ApprovalMapper {
 
     RouteRow route(ApprovalRule.Match match);
 
-    List<CoverageGap> missingCoverage(@Param("codeTools") List<CodeTool> codeTools);
+    boolean isCurrentMember(@Param("groupId") String groupId, @Param("rlzyId") String rlzyId);
+
+    List<CoverageGap> missingCoverage();
+
+    boolean hasAgentFallback(@Param("agentId") String agentId, @Param("toolName") String toolName);
 
     boolean seedRecorded(@Param("targetType") String targetType, @Param("targetId") String targetId,
                          @Param("action") String action);

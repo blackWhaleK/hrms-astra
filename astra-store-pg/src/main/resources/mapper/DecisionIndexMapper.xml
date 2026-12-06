@@ -1,6 +1,68 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.company.hrms.astra.store.pg.mapper.DecisionIndexMapper">
+    <resultMap id="approvalItem" type="com.company.hrms.astra.store.pg.mapper.DecisionIndexMapper$ApprovalItem">
+        <constructor>
+            <idArg column="decision_id" javaType="string"/>
+            <arg column="group_id" javaType="string"/>
+            <arg column="agent_id" javaType="string"/>
+            <arg column="pinned_agent_rev" javaType="_int"/>
+            <arg column="tool_name" javaType="string"/>
+            <arg column="requester_name" javaType="string"/>
+            <arg column="requester_dept_name" javaType="string"/>
+            <arg column="summary" javaType="string"/>
+            <arg column="revision" javaType="_int"/>
+            <arg column="status" javaType="com.company.hrms.astra.ledger.DecisionSnapshot$Status"/>
+            <arg column="created_at" javaType="java.time.Instant"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.InstantTimestamptzTypeHandler"/>
+            <arg column="expires_at" javaType="java.time.Instant"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.InstantTimestamptzTypeHandler"/>
+            <arg column="answered_by_name" javaType="string"/>
+            <arg column="answered_at" javaType="java.time.Instant"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.InstantTimestamptzTypeHandler"/>
+        </constructor>
+    </resultMap>
+
+    <!-- 当前审批组和决策冻结成员须同时可用，配置变更不能赋予旧决策的作答权限。 -->
+    <sql id="memberDecisions">
+        FROM approval_group_members m
+        JOIN approval_groups g ON g.group_id = m.group_id AND g.enabled
+        JOIN decisions_index d ON d.group_id = g.group_id AND d.kind = 'TOOL_APPROVAL'
+        JOIN registers r ON r.session_key = d.session_key AND r.register = 'decision/state'
+                         AND r.register_key = d.decision_id
+        WHERE m.rlzy_id = #{rlzyId} AND jsonb_exists(r.value -&gt; 'eligible_rlzy_ids', #{rlzyId})
+    </sql>
+
+    <sql id="pending">
+        AND d.status = 'PENDING' AND d.expires_at &gt; CURRENT_TIMESTAMP
+        AND (NOT d.forbid_self_approval OR d.requester_rlzy_id &lt;&gt; #{rlzyId})
+    </sql>
+
+    <select id="listApprovals" resultMap="approvalItem">
+        SELECT d.decision_id, d.group_id, d.agent_id, d.pinned_agent_rev, d.tool_name, d.requester_name,
+               d.requester_dept_name, d.summary, d.revision, d.status, d.created_at, d.expires_at,
+               d.answered_by_name, d.answered_at
+        <include refid="memberDecisions"/>
+        <choose>
+            <when test="pending"><include refid="pending"/></when>
+            <otherwise>AND d.status IN ('APPROVED', 'REJECTED', 'EXPIRED', 'CONSUMED')</otherwise>
+        </choose>
+        ORDER BY d.created_at DESC, d.decision_id
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countPending" resultType="_int">
+        SELECT COUNT(*)
+        <include refid="memberDecisions"/>
+        <include refid="pending"/>
+    </select>
+
+    <select id="approvalSession" resultType="string">
+        SELECT d.session_key
+        <include refid="memberDecisions"/>
+        AND d.decision_id = #{decisionId}
+    </select>
+
     <insert id="upsert" parameterType="com.company.hrms.astra.ledger.DecisionSnapshot">
         INSERT INTO decisions_index (
             decision_id, session_key, turn_no, pinned_agent_rev, kind, group_id, requester_rlzy_id,

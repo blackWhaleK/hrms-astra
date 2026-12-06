@@ -4,6 +4,7 @@ import com.company.hrms.astra.protocol.Actor;
 import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.spi.SpiChecks;
+import com.company.hrms.astra.spi.scope.DataScope;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 
@@ -100,6 +101,8 @@ public interface HrmsGateway {
         LEAVE_APPLY("hr_leave_apply"),
         ATTENDANCE_CORRECTION_APPLY("hr_attendance_correction_apply");
 
+        public static final String TARGET_DEPT_ID = "target_dept_id";
+
         private final String toolName;
 
         WriteOperation(String toolName) {
@@ -108,6 +111,15 @@ public interface HrmsGateway {
 
         public String toolName() {
             return toolName;
+        }
+
+        /** 入职校验目的部门，调岗同时校验现有员工和目的部门。 */
+        public boolean allows(DataScope scope, String targetRlzyId, JsonNode arguments) {
+            if (this != ONBOARDING_CREATE && !scope.allowsTarget(targetRlzyId)) {
+                return false;
+            }
+            return (this != ONBOARDING_CREATE && this != TRANSFER_APPLY)
+                    || scope.allowsDepartment(arguments.path(TARGET_DEPT_ID).textValue());
         }
     }
 

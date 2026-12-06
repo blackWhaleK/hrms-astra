@@ -9,10 +9,7 @@ import com.company.hrms.astra.store.pg.PgExtensionCatalog.ToolSpec;
 import com.company.hrms.astra.store.pg.approval.ApprovalGroup;
 import com.company.hrms.astra.store.pg.approval.ApprovalRule;
 import com.company.hrms.astra.store.pg.approval.PgApprovalStore;
-import com.company.hrms.astra.store.pg.approval.PgApprovalStore.CodeTool;
 import com.company.hrms.astra.store.pg.approval.PgApprovalStore.CoverageGap;
-import com.company.hrms.astra.store.pg.mapper.ApprovalMapper;
-import com.company.hrms.astra.store.pg.mapper.ExtensionCatalogMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
@@ -20,7 +17,6 @@ import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.support.GenericApplicationContext;
-import org.springframework.transaction.PlatformTransactionManager;
 
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -78,31 +74,32 @@ class PgApprovalCoverageTest {
     }
 
     @Test
-    void validatesEnabledCodePluginsAndPreservesMockOverridesWhenSeedingAgain() {
+    void validatesCodeToolsOnlyWhenAnEnabledAgentBindsThemAndPreservesMockOverrides() {
         try (var database = new PgTestDatabase(); var context = database.startStoreContext()) {
-            var uncovered = new PgApprovalStore(context.getBean(ApprovalMapper.class),
-                    context.getBean(PlatformTransactionManager.class),
-                    () -> List.of(new CodeTool("hrms.attendance", "hr_leave_apply")));
-            assertGap(uncovered::verifyConfiguration, new CoverageGap("hr_leave_apply", null));
+            var approval = context.getBean(PgApprovalStore.class);
+            var catalog = context.getBean(PgExtensionCatalog.class);
+            String tool = "hr_leave_apply";
+            catalog.setPluginEnabled("hrms.attendance", true, ADMIN);
+            approval.verifyConfiguration();
+            assertGap(() -> catalog.publishAgent(agent(AGENT), spec(tool), PUBLICATION), new CoverageGap(tool, AGENT));
+
             database.mockSeed().initialize();
-            uncovered.verifyConfiguration();
-            var group = uncovered.groups().get(0);
-            assertThat(uncovered.members(group.groupId())).extracting(ApprovalGroup.Member::rlzyId)
+            catalog.publishAgent(agent(AGENT), spec(tool), PUBLICATION);
+            var group = approval.groups().get(0);
+            assertThat(approval.members(group.groupId())).extracting(ApprovalGroup.Member::rlzyId)
                     .containsExactly("RL000001", "RL000007");
-            assertThat(uncovered.rules()).hasSize(5);
-
-            var catalog = new PgExtensionCatalog(context.getBean(ExtensionCatalogMapper.class),
-                    context.getBean(PlatformTransactionManager.class), uncovered);
+            assertThat(approval.rules()).hasSize(5);
             catalog.setPluginEnabled("hrms.attendance", false, ADMIN);
-            uncovered.deleteMember(group.groupId(), "RL000007", ADMIN);
-            uncovered.deleteRule("mock-hr_leave_apply", ADMIN);
-            assertGap(() -> catalog.setPluginEnabled("hrms.attendance", true, ADMIN), new CoverageGap("hr_leave_apply", null));
-            assertThat(catalog.pluginEnabled("hrms.attendance")).isFalse();
+            assertGap(() -> approval.deleteRule("mock-hr_leave_apply", ADMIN), new CoverageGap(tool, AGENT));
+            catalog.setAgentEnabled(AGENT, false, ADMIN);
+            approval.deleteMember(group.groupId(), "RL000007", ADMIN);
+            approval.deleteRule("mock-hr_leave_apply", ADMIN);
 
             database.mockSeed().initialize();
-            assertThat(uncovered.members(group.groupId())).extracting(ApprovalGroup.Member::rlzyId)
+            assertThat(approval.members(group.groupId())).extracting(ApprovalGroup.Member::rlzyId)
                     .containsExactly("RL000001");
-            assertThat(uncovered.rules()).hasSize(4);
+            assertThat(approval.rules()).hasSize(4);
+            assertGap(() -> catalog.setAgentEnabled(AGENT, true, ADMIN), new CoverageGap(tool, AGENT));
         }
     }
 

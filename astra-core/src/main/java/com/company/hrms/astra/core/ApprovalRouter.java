@@ -13,6 +13,11 @@ import java.util.Set;
 public interface ApprovalRouter {
     Optional<Route> route(Request request);
 
+    /** 当配置可变时，作答同时遵守当前组资格和决策生成时冻结的成员。 */
+    default boolean isCurrentMember(String groupId, String rlzyId) {
+        return true;
+    }
+
     /** 路由上下文仅使用可信身份、本次工具及请求种类。 */
     record Request(DecisionSnapshot.Kind kind, Actor actor, String agentId, String toolName) {
     }

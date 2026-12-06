@@ -131,6 +131,16 @@ public final class PgExtensionCatalog {
         mapper.refreshInitialAllowedRoles(agent, oldRoles, publication.rlzyId());
     }
 
+    /** 在初始化事务里持有 Agent 行锁，避免检查期间覆盖管理员保存的草稿。 */
+    public boolean initialAgentUnmodified(AgentHeader agent, Publication publication) {
+        requireLocked(mapper.lockAgent(agent.agentId()));
+        return mapper.initialAgentUnmodified(agent, publication);
+    }
+
+    public boolean hasApprovalFallback(String agentId, String toolName) {
+        return approvals.hasAgentFallback(agentId, toolName);
+    }
+
     public int publishAgent(AgentHeader agent, AgentSpec spec, Publication publication) {
         return approvals.changeExtension(() -> {
             mapper.ensureAgent(agent, publication.rlzyId());

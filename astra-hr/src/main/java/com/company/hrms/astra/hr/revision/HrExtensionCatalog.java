@@ -34,6 +34,7 @@ import static com.company.hrms.astra.hr.revision.RevisionTools.missing;
 /** 冻结和重建 PG Agent 修订。可共享，执行绑定永远使用快照指定的版本。 */
 public final class HrExtensionCatalog implements AgentRevisionSource {
     private static final JsonMapper JSON = new JsonMapper();
+    private static final Publication STANDARD_WRITE_UPGRADE = new Publication("system", "启用预置 HR 写工具与审批");
 
     private final PgExtensionCatalog store;
     private final RevisionTools tools;
@@ -59,7 +60,7 @@ public final class HrExtensionCatalog implements AgentRevisionSource {
     }
 
     public int publishAgent(AgentDraft draft, Publication publication) {
-        return store.inApprovalConfigurationTransaction(() -> store.publishAgent(draft.agent(), freeze(draft), publication));
+        return store.inApprovalConfigurationTransaction(() -> store.publishAgent(draft.agent(), freeze(draft, List.of()), publication));
     }
 
     public void activateAgent(String agentId, int revision, String rlzyId) {
@@ -78,7 +79,8 @@ public final class HrExtensionCatalog implements AgentRevisionSource {
         store.setToolEnabled(toolName, enabled, rlzyId);
     }
 
-    void initializeDefaults(List<AgentDraft> drafts, Publication publication, Map<String, List<String>> previousRoles) {
+    void initializeDefaults(List<AgentDraft> drafts, Publication publication, Map<String, List<String>> previousRoles,
+                            Map<String, List<String>> writeTools) {
         store.inApprovalConfigurationTransaction(() -> {
             for (var plugin : tools.plugins()) {
                 for (var skill : plugin.builtInSkills()) {
@@ -86,14 +88,54 @@ public final class HrExtensionCatalog implements AgentRevisionSource {
                 }
             }
             for (var draft : drafts) {
-                if (store.agent(draft.agent().agentId(), 1).isEmpty()) {
-                    store.initializeAgent(draft.agent(), freeze(draft), publication);
-                } else if (previousRoles.containsKey(draft.agent().agentId())) {
-                    store.refreshInitialAllowedRoles(draft.agent(), previousRoles.get(draft.agent().agentId()), publication);
+                String agentId = draft.agent().agentId();
+                var initial = store.agent(agentId, 1);
+                var writes = coveredWrites(agentId, writeTools.getOrDefault(agentId, List.of()));
+                if (initial.isEmpty()) {
+                    store.initializeAgent(draft.agent(), freeze(draft, writes), publication);
+                    continue;
                 }
+                if (previousRoles.containsKey(agentId)) {
+                    store.refreshInitialAllowedRoles(draft.agent(), previousRoles.get(agentId), publication);
+                }
+                upgradeDefault(draft, initial.orElseThrow(), writes, publication);
             }
             return null;
         });
+    }
+
+    private List<RevisionTools.Binding> coveredWrites(String agentId, List<String> names) {
+        var writes = new ArrayList<RevisionTools.Binding>();
+        for (String name : names) {
+            var binding = tools.current(name);
+            if (binding.isEmpty() || !store.hasApprovalFallback(agentId, name)) {
+                return List.of();
+            }
+            writes.add(binding.orElseThrow());
+        }
+        return List.copyOf(writes);
+    }
+
+    private void upgradeDefault(AgentDraft draft, AgentVersion initial, List<RevisionTools.Binding> writes,
+                                Publication publication) {
+        var original = initial.spec();
+        if (writes.isEmpty() || !original.persona().equals(draft.persona())
+                || !store.initialAgentUnmodified(draft.agent(), publication)) {
+            return;
+        }
+
+        var preserved = load(initial);
+        var names = preserved.catalog().tools().stream().map(tool -> tool.definition().name()).toList();
+        if (!names.equals(draft.tools())) {
+            return;
+        }
+
+        // 只追加新工具。保留原工具、Skill、模型与人设，并为新修订单独计算摘要。
+        var bindings = new ArrayList<RevisionTools.Binding>();
+        original.toolSnapshots().forEach(snapshot -> bindings.add(tools.pinned(snapshot)));
+        bindings.addAll(writes);
+        var next = spec(original.model(), original.persona(), bindings, original.boundSkills());
+        store.publishAgent(draft.agent(), next, STANDARD_WRITE_UPGRADE);
     }
 
     @Override
@@ -106,18 +148,23 @@ public final class HrExtensionCatalog implements AgentRevisionSource {
         return store.agent(key.agentId(), key.revision()).map(this::load);
     }
 
-    private AgentSpec freeze(AgentDraft draft) {
+    private AgentSpec freeze(AgentDraft draft, List<RevisionTools.Binding> additionalTools) {
         var bindings = new ArrayList<RevisionTools.Binding>();
         for (String name : draft.tools()) {
             tools.current(name).ifPresent(bindings::add);
         }
-        var toolSnapshots = JSON.createArrayNode();
-        bindings.forEach(binding -> toolSnapshots.add(binding.snapshot()));
+        bindings.addAll(additionalTools);
         var boundSkills = JSON.createArrayNode();
         for (String id : draft.skills()) {
             boundSkills.add(skillBinding(store.activeSkill(id).orElseThrow(RevisionTools::missing)));
         }
-        return new AgentSpec(draft.model(), draft.persona(), promptHash(draft.persona(), tools.sections(bindings), boundSkills),
+        return spec(draft.model(), draft.persona(), bindings, boundSkills);
+    }
+
+    private AgentSpec spec(ModelSettings model, String persona, List<RevisionTools.Binding> bindings, JsonNode boundSkills) {
+        var toolSnapshots = JSON.createArrayNode();
+        bindings.forEach(binding -> toolSnapshots.add(binding.snapshot()));
+        return new AgentSpec(model, persona, promptHash(persona, tools.sections(bindings), boundSkills),
                 boundSkills, toolSnapshots, hash(toolSnapshots));
     }
 

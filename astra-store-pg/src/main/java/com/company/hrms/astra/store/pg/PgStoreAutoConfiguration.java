@@ -1,8 +1,6 @@
 package com.company.hrms.astra.store.pg;
 
-import com.company.hrms.astra.spi.plugin.AstraPlugin;
 import com.company.hrms.astra.store.pg.approval.PgApprovalStore;
-import com.company.hrms.astra.store.pg.approval.PgApprovalStore.CodeTool;
 import com.company.hrms.astra.store.pg.mapper.ApprovalMapper;
 import com.company.hrms.astra.store.pg.mapper.ContentBlobMapper;
 import com.company.hrms.astra.store.pg.mapper.ExtensionCatalogMapper;
@@ -17,7 +15,6 @@ import org.mybatis.spring.annotation.MapperScan;
 import org.mybatis.spring.boot.autoconfigure.MybatisAutoConfiguration;
 import org.mybatis.spring.boot.autoconfigure.MybatisProperties;
 import org.mybatis.spring.boot.autoconfigure.SqlSessionFactoryBeanCustomizer;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.boot.ApplicationArguments;
@@ -78,13 +75,8 @@ public class PgStoreAutoConfiguration {
     }
 
     @Bean
-    PgApprovalStore pgApprovalStore(ApprovalMapper approvals, PlatformTransactionManager manager,
-                                    ObjectProvider<AstraPlugin> plugins) {
-        return new PgApprovalStore(approvals, manager, () -> plugins.stream()
-                .flatMap(plugin -> plugin.tools().stream()
-                        .filter(tool -> tool.meta().outward() && !tool.meta().readOnly())
-                        .map(tool -> new CodeTool(plugin.pluginId(), tool.name())))
-                .toList());
+    PgApprovalStore pgApprovalStore(ApprovalMapper approvals, PlatformTransactionManager manager) {
+        return new PgApprovalStore(approvals, manager);
     }
 
     @Bean

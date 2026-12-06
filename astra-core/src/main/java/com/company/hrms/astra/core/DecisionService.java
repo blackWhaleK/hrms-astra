@@ -12,10 +12,14 @@ import com.company.hrms.astra.spi.SpiChecks;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.time.Clock;
+import java.time.Instant;
+import java.util.Map;
 
 import static com.company.hrms.astra.protocol.EventTypes.DECISION_STATE;
 
 final class DecisionService {
+    private static final int MAX_ANSWER_REASON = 512;
+
     private final SessionJournal journal;
     private final ApprovalRouter router;
     private final Clock clock;
@@ -36,15 +40,16 @@ final class DecisionService {
         var identity = journal.identity();
         var turn = batch.state().openTurn();
         var now = clock.instant();
+        var presentation = ApprovalPresentation.from(invocation);
         var data = CoreJson.object().put("decisionId", ticket.id()).put("kind", ticket.kind().name())
                 .put("groupId", ticket.route().groupId()).put("turn", turn.number())
                 .put("pinnedAgentRevision", turn.agentRevision()).put("agentId", identity.agentId())
                 .put("toolName", invocation.name()).put("toolUseId", invocation.toolUseId())
                 .put("requester_rlzy_id", identity.actor().rlzyId()).put("requesterName", identity.actor().name())
-                .put("summary", invocation.tool().definition().schema().description()).put("revision", 1)
+                .put("summary", presentation.summary()).put("revision", 1)
                 .put("status", "PENDING").put("forbidSelfApproval", ticket.route().forbidSelfApproval())
                 .put("createdAt", now.toString()).put("expiresAt", now.plus(ticket.route().expiry()).toString());
-        data.set("argsPreview", invocation.arguments());
+        data.set("argsPreview", presentation.preview());
         if (identity.actor().deptName() != null) {
             data.put("requesterDeptName", identity.actor().deptName());
         }
@@ -53,41 +58,60 @@ final class DecisionService {
         write(batch, ticket.id(), data, null);
     }
 
-    void answer(String id, Actor approver, boolean approve) {
-        answer(id, approver, approve, null);
-    }
-
-    void answer(String id, Actor approver, boolean approve, String reason) {
-        SpiChecks.require(reason == null || !reason.isBlank() && reason.codePointCount(0, reason.length()) <= 512,
+    DecisionSnapshot answer(String id, Reply reply) {
+        String reason = reply.reason();
+        SpiChecks.require(reason == null || !reason.isBlank() && reason.codePointCount(0, reason.length()) <= MAX_ANSWER_REASON,
                 "answerReason");
-        journal.update(batch -> {
-            var previous = pending(batch, id);
+        return journal.update(batch -> {
+            var previous = batch.state().decisions().get(id);
+            SpiChecks.require(previous != null, "decisionId");
             var data = data(batch, id);
-            boolean member = false;
-            for (var candidate : data.path("eligible_rlzy_ids")) {
-                member |= approver.rlzyId().equals(candidate.textValue());
+            requireEligible(previous, data, reply.actor());
+            requireExpectedRevision(previous, reply.expectedRevision());
+            Instant now = clock.instant();
+            if (now.isBefore(previous.request().expiresAt())) {
+                recordAnswer(batch, previous, data, reply, now);
+            } else {
+                expire(batch, previous);
             }
-            if (!member || (approve && previous.request().forbidSelfApproval()
-                    && previous.request().requesterRlzyId().equals(approver.rlzyId()))) {
-                throw new AstraException(ErrorCode.E_FORBIDDEN, "当前身份无权作答");
-            }
-            answer(batch, previous, data, new Reply(approver, approve, reason));
             markActive(batch);
-            return null;
+            return batch.state().decisions().get(id);
         });
     }
 
-    private void answer(SessionJournal.Batch batch, DecisionSnapshot previous, ObjectNode data, Reply reply) {
-        var approver = reply.actor();
-        boolean approve = reply.approve();
-        String id = previous.request().decisionId();
-        if (!clock.instant().isBefore(previous.request().expiresAt())) {
-            expire(batch, previous);
-            return;
+    private void requireEligible(DecisionSnapshot decision, ObjectNode data, Actor approver) {
+        var request = decision.request();
+        if (request.forbidSelfApproval() && request.requesterRlzyId().equals(approver.rlzyId())) {
+            throw forbidden();
         }
-        data.put("status", approve ? "APPROVED" : "REJECTED").put("revision", previous.revision() + 1)
+        for (var eligible : data.path("eligible_rlzy_ids")) {
+            if (approver.rlzyId().equals(eligible.textValue())
+                    && router.isCurrentMember(request.groupId(), approver.rlzyId())) {
+                return;
+            }
+        }
+        throw forbidden();
+    }
+
+    private static AstraException forbidden() {
+        return new AstraException(ErrorCode.E_FORBIDDEN, "当前身份无权作答");
+    }
+
+    private static void requireExpectedRevision(DecisionSnapshot decision, Integer expectedRevision) {
+        if (decision.status() != DecisionSnapshot.Status.PENDING
+                || expectedRevision != null && expectedRevision != decision.revision()) {
+            throw new AstraException(ErrorCode.E_VERIFICATION_REQUIRED, "审批状态已变化",
+                    Map.of("revision", decision.revision(), "status", decision.status().name()));
+        }
+    }
+
+    private static void recordAnswer(SessionJournal.Batch batch, DecisionSnapshot previous, ObjectNode data,
+                                     Reply reply, Instant now) {
+        var approver = reply.actor();
+        String id = previous.request().decisionId();
+        data.put("status", reply.approve() ? "APPROVED" : "REJECTED").put("revision", previous.revision() + 1)
                 .put("answered_by_rlzy_id", approver.rlzyId()).put("answeredByName", approver.name())
-                .put("answeredAt", clock.instant().toString());
+                .put("answeredAt", now.toString());
         if (reply.reason() != null) {
             data.put("answerReason", reply.reason());
         }
@@ -115,12 +139,6 @@ final class DecisionService {
         write(batch, id, data(batch, id).put("status", "CONSUMED").put("revision", decision.revision() + 1), null);
     }
 
-    private static DecisionSnapshot pending(SessionJournal.Batch batch, String id) {
-        var decision = batch.state().decisions().get(id);
-        SpiChecks.require(decision != null && decision.status() == DecisionSnapshot.Status.PENDING, "decision.status");
-        return decision;
-    }
-
     private static ObjectNode data(SessionJournal.Batch batch, String id) {
         return (ObjectNode) batch.state().registers().get(new RegisterCell.Key(DECISION_STATE, id)).value();
     }
@@ -135,7 +153,7 @@ final class DecisionService {
                 .ifPresent(op -> ProgramCounter.mark(batch, OpState.PhaseKind.TOOLS));
     }
 
-    private record Reply(Actor actor, boolean approve, String reason) {
+    record Reply(Actor actor, boolean approve, String reason, Integer expectedRevision) {
     }
 
     record Ticket(String id, DecisionSnapshot.Kind kind, ApprovalRouter.Route route) {

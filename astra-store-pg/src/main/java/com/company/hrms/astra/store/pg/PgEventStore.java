@@ -3,6 +3,8 @@ package com.company.hrms.astra.store.pg;
 import com.company.hrms.astra.ledger.EventStore;
 import com.company.hrms.astra.ledger.LedgerSnapshot;
 import com.company.hrms.astra.ledger.PreparedAppend;
+import com.company.hrms.astra.protocol.AstraException;
+import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.store.pg.mapper.DecisionIndexMapper;
 import com.company.hrms.astra.store.pg.mapper.EventMapper;
 import com.company.hrms.astra.store.pg.mapper.InboxCommandMapper;
@@ -15,10 +17,13 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
+import java.util.Map;
 import java.util.Objects;
 
 /** PostgreSQL 账本，读写句柄可并发共享，追加时锁定会话行并在同一事务发布事件、寄存器、审批及链头。 */
 public final class PgEventStore implements EventStore {
+    public static final String HEAD_MOVED = "ledgerHeadMoved";
+
     private final SqlSessionTemplate sqlSession;
     private final PlatformTransactionManager manager;
     private final WriterLeaseMapper leases;
@@ -75,7 +80,9 @@ public final class PgEventStore implements EventStore {
         }
         var locked = head.orElseGet(() -> create(batch));
         PgValues.require(PgValues.ACTIVE_SESSION.equals(locked.status()), "会话不可写");
-        PgValues.require(locked.head().seq() == batch.expectedSeq(), "预期链头已变化");
+        if (locked.head().seq() != batch.expectedSeq()) {
+            throw new AstraException(ErrorCode.E_RELATION, "预期链头已变化", Map.of(HEAD_MOVED, true));
+        }
         var previous = restore(key, locked);
         var prepared = PreparedAppend.prepare(previous.state(), previous.head(), batch);
 

@@ -8,7 +8,7 @@
 ## 当前状态概览
 
 - **当前所处里程碑**：`M2：后台可配审批组、受控写操作与跨副本恢复`
-- **下一步待办任务**：`M2-2：启用 HR 写工具并联调审批挂起与恢复`
+- **下一步待办任务**：`M2-3：实现基于 PostgreSQL LISTEN / NOTIFY 的多副本 SSE 和唤醒`
 - **基础设施状态**：JDK 17、Maven 3.10、OrbStack PostgreSQL 16.16 与 Elasticsearch 7.17.24、`docker-compose.yml`、`.env` 已就绪
 
 ---
@@ -48,7 +48,10 @@
   - [x] 审批配置 Mapper、原子审计与优先级路由
   - [x] 扩展变更覆盖校验、mock 种子与启动自检
   - [x] 管理员 API 与全量验收
-- [ ] **M2-2**：启用 `hr_leave_apply`（请假申请）、`hr_attendance_correction_apply`（补卡申请）及其余写工具，打通 `PARKED` 挂起与审批同意/驳回后的 `approval-resume` 续跑
+- [x] **M2-2**：启用 `hr_leave_apply`（请假申请）、`hr_attendance_correction_apply`（补卡申请）及其余写工具，打通 `PARKED` 挂起与审批同意/驳回后的 `approval-resume` 续跑
+  - [x] 五个标准写工具、Mock 回执和 Agent 绑定层兜底
+  - [x] 预置 Agent 初始化与只读 v1 平滑升级
+  - [x] 审批列表、作答和租约续跑验收
 - [ ] **M2-3**：实现基于 PostgreSQL `LISTEN / NOTIFY` 的多副本 SSE 实时广播与唤醒机制
 - [ ] **M2-4**：实现写操作超时幂等查单（`findReceiptByIdempotencyKey`）、`UncertainEffectFence` 拦截与管理员人工对账接口，完成故障注入恢复测试
 
@@ -125,3 +128,6 @@
 | 2026-12-06 | M2-1 审批持久层与路由 | 复用 V1 审批表和审计表。单次查询返回路由与成员快照，按匹配维度数、优先级及规则标识排序 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-store-pg -am test` 通过，PG 模块 16 个测试，零失败、错误或跳过 |
 | 2026-12-06 | M2-1 覆盖校验与 mock 种子 | 区分 Agent 活跃修订与目录覆盖，共用事务锁保护跨副本并发提交。mock 为五个标准写工具预置管理员和 HRBP，启动 Runner 执行后校验覆盖 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-server -am test` 通过，含规则缺失回滚、跨副本并发变更与服务只读回归 |
 | 2026-12-06 | M2-1 管理员 API 与全量验收 | 管理员可搜索、补全人员及维护审批配置，配置提交与审计同事务。失去兜底的请求返回受影响的工具及 Agent。调度在启动自检通过后开始。声明式写工具保留原幂等键，无查单适配时直接进入未知结果围栏 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 通过，185 个测试，零编译警告、失败、错误或跳过。验证真实 HTTP 管理、无外部写工具的非 mock 空 schema 启动和缺失兜底时启动失败，V1 与 Git 基线一致 |
+| 2026-12-06 | M2-2 标准写工具 | 内置工具完整注册，代码写工具在 Agent 绑定层校验兜底，声明式写工具继续双层校验。写工具使用现有幂等回执表，入职和调岗在审批前校验目的部门 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-hr -am test` 通过 |
+| 2026-12-06 | M2-2 预置 Agent 升级 | Mock 先初始化规则再发布写工具，缺少覆盖或 HTTP 首次初始化时只绑定读工具。只为未修改的出厂只读 v1 幂等发布 v2，旧快照与模型、Skill 修订保留 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-server -am test` 通过 |
+| 2026-12-06 | M2-2 审批续跑与全量验收 | 审批列表和角标使用当前组与账本冻结资格，作答在账本更新中校验修订、过期和禁止自批。审批摘要只投影允许字段。PARKED 释放租约，作答后唤醒并沿原修订续跑，扫描补偿丢失唤醒与过期。五种工具使用原 effectId 保存和复用业务回执 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 通过，189 个测试，零编译警告、失败、错误或跳过。真实 HTTP 覆盖同意、驳回、并发作答、资格撤销、越权与回合版本锁定，内核用例验证过期边界 |

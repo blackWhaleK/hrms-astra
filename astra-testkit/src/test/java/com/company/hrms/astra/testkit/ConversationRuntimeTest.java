@@ -3,6 +3,7 @@ package com.company.hrms.astra.testkit;
 import com.company.hrms.astra.core.InboxManager;
 import com.company.hrms.astra.core.SessionRuntime;
 import com.company.hrms.astra.ledger.ContentBlob;
+import com.company.hrms.astra.ledger.DecisionSnapshot;
 import com.company.hrms.astra.ledger.Timeline;
 import com.company.hrms.astra.ledger.TimelineProjector;
 import com.company.hrms.astra.ledger.Trace;
@@ -13,6 +14,8 @@ import com.company.hrms.astra.spi.loop.StepOutcome;
 import com.company.hrms.astra.spi.model.ModelMessage;
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 
 import static com.company.hrms.astra.protocol.EventTypes.*;
@@ -78,6 +81,27 @@ class ConversationRuntimeTest {
         assertThat(pin.path("fromRevision").asInt()).isEqualTo(3);
         assertThat(pin.path("toRevision").asInt()).isEqualTo(4);
         assertThat(trace(fixture).integrityStatus()).isEqualTo(Trace.IntegrityStatus.VERIFIED);
+    }
+
+    @Test
+    void anAnswerAtExpiryPersistsExpirationAndCannotExecuteTheWrite() {
+        var fixture = new RuntimeFixture(true);
+        fixture.enqueue("1", InboxManager.Kind.PROMPT, "请假");
+        fixture.model.then(calls(call("write", WRITE, NODES.objectNode().put("days", 1).toString())));
+        assertThat(fixture.run()).isEqualTo(StepOutcome.PARKED);
+        var pending = fixture.runtime.snapshot().state().decisions().values().iterator().next();
+
+        fixture.coldRestart(Clock.fixed(pending.request().expiresAt(), ZoneOffset.UTC));
+        var answer = new SessionRuntime.ApprovalAnswer(pending.request().decisionId(), APPROVER, true, pending.revision(), null);
+        var expired = fixture.runtime.answer(answer);
+        assertThat(expired.status()).isEqualTo(DecisionSnapshot.Status.EXPIRED);
+        assertThat(expired.revision()).isEqualTo(2);
+        assertThatThrownBy(() -> fixture.runtime.answer(answer)).hasMessageContaining("已变化");
+
+        fixture.model.then(says("该申请已过期"));
+        assertThat(fixture.run()).isEqualTo(StepOutcome.TURN_ENDED);
+        assertThat(fixture.gateway.writes()).isEmpty();
+        assertThat(fixture.payloads(EFFECT_INTENT)).isEmpty();
     }
 
     @Test

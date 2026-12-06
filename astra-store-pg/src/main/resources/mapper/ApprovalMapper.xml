@@ -152,6 +152,13 @@
         FROM matched r
     </select>
 
+    <select id="isCurrentMember" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM approval_group_members m JOIN approval_groups g ON g.group_id = m.group_id
+            WHERE m.group_id = #{groupId} AND m.rlzy_id = #{rlzyId} AND g.enabled
+        )
+    </select>
+
     <resultMap id="coverageGap" type="com.company.hrms.astra.store.pg.approval.PgApprovalStore$CoverageGap">
         <constructor>
             <arg column="tool_name" javaType="string"/>
@@ -177,17 +184,6 @@
             FROM declarative_tools t JOIN declarative_tool_revisions r
                 ON r.tool_name = t.tool_name AND r.revision_no = t.active_revision
             WHERE t.enabled AND r.meta_spec @&gt; '{"readOnly": false, "outward": true}'::JSONB
-            <if test="!codeTools.isEmpty()">
-                UNION
-                SELECT code.tool_name
-                FROM (VALUES
-                    <foreach collection="codeTools" item="tool" separator=",">
-                        (CAST(#{tool.pluginId} AS VARCHAR), CAST(#{tool.toolName} AS VARCHAR))
-                    </foreach>
-                ) AS code(plugin_id, tool_name)
-                LEFT JOIN plugin_states p ON p.plugin_id = code.plugin_id
-                WHERE p.enabled IS DISTINCT FROM FALSE
-            </if>
         )
         SELECT t.tool_name, t.agent_id
         FROM agent_tools t
@@ -205,6 +201,15 @@
               AND (f.agent_id IS NULL OR a.agent_id IS NOT NULL)
         )
         ORDER BY tool_name, agent_id
+    </select>
+
+    <select id="hasAgentFallback" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM approval_rules r JOIN approval_groups g ON g.group_id = r.group_id
+            WHERE r.requester_dept_id IS NULL AND <include refid="usableRule"/>
+              AND (r.agent_id IS NULL OR r.agent_id = #{agentId})
+              AND (r.tool_name IS NULL OR r.tool_name = #{toolName})
+        )
     </select>
 
     <select id="seedRecorded" resultType="boolean">

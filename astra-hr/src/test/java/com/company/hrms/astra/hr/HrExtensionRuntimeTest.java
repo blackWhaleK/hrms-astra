@@ -6,6 +6,7 @@ import com.company.hrms.astra.core.RevisionPinResolver;
 import com.company.hrms.astra.core.SessionRuntime;
 import com.company.hrms.astra.hr.gateway.MockHrmsGateway;
 import com.company.hrms.astra.hr.http.HttpToolSpec;
+import com.company.hrms.astra.hr.revision.HrDefaultAgents;
 import com.company.hrms.astra.hr.revision.HrExtensionCatalog;
 import com.company.hrms.astra.hr.revision.HrExtensionCatalog.AgentDraft;
 import com.company.hrms.astra.protocol.Aes256Gcm;
@@ -25,6 +26,7 @@ import com.company.hrms.astra.spi.tool.ToolSchema;
 import com.company.hrms.astra.store.pg.PgContentBlobStore;
 import com.company.hrms.astra.store.pg.PgEventStore;
 import com.company.hrms.astra.store.pg.PgExtensionCatalog;
+import com.company.hrms.astra.store.pg.PgMockHrmsSeed;
 import com.company.hrms.astra.store.pg.PgExtensionCatalog.AgentHeader;
 import com.company.hrms.astra.store.pg.PgExtensionCatalog.ModelSettings;
 import com.company.hrms.astra.store.pg.PgExtensionCatalog.Publication;
@@ -82,9 +84,11 @@ class HrExtensionRuntimeTest {
                         .extracting(AgentHeader::agentId).containsExactly(HRBP, SELF);
                 assertThat(writer.availableAgents(gateway.getIdentity("RL000001").orElseThrow().actor()))
                         .extracting(AgentHeader::agentId).containsExactly(HRBP, MANAGER, SELF);
-                assertThat(toolNames(reader.activeRevision(SELF).orElseThrow())).hasSize(7);
-                assertThat(toolNames(reader.activeRevision(MANAGER).orElseThrow())).hasSize(10);
-                assertThat(toolNames(reader.activeRevision(HRBP).orElseThrow())).hasSize(11);
+                assertThat(toolNames(reader.activeRevision(SELF).orElseThrow())).hasSize(10)
+                        .contains("hr_leave_apply", "hr_attendance_correction_apply", "hr_contact_update");
+                assertThat(toolNames(reader.activeRevision(MANAGER).orElseThrow())).hasSize(13);
+                assertThat(toolNames(reader.activeRevision(HRBP).orElseThrow())).hasSize(13)
+                        .contains("hr_onboarding_create", "hr_transfer_apply");
 
                 var runtime = runtime(first, (request, sink) -> { throw new AssertionError("只锁定回合"); });
                 start(runtime, "first");
@@ -158,6 +162,36 @@ class HrExtensionRuntimeTest {
             var detail = new ObjectMapper().readTree(CIPHER.decrypt(protectedEvent.detailsEnc(), aad));
             assertThat(detail.path("rlzy_id").asText()).isEqualTo("RL000009");
             assertThat(detail.path("net_pay").decimalValue()).isPositive();
+        }
+    }
+
+    @Test
+    void upgradesOnlyUnmodifiedReadOnlyDefaultsAndKeepsTheOriginalRevision() {
+        try (var database = new HrTestDatabase(); var index = new HrTestIndex(); var context = database.open(index.service())) {
+            var defaults = context.getBean(HrDefaultAgents.class);
+            var store = context.getBean(PgExtensionCatalog.class);
+            var catalog = context.getBean(HrExtensionCatalog.class);
+
+            defaults.initialize("original-model", false);
+            var original = store.agent(SELF, 1).orElseThrow();
+            assertThat(catalog.activeRevision(SELF).orElseThrow().catalog().tools())
+                    .allSatisfy(tool -> assertThat(tool.definition().meta().readOnly()).isTrue());
+            defaults.initialize("unused-model", true);
+            assertThat(store.activeAgent(SELF)).contains(original);
+
+            store.saveDraft(PgExtensionCatalog.ConfigType.AGENT, MANAGER, JsonNodeFactory.instance.objectNode()
+                    .put("persona", "管理员草稿"), PUBLICATION.rlzyId());
+            context.getBean(PgMockHrmsSeed.class).initialize();
+            defaults.initialize("unused-model", true);
+            defaults.initialize("unused-model", true);
+
+            assertThat(store.agent(SELF, 1)).contains(original);
+            var active = catalog.activeRevision(SELF).orElseThrow();
+            assertThat(active.key().revision()).isEqualTo(2);
+            assertThat(active.model().name()).isEqualTo("original-model");
+            assertThat(toolNames(active)).contains("hr_leave_apply", "hr_attendance_correction_apply", "hr_contact_update");
+            assertThat(store.agent(SELF, 3)).isEmpty();
+            assertThat(store.activeAgent(MANAGER).orElseThrow().revision()).isEqualTo(1);
         }
     }
 

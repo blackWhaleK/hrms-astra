@@ -5,6 +5,7 @@ import com.company.hrms.astra.hr.revision.HrExtensionCatalog;
 import com.company.hrms.astra.spi.hrms.HrmsGateway;
 import com.company.hrms.astra.spi.scope.DataScope;
 import com.company.hrms.astra.store.pg.PgExtensionCatalog;
+import com.company.hrms.astra.store.pg.mapper.DecisionIndexMapper;
 import com.company.hrms.astra.store.pg.mapper.MockHrmsDataMapper;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.servlet.http.HttpServletRequest;
@@ -22,15 +23,17 @@ public final class MeController {
     private final PgExtensionCatalog versions;
     private final HrmsGateway gateway;
     private final MockHrmsDataMapper mockDirectory;
+    private final DecisionIndexMapper approvals;
     private final boolean devSwitcher;
 
     public MeController(HrExtensionCatalog catalog, PgExtensionCatalog versions, HrmsGateway gateway,
-                        MockHrmsDataMapper mockDirectory,
+                        MockHrmsDataMapper mockDirectory, DecisionIndexMapper approvals,
                         @Value("${astra.identity.dev-switcher-enabled:false}") boolean devSwitcher) {
         this.catalog = catalog;
         this.versions = versions;
         this.gateway = gateway;
         this.mockDirectory = mockDirectory;
+        this.approvals = approvals;
         this.devSwitcher = devSwitcher && gateway instanceof MockHrmsGateway;
     }
 
@@ -45,10 +48,10 @@ public final class MeController {
         var options = devSwitcher ? mockDirectory.findAllEmployeeIds().stream().map(gateway::getIdentity)
                 .flatMap(Optional::stream).map(item -> new Option(item.rlzyId(), item.name())).toList() : List.<Option>of();
         return new Profile(actor.rlzyId(), actor.name(), actor.deptId(), actor.deptName(), actor.roles(),
-                identity.managerRlzyId(), identity.scope().kind(), agents, 0, new DevSwitcher(devSwitcher, options));
+                identity.managerRlzyId(), identity.scope().kind(), agents, approvals.countPending(actor.rlzyId()), new DevSwitcher(devSwitcher, options));
     }
 
-    /** 当前身份及可发现能力的 HTTP 视图，待办计数预留给审批里程碑。 */
+    /** 当前身份、可发现能力及可作答待办的 HTTP 视图。 */
     public record Profile(@JsonProperty("rlzy_id") String rlzyId, String name, String deptId, String deptName,
                           List<String> roles, @JsonProperty("manager_rlzy_id") String managerRlzyId,
                           DataScope.Kind dataScope, List<Agent> agents, int pendingApprovals, DevSwitcher devSwitcher) {

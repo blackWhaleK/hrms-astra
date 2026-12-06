@@ -13,6 +13,11 @@ public sealed interface DataScope permits DataScope.Self, DataScope.Subordinates
 
     boolean allowsTarget(String targetRlzyId);
 
+    /** 目标部门须由管理员全域授权或 HRMS 已确认的部门集合覆盖。 */
+    default boolean allowsDepartment(String deptId) {
+        return SpiChecks.hasText(deptId) && (this instanceof All || this instanceof DeptSet set && set.deptIds().contains(deptId));
+    }
+
     /** 角色经上层权限策略映射后的四种数据范围。 */
     enum Kind {
         SELF,

@@ -96,7 +96,8 @@ public final class MockHrmsGateway implements HrmsGateway {
     @Override
     public WriteReceipt write(WriteRequest request) {
         var access = directory.access(directory.requireEmployee(request.rlzyId()));
-        if (request.targetRlzyId() != null && !access.scope().allowsTarget(request.targetRlzyId())) {
+        String target = request.targetRlzyId() == null ? request.rlzyId() : request.targetRlzyId();
+        if (!request.operation().allows(access.scope(), target, request.arguments())) {
             throw denied();
         }
         // 键由外层生成，冲突后只核对原请求，禁止覆盖已确认的业务单据。

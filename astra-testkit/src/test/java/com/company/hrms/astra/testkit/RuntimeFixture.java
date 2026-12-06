@@ -64,11 +64,15 @@ final class RuntimeFixture {
     }
 
     void coldRestart() {
+        coldRestart(Clock.systemUTC());
+    }
+
+    void coldRestart(Clock clock) {
         ApprovalRouter router = request -> Optional.of(new ApprovalRouter.Route("group", Set.of(APPROVER.rlzyId()),
                 Duration.ofHours(1), true));
         runtime = new SessionRuntime(new SessionRuntime.Session("session", "hr", EMPLOYEE,
                 new DataScope.Self(EMPLOYEE.rlzyId()), streamed::add), new SessionRuntime.Services(
-                store, revisions, blobs, model, gateway, router, cipher, Clock.systemUTC()));
+                store, revisions, blobs, model, gateway, router, cipher, clock));
         driver = new DefaultLoopFactory().create(runtime);
     }
 

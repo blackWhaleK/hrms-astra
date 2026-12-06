@@ -33,6 +33,11 @@
         FROM sessions s
     </sql>
 
+    <select id="summary" resultMap="summary">
+        <include refid="summaries"/>
+        WHERE s.session_key = #{sessionKey}
+    </select>
+
     <select id="owned" resultMap="summary">
         <include refid="summaries"/>
         WHERE s.session_key = #{sessionKey} AND s.owner_rlzy_id = #{rlzyId}
@@ -52,6 +57,21 @@
                 SELECT 1 FROM registers r
                 WHERE r.session_key = s.session_key AND r.register = 'inbox'
                   AND r.value @> '{"pending":true}'::JSONB AND r.value ->> 'kind' IN ('PROMPT', 'FOLLOW_UP')
+            )) OR (s.run_state = 'PARKED' AND EXISTS (
+                SELECT 1
+                FROM (
+                    SELECT e.seq, (e.data -&gt;&gt; 'turn')::INT AS turn_no
+                    FROM events e
+                    WHERE e.session_key = s.session_key AND e.type = 'turn/end'
+                    ORDER BY e.seq DESC LIMIT 1
+                ) parked
+                JOIN decisions_index d ON d.session_key = s.session_key AND d.turn_no = parked.turn_no
+                JOIN registers r ON r.session_key = d.session_key AND r.register = 'decision/state'
+                                 AND r.register_key = d.decision_id
+                WHERE d.kind = 'TOOL_APPROVAL' AND (
+                    (r.seq &gt; parked.seq AND d.status IN ('APPROVED', 'REJECTED', 'EXPIRED'))
+                    OR (d.status = 'PENDING' AND d.expires_at &lt;= CURRENT_TIMESTAMP)
+                )
             ))
         )
         ORDER BY s.last_activity_at, s.session_key

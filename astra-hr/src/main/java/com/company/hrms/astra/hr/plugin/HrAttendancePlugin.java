@@ -13,7 +13,7 @@ import java.util.List;
 
 import static com.company.hrms.astra.hr.plugin.HrReadTools.*;
 
-/** 假期与考勤只读插件，工具查询由网关执行行级约束。 */
+/** 假期与考勤插件，外部申请经审批后由网关执行。 */
 public final class HrAttendancePlugin implements AstraPlugin {
     private final List<ToolDef> tools;
 
@@ -29,7 +29,8 @@ public final class HrAttendancePlugin implements AstraPlugin {
                         Sensitivity.L2, EVERY_ROLE),
                 read(gateway, ReadOperation.TEAM_OVERVIEW,
                         schema("hr_team_overview", "汇总管辖范围内指定日期的考勤和休假", WORK_DATE),
-                        Sensitivity.L2, SUPERVISORS));
+                        Sensitivity.L2, SUPERVISORS),
+                HrWriteTools.leave(gateway), HrWriteTools.correction(gateway));
     }
 
     @Override public String pluginId() { return "hrms.attendance"; }
