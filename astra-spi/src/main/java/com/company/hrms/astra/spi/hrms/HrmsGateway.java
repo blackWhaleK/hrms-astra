@@ -21,14 +21,28 @@ public interface HrmsGateway {
     /** 返回由 HRMS 确认的下属标识集合，供权限层冻结行级范围。 */
     Set<String> listSubordinateRlzyIds(String rlzyId);
 
+    /** 返回可信 HRBP 授权快照。未接入范围目录时必须拒绝授权。 */
+    default DataScope.DeptSet hrbpScope(String rlzyId) {
+        throw new AstraException(ErrorCode.E_SEAM_MISSING, "HRBP 数据范围不可用");
+    }
+
     /** 返回业务数据给代码工具处理，工资条明细只允许进入工具的加密界面明细。 */
     JsonNode read(ReadRequest request);
 
-    /** 下游使用 effectId 作为 Idempotency-Key，保证同一个副作用意图重复提交安全。 */
+    /** 下游使用 effectId 作为 Idempotency-Key。只有已确认未执行的业务拒绝可由 rejectedWrite 表示。 */
     WriteReceipt write(WriteRequest request);
 
     /** 对原幂等键查单。空结果表示尚无确认，运行时须保留未知结果围栏。 */
     Optional<WriteReceipt> findReceiptByIdempotencyKey(ReceiptLookup lookup);
+
+    /** 仅当下游已确认没有执行副作用时使用，避免把技术故障错误结算为拒绝。 */
+    static AstraException rejectedWrite(ErrorCode code) {
+        return new AstraException(code, "HRMS 已拒绝申请，未创建业务单据。", Map.of("effect", "none"));
+    }
+
+    static boolean isRejectedWrite(AstraException failure) {
+        return "none".equals(failure.detail().get("effect"));
+    }
 
     /** HRMS 返回的员工身份与直属经理关联，可投影为协议 Actor。 */
     record Identity(

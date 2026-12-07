@@ -66,6 +66,14 @@ public final class MockHrmsGateway implements HrmsGateway {
     }
 
     @Override
+    public DataScope.DeptSet hrbpScope(String rlzyId) {
+        if (scopeFor(rlzyId) instanceof DataScope.DeptSet scope) {
+            return scope;
+        }
+        throw denied();
+    }
+
+    @Override
     public JsonNode read(ReadRequest request) {
         var arguments = request.arguments();
         String target = request.targetRlzyId() == null ? request.rlzyId() : request.targetRlzyId();

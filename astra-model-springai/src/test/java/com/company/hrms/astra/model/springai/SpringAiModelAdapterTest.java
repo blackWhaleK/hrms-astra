@@ -124,7 +124,7 @@ class SpringAiModelAdapterTest {
         var defaults = OpenAiChatOptions.builder()
                 .toolCallbacks(new SchemaToolCallback(TOOL)).toolNames("forbidden-name")
                 .extraBody(Map.of("model", "wrong-model", "tools", List.of("forbidden-tool"),
-                        "stream", true, "top_k", 10))
+                        "stream", true, "top_k", 10, "thinking", Map.of("type", "disabled")))
                 .build();
         try (var server = new OpenAiTestServer(CHAT_PATH, reply)) {
             var configuredModel = server.chat(defaults);
@@ -136,6 +136,7 @@ class SpringAiModelAdapterTest {
             assertThat(server.request().path("model").asText()).isEqualTo(MODEL);
             assertThat(server.request().path("stream").asBoolean()).isFalse();
             assertThat(server.request().path("top_k").asInt()).isEqualTo(10);
+            assertThat(server.request().at("/thinking/type").asText()).isEqualTo("disabled");
             assertThat(((OpenAiChatOptions) configuredModel.getDefaultOptions()).getToolCallbacks()).hasSize(1);
         }
     }

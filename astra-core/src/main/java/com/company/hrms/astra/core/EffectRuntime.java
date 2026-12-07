@@ -1,6 +1,8 @@
 package com.company.hrms.astra.core;
 
 import com.company.hrms.astra.ledger.DecisionSnapshot;
+import com.company.hrms.astra.protocol.AstraException;
+import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.protocol.JcsCanonicalizer;
 import com.company.hrms.astra.protocol.OpState;
 import com.company.hrms.astra.protocol.Sha256;
@@ -30,9 +32,9 @@ final class EffectRuntime {
     Execution execute(ToolExecution invocation) {
         if (invocation.tool().definition().meta().readOnly()) {
             try {
-                return new Execution(Outcome.OK, invoke(invocation, null), null);
+                return new Execution(Outcome.OK, invoke(invocation, null), null, null);
             } catch (RuntimeException failure) {
-                return new Execution(Outcome.FAILED, new ToolResult("工具调用失败。", Trust.TRUSTED, null), null);
+                return new Execution(Outcome.FAILED, new ToolResult("工具调用失败。", Trust.TRUSTED, null), null, null);
             }
         }
         var intent = journal.update(batch -> prepare(batch, invocation));
@@ -40,8 +42,14 @@ final class EffectRuntime {
             return recover(invocation, intent);
         }
         try {
-            return new Execution(Outcome.OK, invoke(invocation, intent.effectId()), intent);
+            return new Execution(Outcome.OK, invoke(invocation, intent.effectId()), intent, null);
         } catch (RuntimeException failure) {
+            // 意图已提交。只有已确认未执行的标准写请求可以直接失败结算，其他异常保留原键查单。
+            if (invocation.tool().operation() != null && failure instanceof AstraException rejected
+                    && HrmsGateway.isRejectedWrite(rejected)) {
+                return new Execution(Outcome.FAILED, new ToolResult("HRMS 已拒绝申请，未创建业务单据。",
+                        Trust.TRUSTED, null), intent, rejected.code());
+            }
             return recover(invocation, intent);
         }
     }
@@ -92,12 +100,12 @@ final class EffectRuntime {
         var receipt = receipt(invocation, intent);
         if (receipt.isEmpty()) {
             return new Execution(Outcome.UNKNOWN, new ToolResult("上一笔申请结果尚未确认，须核验或对账。",
-                    Trust.TRUSTED, null), intent);
+                    Trust.TRUSTED, null), intent, ErrorCode.E_VERIFICATION_REQUIRED);
         }
         var verified = receipt.get();
         // 查单与正常写回执采用同一摘要形态，下游值继续按不可信工具输出处理。
         var summary = CoreJson.object().put("receipt_id", verified.receiptId()).put("status", verified.status());
-        return new Execution(Outcome.OK, new ToolResult(summary.toString(), Trust.UNTRUSTED, null), intent);
+        return new Execution(Outcome.OK, new ToolResult(summary.toString(), Trust.UNTRUSTED, null), intent, null);
     }
 
     private Optional<HrmsGateway.WriteReceipt> receipt(ToolExecution invocation, Intent intent) {
@@ -117,10 +125,9 @@ final class EffectRuntime {
     void settle(SessionJournal.Batch batch, ToolExecution invocation, Execution execution) {
         var intent = execution.intent();
         if (intent != null) {
-            boolean unknown = execution.outcome() == Outcome.UNKNOWN;
             batch.add(EFFECT_SETTLED, CoreJson.object().put("effectId", intent.effectId())
-                    .put("toolUseId", invocation.toolUseId()).put("outcome", unknown ? "unknown" : "ok"));
-            if (unknown) {
+                    .put("toolUseId", invocation.toolUseId()).put("outcome", execution.outcome().eventValue));
+            if (execution.outcome() == Outcome.UNKNOWN) {
                 var ticket = new DecisionService.Ticket("reconcile-" + intent.effectId().substring(0, 48),
                         DecisionSnapshot.Kind.UNKNOWN_OUTCOME, intent.route());
                 UncertainEffectFence.lock(batch, invocation, intent.effectId(), ticket.id());
@@ -132,12 +139,18 @@ final class EffectRuntime {
     }
 
     enum Outcome {
-        OK,
-        FAILED,
-        UNKNOWN
+        OK("ok"),
+        FAILED("failed"),
+        UNKNOWN("unknown");
+
+        private final String eventValue;
+
+        Outcome(String eventValue) {
+            this.eventValue = eventValue;
+        }
     }
 
-    record Execution(Outcome outcome, ToolResult result, Intent intent) {
+    record Execution(Outcome outcome, ToolResult result, Intent intent, ErrorCode errorCode) {
     }
 
     record Intent(String effectId, ApprovalRouter.Route route, boolean fresh) {

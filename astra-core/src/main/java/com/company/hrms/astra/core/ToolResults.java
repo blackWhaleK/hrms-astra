@@ -31,8 +31,8 @@ final class ToolResults {
             reminder = RepeatReminder.reminder(batch.prior(), fingerprint);
         }
         data.put("summaryText", ToolOutputGuard.render(invocation.name(), summary, result.trust(), reminder));
-        if (execution.outcome() == EffectRuntime.Outcome.UNKNOWN) {
-            data.put("errorCode", ErrorCode.E_VERIFICATION_REQUIRED.name());
+        if (execution.errorCode() != null) {
+            data.put("errorCode", execution.errorCode().name());
         }
         var details = result.uiDetails();
         byte[] encrypted = details == null ? null : cipher.encrypt(JcsCanonicalizer.canonicalize(details),

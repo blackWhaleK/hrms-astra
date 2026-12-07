@@ -7,8 +7,8 @@
 
 ## 当前状态概览
 
-- **当前所处里程碑**：`M3 已完成，M4 待启动`
-- **下一步待办任务**：`M4-1 真实 HRMS 适配与对接自检`
+- **当前所处里程碑**：`M4-1 实现与本期验收已完成`
+- **下一步待办任务**：`M4-1 独立终审`
 - **基础设施状态**：JDK 17、Maven 3.10、OrbStack PostgreSQL 16.16 与 Elasticsearch 7.17.24、`docker-compose.yml`、`.env` 已就绪
 
 ---
@@ -88,7 +88,10 @@
   - [x] 容器镜像、Helm Chart 与全量验收
 
 ### M4：真实 HRMS 适配骨架与整体验收
-- [ ] **M4-1**：完善 `HttpHrmsGateway`（`RestClient` + Resilience4j 超时熔断 + `rlzy_id` 与 `Idempotency-Key` 统一拦截透传）及对接自检套件
+- [x] **M4-1**：完善 `HttpHrmsGateway`（`RestClient` + Resilience4j 超时熔断 + `rlzy_id` 与 `Idempotency-Key` 统一拦截透传）及对接自检套件
+  - [x] 确定拒绝的内核结算与既有未知结果回归
+  - [x] HTTP 适配、熔断隔离与对接自检
+  - [x] 真实模型端到端验收与全量验证
 
 ---
 
@@ -181,3 +184,7 @@
 | 2026-12-07 | M3-5 保留期清理 | 每天上海时间 02:15 使用 ShedLock 数据库时间互斥。MyBatis 按批锁定会话并复核活跃状态、租约、待续跑审批、收件箱及对账围栏。已提交的会话级联清理之后回收无引用快照，删除时复核最近使用时间。配置、版本资产及脱敏汇总永久保留 | Maven 定向通过 `PgRetentionCleanupTest` 和 `RetentionJobIntegrationTest` 共 3 项。PG 真库覆盖级联、快照的两类引用、并发占用与刷新、严格时间阈值、幂等重跑及锁竞争 |
 | 2026-12-07 | M3-5 探针、监控与排空 | Actuator 独立端口只读暴露健康与指标，健康响应只显示状态。存活仅绑定进程状态，就绪同时校验接流状态与 PG。运行时指标只含聚合值。停机排空本线程已推进的步骤并释放租约，两类 SSE 发送重连通知 | Maven 定向通过 `OperationsIntegrationTest`、`RetentionJobIntegrationTest` 与 `ServerIntegrationTest` 共 6 项，验证管理端口隔离、PG 池关闭与摘流、指标和双副本 SSE 重连 |
 | 2026-12-07 | M3-5 容器与 Helm 全量验收 | Temurin 17 JRE 镜像以 UID 10001 运行。Chart 默认 2 副本、HPA 2–6、PDB 1，通过 Downward API 注入 Pod 名称，SSE 入口关闭缓冲且读写超时 3600 秒。仅业务端口经 Ingress 路由，受信监控经 NetworkPolicy 直连管理端口 | 后端全量 `clean test` 通过 203 项，零编译警告、失败、错误或跳过，含有执行中步骤的双副本排空。前端 37 项测试与 Vite 构建通过。`-Pweb` 打包后仅服务 JAR 可执行，5 个 Web 文件与 dist 逐字节一致。`helm lint --strict` 和 3 组 `helm template` 通过，kubeconform 严格校验 Kubernetes 1.33 的 16 个资源。本机 arm64 容器以模拟 HRMS、隔离 PG/ES 和模型夹具验证只读根文件系统、双端口探针、指标、Vue 首页及 SIGTERM 停机。V1/V2/V3 与 Git 基线一致 |
+| 2026-12-07 | M4-1 确定拒绝结算 | 标准写工具收到已确认未执行的拒绝后，将 `effect/settled(failed)` 和脱敏工具结果同批提交。其他异常与冷恢复沿原键查单，未确认时继续保留围栏 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-testkit -am test` 通过，覆盖拒绝无需查单、无未知围栏及既有端到端回归 |
+| 2026-12-07 | M4-1 HTTP 适配与自检 | HTTP 模式自动装配可信来源与可配置路由。身份、下属及 HRBP 范围统一走 SPI。Apache HttpClient 5 显式关闭重试和重定向，Resilience4j 隔离读、写及查单。确定未落单须有明确 `effect=none` 及约定业务码 | Maven 定向通过 `HttpHrmsIntegrationTest`、`EffectRuntimeTest` 和 `PortalEntryIntegrationTest`，覆盖四角色权限、身份及幂等键、响应体超时、熔断恢复、原键查单和结果未决围栏 |
+| 2026-12-07 | M4-1 真实模型验收 | DeepSeek 官方 `deepseek-flash` 非思考模式，Embedding 使用本机夹具。外发范围限经授权的合成制度、虚构档案及申请，无完整敏感字段或薪资金额 | `DeepSeekAcceptance` 通过，真实 PG 与 ES7 验证制度引用、员工与经理行列权限、L4 固定摘要及本人解密、PARKED 审批与锁定修订续跑、Trace 快照。`cost/ledger` 与 `cost_daily` 一致，输入 26,654 Token，输出 2,210 Token。运行时精确密钥扫描通过 |
+| 2026-12-07 | M4-1 全量验收 | 交付经确认的内部 REST 契约及自检套件，真实业务端点待对接方提供。Helm 从可选 Secret 注入服务令牌，真实模型用例显式门控 | 无真实凭证时 `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 通过 206 项，零编译警告、失败、错误及跳过。前端 37 项测试与 Vite 构建通过。`-Pweb` 生成单个可执行 JAR，5 个静态文件逐字节匹配。HTTP 模式 Helm 渲染的 6 项资源通过 Kubernetes 1.33 严格校验。`git grep`、工作区、验收日志和 11 个 JAR 的密钥扫描均通过 |

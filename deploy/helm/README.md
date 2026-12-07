@@ -9,7 +9,7 @@ mvn -B -ntp -Pweb -DskipTests package
 docker build -t hrms-astra:0.1.0-SNAPSHOT .
 ```
 
-部署时在站点 values 中设置镜像仓库与标签、PostgreSQL、ES7、模型网关、HRMS 和入口域名。`existingSecret` 指向同命名空间中的 Secret，包含 `PG_PASSWORD`、`LLM_API_KEY` 和 `ASTRA_DETAILS_AES_KEY`。所有副本共享同一个 Base64 编码的 32 字节 AES 密钥。默认使用 mock HRMS，真实网关适配由 M4 交付。身份由可信 HRMS 接入层提供，生产 Ingress 应位于该信任边界内。
+部署时在站点 values 中设置镜像仓库与标签、PostgreSQL、ES7、模型网关、HRMS 和入口域名。`existingSecret` 指向同命名空间中的 Secret，包含 `PG_PASSWORD`、`LLM_API_KEY` 和 `ASTRA_DETAILS_AES_KEY`。所有副本共享同一个 Base64 编码的 32 字节 AES 密钥。默认使用 mock HRMS。`hrms.mode=http` 启用[标准 REST 适配契约](../../docs/hrms-http-integration.md)，需要服务鉴权时在同一 Secret 添加 `HRMS_SERVICE_TOKEN`。身份由可信 HRMS 接入层提供，生产 Ingress 应位于该信任边界内。
 
 ```sh
 helm lint deploy/helm

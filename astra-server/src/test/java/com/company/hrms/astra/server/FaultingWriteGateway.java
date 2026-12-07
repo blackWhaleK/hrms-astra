@@ -2,6 +2,7 @@ package com.company.hrms.astra.server;
 
 import com.company.hrms.astra.hr.gateway.MockHrmsGateway;
 import com.company.hrms.astra.spi.hrms.HrmsGateway;
+import com.company.hrms.astra.spi.scope.DataScope;
 import com.company.hrms.astra.store.pg.mapper.MockHrmsDataMapper;
 import com.company.hrms.astra.store.pg.mapper.MockHrmsOrganizationMapper;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -30,6 +31,7 @@ final class FaultingWriteGateway implements HrmsGateway {
 
     @Override public Optional<Identity> getIdentity(String rlzyId) { return delegate.getIdentity(rlzyId); }
     @Override public Set<String> listSubordinateRlzyIds(String rlzyId) { return delegate.listSubordinateRlzyIds(rlzyId); }
+    @Override public DataScope.DeptSet hrbpScope(String rlzyId) { return delegate.hrbpScope(rlzyId); }
     @Override public JsonNode read(ReadRequest request) { return delegate.read(request); }
 
     @Override

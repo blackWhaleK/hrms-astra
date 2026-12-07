@@ -94,6 +94,14 @@ spec:
               value: {{ .Values.hrms.baseUrl | quote }}
             - name: HRMS_ALLOWED_HOSTS
               value: {{ .Values.hrms.allowedHosts | quote }}
+            - name: HRMS_SERVICE_AUTH_HEADER
+              value: {{ .Values.hrms.authHeader | quote }}
+            - name: HRMS_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret | quote }}
+                  key: HRMS_SERVICE_TOKEN
+                  optional: true
             - name: ASTRA_ADMIN_IDS
               value: {{ .Values.adminRlzyIds | quote }}
             - name: ASTRA_RETENTION_DAYS

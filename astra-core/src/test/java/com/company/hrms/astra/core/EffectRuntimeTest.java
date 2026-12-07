@@ -1,5 +1,7 @@
 package com.company.hrms.astra.core;
 
+import com.company.hrms.astra.protocol.Aes256Gcm;
+import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.protocol.OpState;
 import com.company.hrms.astra.protocol.Trust;
 import com.company.hrms.astra.spi.hrms.HrmsGateway;
@@ -18,6 +20,42 @@ import static com.company.hrms.astra.protocol.EventTypes.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class EffectRuntimeTest {
+    @Test
+    void settlesConfirmedRejectionWithoutLookupOrUnknownFence() {
+        var journal = RevisionPinResolverTest.journal();
+        open(journal);
+        var gateway = new Gateway();
+        var service = new DecisionService(journal, request -> Optional.of(route()), Clock.systemUTC());
+        var runtime = new EffectRuntime(journal, gateway, service);
+        var write = new AgentRevision.Tool(tool(false, args -> {
+            assertThat(journal.load().state().effects()).containsKey(args.effectId());
+            throw HrmsGateway.rejectedWrite(ErrorCode.E_FORBIDDEN);
+        }), HrmsGateway.WriteOperation.LEAVE_APPLY);
+        var invocation = new ToolExecution(write, "call", CoreJson.object(), new ToolExecution.Target("RL01", "args"));
+
+        var execution = runtime.execute(invocation);
+        assertThat(execution.outcome()).isEqualTo(EffectRuntime.Outcome.FAILED);
+        assertThat(execution.errorCode()).isEqualTo(ErrorCode.E_FORBIDDEN);
+        journal.update(batch -> {
+            runtime.settle(batch, invocation, execution);
+            new ToolResults(new Aes256Gcm(new byte[32])).complete(batch, invocation, execution);
+            return null;
+        });
+
+        var snapshot = journal.load();
+        assertThat(snapshot.events()).anySatisfy(row -> {
+            assertThat(row.event().type()).isEqualTo(TOOL_RESULT);
+            assertThat(row.event().data().path("errorCode").asText()).isEqualTo("E_FORBIDDEN");
+        });
+        assertThat(snapshot.events()).anySatisfy(row -> {
+            assertThat(row.event().type()).isEqualTo(EFFECT_SETTLED);
+            assertThat(row.event().data().path("outcome").asText()).isEqualTo("failed");
+        });
+        assertThat(gateway.lookup).isNull();
+        assertThat(snapshot.state().decisions()).isEmpty();
+        assertThat(UncertainEffectFence.blocked(snapshot.state(), invocation)).isFalse();
+    }
+
     @Test
     void commitsIntentBeforeWriteAndFencesUnknownUntilReadVerification() {
         var journal = RevisionPinResolverTest.journal();

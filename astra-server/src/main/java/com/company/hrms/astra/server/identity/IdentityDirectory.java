@@ -1,9 +1,6 @@
 package com.company.hrms.astra.server.identity;
 
-import com.company.hrms.astra.hr.gateway.MockHrmsGateway;
 import com.company.hrms.astra.protocol.Actor;
-import com.company.hrms.astra.protocol.AstraException;
-import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.spi.hrms.HrmsGateway;
 import com.company.hrms.astra.spi.scope.DataScope;
 import com.github.benmanes.caffeine.cache.Cache;
@@ -54,11 +51,7 @@ public final class IdentityDirectory {
             return new DataScope.All();
         }
         if (actor.roles().contains("HRBP")) {
-            if (gateway instanceof MockHrmsGateway mock) {
-                return mock.scopeFor(actor.rlzyId());
-            }
-            // HRBP 必须具备可信管辖表，不能以其员工部门冒充授权部门。
-            throw new AstraException(ErrorCode.E_SEAM_MISSING, "HRBP 数据范围不可用");
+            return gateway.hrbpScope(actor.rlzyId());
         }
         if (actor.roles().contains("MANAGER")) {
             return new DataScope.Subordinates(actor.rlzyId(), gateway.listSubordinateRlzyIds(actor.rlzyId()));

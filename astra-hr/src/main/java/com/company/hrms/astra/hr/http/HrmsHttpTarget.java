@@ -69,12 +69,8 @@ final class HrmsHttpTarget {
     }
 
     URI resolve(Route route, ToolInvocation invocation) {
-        var uri = UriComponentsBuilder.newInstance().scheme(base.getScheme()).host(base.getHost()).port(base.getPort());
+        var uri = baseUri();
         var parameters = new LinkedHashMap<String, String>();
-        String prefix = base.getPath();
-        if (prefix != null && !prefix.isEmpty()) {
-            uri.path(prefix.endsWith("/") ? prefix.substring(0, prefix.length() - 1) : prefix);
-        }
         for (String template : route.segments()) {
             String segment = HttpTemplate.render(template, invocation);
             requireSafeSegment(segment);
@@ -86,15 +82,40 @@ final class HrmsHttpTarget {
         }
         route.query().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry ->
                 uri.queryParam(entry.getKey(), variable(parameters, HttpTemplate.render(entry.getValue(), invocation))));
+        return resolve(uri, parameters);
+    }
+
+    URI resolve(String path, Map<String, String> query) {
+        var uri = baseUri().path(path);
+        var parameters = new LinkedHashMap<String, String>();
+        query.forEach((key, value) -> uri.queryParam(key, variable(parameters, value)));
+        return resolve(uri, parameters);
+    }
+
+    private UriComponentsBuilder baseUri() {
+        var uri = UriComponentsBuilder.newInstance().scheme(base.getScheme()).host(base.getHost()).port(base.getPort());
+        String prefix = base.getPath();
+        if (prefix != null && !prefix.isEmpty()) {
+            uri.path(prefix.endsWith("/") ? prefix.substring(0, prefix.length() - 1) : prefix);
+        }
+        return uri;
+    }
+
+    private URI resolve(UriComponentsBuilder uri, Map<String, String> parameters) {
         URI result = uri.encode().buildAndExpand(parameters).toUri();
         requireAllowed(result);
         return result;
     }
 
     static String testPathPrefix(String path) {
-        SpiChecks.require(path != null && path.matches("/[A-Za-z0-9_.~-]+(?:/[A-Za-z0-9_.~-]+)*/?")
-                && !DOT_SEGMENT.matcher(path).find(), "hrms.testPathPrefixes");
+        configuredPath(path, "hrms.testPathPrefixes");
         return path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+    }
+
+    static String configuredPath(String path, String field) {
+        SpiChecks.require(path != null && path.matches("/[A-Za-z0-9_.~-]+(?:/[A-Za-z0-9_.~-]+)*/?")
+                && !DOT_SEGMENT.matcher(path).find(), field);
+        return path;
     }
 
     boolean allowsTestPath(URI resolved, List<String> prefixes) {

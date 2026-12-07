@@ -54,6 +54,7 @@ hrms:
   mode: mock
   baseUrl: https://hrms-api.example.invalid
   allowedHosts: hrms-api.example.invalid
+  authHeader: Authorization
 adminRlzyIds: RL000001
 
 retention:
