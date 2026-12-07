@@ -1,5 +1,6 @@
 package com.company.hrms.astra.hr.http;
 
+import com.company.hrms.astra.core.ToolGate;
 import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.protocol.Trust;
@@ -23,6 +24,7 @@ import org.springframework.web.client.RestClientException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -36,9 +38,16 @@ public final class DeclarativeHttpToolExecutor {
 
     private final HrmsHttpTarget target;
     private final RestClient client;
+    private final List<String> testPathPrefixes;
 
     public DeclarativeHttpToolExecutor(URI base, Set<String> allowedHosts, Duration timeout) {
+        this(base, allowedHosts, timeout, List.of());
+    }
+
+    public DeclarativeHttpToolExecutor(URI base, Set<String> allowedHosts, Duration timeout, List<String> testPathPrefixes) {
         target = new HrmsHttpTarget(base, allowedHosts);
+        this.testPathPrefixes = SpiChecks.list(testPathPrefixes, "hrms.testPathPrefixes").stream()
+                .map(HrmsHttpTarget::testPathPrefix).toList();
         // 无论上游返回何种 Location，客户端都不会向第二个地址发出请求。
         var transport = HttpClient.newBuilder().connectTimeout(timeout)
                 .followRedirects(HttpClient.Redirect.NEVER).build();
@@ -48,6 +57,42 @@ public final class DeclarativeHttpToolExecutor {
     }
 
     public ToolDef bind(ToolSchema schema, ToolMeta meta, HttpToolSpec spec) {
+        var plan = compile(schema, meta, spec);
+        return new ToolDef(schema, meta, invocation -> {
+            // 沿用运行时副作用标识，确保同一写操作重试时下游能够幂等去重。
+            if (meta.outward() && invocation.effectId() == null) {
+                throw new AstraException(ErrorCode.E_FORBIDDEN, "声明式外部写工具缺少副作用标识");
+            }
+            return execute(plan, render(plan, invocation), invocation);
+        });
+    }
+
+    public Trial test(ToolDef definition, HttpToolSpec spec, ToolInvocation sample) {
+        var meta = definition.meta();
+        var plan = compile(definition.schema(), meta, spec);
+        if (plan.method() == HttpMethod.GET && meta.readOnly() && !meta.outward()
+                && !ToolGate.visible(definition, sample.actor())) {
+            throw new AstraException(ErrorCode.E_FORBIDDEN, "工具对当前试调身份不可用");
+        }
+        ToolGate.validate(definition.schema(), sample.arguments().toString());
+        var rendered = render(plan, sample);
+        if (plan.method() != HttpMethod.GET || !meta.readOnly() || meta.outward()) {
+            // 写操作只组装请求供检查。试调入口永远不会进入 HTTP 传输。
+            return new Trial("OFFLINE", rendered.uri().getRawPath(), rendered.uri().getRawQuery(),
+                    rendered.body(), plan.summary() == null ? null : HttpTemplate.render(plan.summary(), sample), null);
+        }
+        if (!target.allowsTestPath(rendered.uri(), testPathPrefixes)) {
+            throw new AstraException(ErrorCode.E_FORBIDDEN, "该路由未获准在线试调");
+        }
+        var result = execute(plan, rendered, sample);
+        return new Trial("ONLINE", null, null, null, null, result.summaryText());
+    }
+
+    /** 离线模板渲染或经过正式响应投影后的在线试调结果。 */
+    public record Trial(String mode, String path, String query, JsonNode body, String summary, String projectedResult) {
+    }
+
+    private Plan compile(ToolSchema schema, ToolMeta meta, HttpToolSpec spec) {
         SpiChecks.require(schema.name().startsWith(PREFIX) && schema.name().length() > PREFIX.length(), "toolName");
         HttpMethod method = method(spec.method());
         if (meta.destructive() || meta.sensitivity() == Sensitivity.L4
@@ -64,14 +109,8 @@ public final class DeclarativeHttpToolExecutor {
         if (spec.summaryTemplate() != null) {
             HttpTemplate.validate(spec.summaryTemplate(), inputSchema);
         }
-        var plan = new Plan(method, target.compile(spec, inputSchema), body, HttpResponseProjection.from(spec));
-        return new ToolDef(schema, meta, invocation -> {
-            // 沿用运行时副作用标识，确保同一写操作重试时下游能够幂等去重。
-            if (meta.outward() && invocation.effectId() == null) {
-                throw new AstraException(ErrorCode.E_FORBIDDEN, "声明式外部写工具缺少副作用标识");
-            }
-            return execute(plan, invocation);
-        });
+        return new Plan(method, target.compile(spec, inputSchema), body, HttpResponseProjection.from(spec),
+                spec.summaryTemplate());
     }
 
     private static HttpMethod method(String name) {
@@ -82,18 +121,25 @@ public final class DeclarativeHttpToolExecutor {
         };
     }
 
-    private ToolResult execute(Plan plan, ToolInvocation invocation) {
-        var request = client.method(plan.method()).uri(target.resolve(plan.route(), invocation))
+    private Rendered render(Plan plan, ToolInvocation invocation) {
+        JsonNode body = null;
+        if (plan.body() != null && !plan.body().isNull()) {
+            body = HttpTemplate.renderBody(plan.body(), invocation);
+            if (body instanceof ObjectNode object && object.has(HrmsHttpTarget.IDENTITY_PARAM)) {
+                object.put(HrmsHttpTarget.IDENTITY_PARAM, invocation.actor().rlzyId());
+            }
+        }
+        return new Rendered(target.resolve(plan.route(), invocation), body);
+    }
+
+    private ToolResult execute(Plan plan, Rendered rendered, ToolInvocation invocation) {
+        var request = client.method(plan.method()).uri(rendered.uri())
                 .header(IDENTITY_HEADER, invocation.actor().rlzyId()).accept(MediaType.APPLICATION_JSON);
         if (invocation.effectId() != null) {
             request.header(IDEMPOTENCY_HEADER, invocation.effectId());
         }
-        if (plan.body() != null && !plan.body().isNull()) {
-            var body = HttpTemplate.renderBody(plan.body(), invocation);
-            if (body instanceof ObjectNode object && object.has(HrmsHttpTarget.IDENTITY_PARAM)) {
-                object.put(HrmsHttpTarget.IDENTITY_PARAM, invocation.actor().rlzyId());
-            }
-            request.contentType(MediaType.APPLICATION_JSON).body(body);
+        if (rendered.body() != null) {
+            request.contentType(MediaType.APPLICATION_JSON).body(rendered.body());
         }
         try {
             var document = request.exchange((outgoing, response) -> {
@@ -113,7 +159,10 @@ public final class DeclarativeHttpToolExecutor {
         }
     }
 
+    private record Rendered(URI uri, JsonNode body) {
+    }
+
     private record Plan(HttpMethod method, HrmsHttpTarget.Route route, JsonNode body,
-                        HttpResponseProjection projection) {
+                        HttpResponseProjection projection, String summary) {
     }
 }

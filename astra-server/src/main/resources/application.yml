@@ -34,6 +34,7 @@ astra:
     mode: ${ASTRA_HRMS_MODE:mock}
     base-url: ${HRMS_API_BASE_URL:http://hrms-api.internal.company.com}
     allowed-hosts: ${HRMS_ALLOWED_HOSTS:hrms-api.internal.company.com,localhost}
+    test-path-prefixes: ${HRMS_TEST_PATH_PREFIXES:/internal/api}
     timeout-ms: 10000
   es7:
     uris: ${ES7_URIS:http://localhost:9200}

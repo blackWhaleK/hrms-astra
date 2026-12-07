@@ -5,6 +5,8 @@ import com.company.hrms.astra.ledger.LedgerSnapshot;
 import com.company.hrms.astra.ledger.PreparedAppend;
 import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.protocol.ErrorCode;
+import com.company.hrms.astra.protocol.EventTypes;
+import com.company.hrms.astra.store.pg.mapper.AdminReportMapper;
 import com.company.hrms.astra.store.pg.mapper.ApprovalMapper;
 import com.company.hrms.astra.store.pg.mapper.DecisionIndexMapper;
 import com.company.hrms.astra.store.pg.mapper.EventMapper;
@@ -34,6 +36,7 @@ public final class PgEventStore implements EventStore {
     private final PgEventStore coordinator;
     private final PgSessionRows sessions;
     private final PgEventRows events;
+    private final AdminReportMapper reports;
     private final PgRegisterRows registers;
     private final PgDecisionRows decisions;
     private final PgNotifications notifications;
@@ -52,6 +55,7 @@ public final class PgEventStore implements EventStore {
         leases = sqlSession.getMapper(WriterLeaseMapper.class);
         sessions = new PgSessionRows(sqlSession.getMapper(SessionMapper.class));
         events = new PgEventRows(sqlSession.getMapper(EventMapper.class), sqlSession.getMapper(InboxCommandMapper.class));
+        reports = sqlSession.getMapper(AdminReportMapper.class);
         registers = new PgRegisterRows(sqlSession.getMapper(RegisterMapper.class));
         decisions = new PgDecisionRows(sqlSession.getMapper(DecisionIndexMapper.class),
                 new PgReconciliationAudit(sqlSession.getMapper(ApprovalMapper.class)));
@@ -101,6 +105,11 @@ public final class PgEventStore implements EventStore {
 
         // 数据库投影均在预演成功后写入。任一步失败即回滚同批事件和链头。
         prepared.rows().forEach(events::append);
+        if (prepared.rows().stream().anyMatch(row -> EventTypes.TURN_START.equals(row.event().type())
+                || EventTypes.COST_LEDGER.equals(row.event().type()))) {
+            // 同一链头区间最多提交一次，租约失败时账本及增量用量共同回滚。
+            reports.projectUsage(key, batch.expectedSeq(), prepared.head().seq());
+        }
         registers.sync(previous.state(), prepared.state());
         boolean approvalsChanged = decisions.sync(previous.state(), prepared.state());
         sessions.advance(locked, prepared);

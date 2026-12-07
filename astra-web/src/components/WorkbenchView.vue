@@ -1,16 +1,37 @@
 <script setup>
-const cards = [
-  { name: '助手与提示词', detail: '管理 Agent、提示词和发布版本' },
-  { name: '插件与工具', detail: '管理插件、声明式工具和 Skill' },
-  { name: '审批与对账', detail: '管理审批组、路由规则和未知结果对账' },
-]
+import { computed, onScopeDispose } from 'vue'
+import { ADMIN_SECTIONS, adminHref } from '../admin.js'
+import { createApi } from '../api.js'
+import CatalogPanel from './admin/CatalogPanel.vue'
+import PluginPanel from './admin/PluginPanel.vue'
+import PolicyPanel from './admin/PolicyPanel.vue'
+import ApprovalConfigPanel from './admin/ApprovalConfigPanel.vue'
+import ReconcilePanel from './admin/ReconcilePanel.vue'
+import ReportPanel from './admin/ReportPanel.vue'
+import '../admin.css'
+
+const props = defineProps({
+  rlzyId: { type: String, required: true },
+  section: { type: String, required: true },
+})
+const request = createApi(props.rlzyId)
+const lifetime = new AbortController()
+const api = (path, options = {}) => request(path, { ...options, signal: options.signal ?? lifetime.signal })
+onScopeDispose(() => lifetime.abort())
+const versioned = computed(() => ['agents', 'skills', 'tools'].includes(props.section))
 </script>
 
 <template>
-  <ul class="admin-grid">
-    <li v-for="card in cards" :key="card.name" class="surface">
-      <h2>{{ card.name }}</h2>
-      <p>{{ card.detail }}</p>
-    </li>
-  </ul>
+  <div class="admin">
+    <nav class="admin-nav surface" aria-label="管理后台导航">
+      <a v-for="[key, label] in ADMIN_SECTIONS" :key="key" :href="adminHref(key)"
+         :aria-current="section === key ? 'page' : undefined">{{ label }}</a>
+    </nav>
+    <CatalogPanel v-if="versioned" :key="section" :type="section" :api="api" />
+    <PluginPanel v-else-if="section === 'plugins'" :api="api" />
+    <PolicyPanel v-else-if="section === 'policies'" :api="api" />
+    <ApprovalConfigPanel v-else-if="section === 'approval'" :api="api" />
+    <ReconcilePanel v-else-if="section === 'reconcile'" :api="api" />
+    <ReportPanel v-else :key="section" :type="section" :api="api" />
+  </div>
 </template>

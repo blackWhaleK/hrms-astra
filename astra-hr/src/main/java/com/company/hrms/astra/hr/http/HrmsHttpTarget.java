@@ -91,6 +91,25 @@ final class HrmsHttpTarget {
         return result;
     }
 
+    static String testPathPrefix(String path) {
+        SpiChecks.require(path != null && path.matches("/[A-Za-z0-9_.~-]+(?:/[A-Za-z0-9_.~-]+)*/?")
+                && !DOT_SEGMENT.matcher(path).find(), "hrms.testPathPrefixes");
+        return path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+    }
+
+    boolean allowsTestPath(URI resolved, List<String> prefixes) {
+        String basePath = base.getPath();
+        String root = basePath.endsWith("/") ? basePath.substring(0, basePath.length() - 1) : basePath;
+        String raw = resolved.getRawPath();
+        String path = resolved.getPath();
+        // 路由授权按段匹配。拒绝代理可能二次解码或按矩阵参数处理的路径分隔符。
+        if (raw.toLowerCase(Locale.ROOT).contains("%2f") || path.contains(";") || !path.startsWith(root + "/")) {
+            return false;
+        }
+        String route = path.substring(root.length());
+        return prefixes.stream().anyMatch(prefix -> route.equals(prefix) || route.startsWith(prefix + "/"));
+    }
+
     private static String variable(Map<String, String> parameters, String value) {
         String variable = "value" + parameters.size();
         parameters.put(variable, value);

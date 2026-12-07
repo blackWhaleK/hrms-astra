@@ -1,8 +1,9 @@
 export class ApiError extends Error {
-  constructor(status, code, faultSeq) {
+  constructor(status, code, faultSeq, coverage) {
     super('请求失败 (' + status + ')')
     this.status = status
     this.code = code
+    if (status === 409 && Array.isArray(coverage)) this.missingCoverage = coverage
     if (status === 409 && code === 'E_LEDGER_INTEGRITY' && Number.isSafeInteger(faultSeq) && faultSeq > 0) {
       this.faultSeq = faultSeq
     }
@@ -19,9 +20,9 @@ export function createApi(rlzyId, request = fetch) {
     })
     if (!response.ok) {
       const failure = await response.json().catch(() => null)
-      throw new ApiError(response.status, failure?.code, failure?.detail?.faultSeq)
+      throw new ApiError(response.status, failure?.code, failure?.detail?.faultSeq, failure?.detail?.missingApprovalCoverage)
     }
-    return response.json()
+    return response.status === 204 ? null : response.json()
   }
 }
 

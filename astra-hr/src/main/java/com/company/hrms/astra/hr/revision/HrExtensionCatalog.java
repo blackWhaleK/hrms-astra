@@ -2,11 +2,16 @@ package com.company.hrms.astra.hr.revision;
 
 import com.company.hrms.astra.core.AgentRevision;
 import com.company.hrms.astra.core.AgentRevisionSource;
+import com.company.hrms.astra.core.PromptComposer;
 import com.company.hrms.astra.hr.http.DeclarativeHttpToolExecutor;
 import com.company.hrms.astra.hr.http.HttpToolSpec;
 import com.company.hrms.astra.protocol.Actor;
+import com.company.hrms.astra.protocol.AstraException;
+import com.company.hrms.astra.protocol.ErrorCode;
+import com.company.hrms.astra.protocol.Sha256;
 import com.company.hrms.astra.spi.SpiChecks;
 import com.company.hrms.astra.spi.plugin.AstraPlugin;
+import com.company.hrms.astra.spi.plugin.PluginDefinition;
 import com.company.hrms.astra.spi.prompt.PromptSection;
 import com.company.hrms.astra.spi.tool.ToolMeta;
 import com.company.hrms.astra.spi.tool.ToolSchema;
@@ -21,6 +26,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +68,83 @@ public final class HrExtensionCatalog implements AgentRevisionSource {
 
     public int publishAgent(AgentDraft draft, Publication publication) {
         return store.inApprovalConfigurationTransaction(() -> store.publishAgent(draft.agent(), freeze(draft, List.of()), publication));
+    }
+
+    public List<PluginDefinition> plugins() {
+        return tools.plugins();
+    }
+
+    public int publishManagedAgent(AgentDraft draft, Publication publication) {
+        return store.inApprovalConfigurationTransaction(() -> {
+            var spec = freeze(draft, List.of(), true);
+            return store.publishAgent(draft.agent(), revision -> {
+                var version = new AgentVersion(draft.agent().agentId(), revision, spec);
+                JsonNode frozen = sectionRows(PromptComposer.staticSections(load(version)));
+                return new AgentSpec(spec.model(), spec.persona(), snapshotHash(spec.promptHash(), frozen),
+                        spec.boundSkills(), spec.toolSnapshots(), spec.toolsetFingerprint(), frozen);
+            }, publication);
+        });
+    }
+
+    public AgentPreview preview(AgentDraft draft, Actor actor, Clock clock) {
+        return store.inApprovalConfigurationTransaction(() -> {
+            var spec = freeze(draft, List.of(), true);
+            String id = draft.agent().agentId();
+            var proposed = new AgentVersion(id, store.nextAgentRevision(id), spec);
+            var request = PromptComposer.preview(load(proposed), actor, clock);
+            return new AgentPreview(sectionRows(request.promptSections()), spec.toolSnapshots(), request.tools());
+        });
+    }
+
+    public AgentPreview historicalPreview(AgentVersion version) {
+        return new AgentPreview(sectionRows(PromptComposer.staticSections(load(version))), version.spec().toolSnapshots(), List.of());
+    }
+
+    /** 分段渲染与完整工具清单，预览另带示例角色首步披露 Schema。 */
+    public record AgentPreview(JsonNode promptSections, JsonNode toolSnapshots, List<ToolSchema> disclosedTools) {
+    }
+
+    private static JsonNode sectionRows(List<PromptSection> sections) {
+        var rows = JSON.createArrayNode();
+        for (var section : sections) {
+            rows.addObject().put("name", section.layer().sectionName()).put("source", section.source())
+                    .put("layer", section.layer().name()).put("revision", section.revision())
+                    .put("text", section.text()).put("sha256", sectionHash(section.text()));
+        }
+        return rows;
+    }
+
+    private static List<PromptSection> readSections(JsonNode rows) {
+        if (rows == null) {
+            return List.of();
+        }
+        var sections = new ArrayList<PromptSection>();
+        for (var row : rows) {
+            try {
+                var section = new PromptSection(PromptSection.Layer.valueOf(row.path("layer").asText()),
+                        row.path("source").textValue(), row.path("revision").textValue(), row.path("text").textValue());
+                if (section.layer() == PromptSection.Layer.RUNTIME_CONTEXT
+                        || !sectionHash(section.text()).equals(row.path("sha256").textValue())) {
+                    throw integrity("Agent 静态提示词段摘要不一致");
+                }
+                sections.add(section);
+            } catch (IllegalArgumentException cause) {
+                throw new AstraException(ErrorCode.E_LEDGER_INTEGRITY, "Agent 静态分段无效", Map.of(), cause);
+            }
+        }
+        return List.copyOf(sections);
+    }
+
+    // 新修订将静态分段（含顺序、来源和修订）纳入版本摘要，旧修订沿用原摘要。
+    private static String snapshotHash(String bindingHash, JsonNode frozen) {
+        if (frozen == null) {
+            return bindingHash;
+        }
+        return hash(JSON.createObjectNode().put("bindings", bindingHash).set("sections", frozen));
+    }
+
+    private static String sectionHash(String text) {
+        return Sha256.hex(text.getBytes(StandardCharsets.UTF_8));
     }
 
     public void activateAgent(String agentId, int revision, String rlzyId) {
@@ -149,9 +233,17 @@ public final class HrExtensionCatalog implements AgentRevisionSource {
     }
 
     private AgentSpec freeze(AgentDraft draft, List<RevisionTools.Binding> additionalTools) {
+        return freeze(draft, additionalTools, false);
+    }
+
+    private AgentSpec freeze(AgentDraft draft, List<RevisionTools.Binding> additionalTools, boolean strict) {
         var bindings = new ArrayList<RevisionTools.Binding>();
         for (String name : draft.tools()) {
-            tools.current(name).ifPresent(bindings::add);
+            var binding = tools.current(name);
+            if (strict && binding.isEmpty()) {
+                throw RevisionTools.missing();
+            }
+            binding.ifPresent(bindings::add);
         }
         bindings.addAll(additionalTools);
         var boundSkills = JSON.createArrayNode();
@@ -178,13 +270,15 @@ public final class HrExtensionCatalog implements AgentRevisionSource {
         snapshots.forEach(snapshot -> bindings.add(tools.pinned(snapshot)));
         var skills = loadSkills(spec.boundSkills());
         var sections = tools.sections(bindings);
-        if (!promptHash(spec.persona(), sections, spec.boundSkills()).equals(spec.promptHash())) {
+        String bindingHash = promptHash(spec.persona(), sections, spec.boundSkills());
+        if (!snapshotHash(bindingHash, spec.staticSections()).equals(spec.promptHash())) {
             throw integrity("Agent 静态提示词摘要不一致");
         }
         var model = spec.model();
         return new AgentRevision(new AgentRevision.Key(version.agentId(), version.revision()),
                 new AgentRevision.Model(model.primaryModel(), model.streaming(), model.maxSteps()), spec.persona(),
-                new AgentRevision.Catalog(bindings.stream().map(RevisionTools.Binding::runtimeTool).toList(), sections, skills));
+                new AgentRevision.Catalog(bindings.stream().map(RevisionTools.Binding::runtimeTool).toList(), sections, skills),
+                readSections(spec.staticSections()));
     }
 
     private List<AgentRevision.Skill> loadSkills(JsonNode bindings) {

@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import java.util.UUID;
+import java.util.function.Consumer;
 
 final class PgTestDatabase implements AutoCloseable {
     private static final String DEFAULT_URL = "jdbc:postgresql://localhost:5432/hrms_astra";
@@ -24,6 +25,14 @@ final class PgTestDatabase implements AutoCloseable {
     }
 
     PgTestDatabase(boolean upgradeFromV1) {
+        this(upgradeFromV1, null);
+    }
+
+    PgTestDatabase(Consumer<JdbcClient> v2Seed) {
+        this(false, v2Seed);
+    }
+
+    private PgTestDatabase(boolean upgradeFromV1, Consumer<JdbcClient> v2Seed) {
         String schema = "astra_it_" + UUID.randomUUID().toString().replace("-", "");
         dataSource = new PGSimpleDataSource();
         var environment = System.getenv();
@@ -37,6 +46,10 @@ final class PgTestDatabase implements AutoCloseable {
             configuration.target("1").load().migrate();
             JdbcClient.create(dataSource).sql("INSERT INTO plugin_states (plugin_id, updated_by) VALUES ('existing', 'test')")
                     .update();
+        }
+        if (v2Seed != null) {
+            configuration.target("2").load().migrate();
+            v2Seed.accept(JdbcClient.create(dataSource));
         }
         flyway = configuration.target("latest").load();
         try {

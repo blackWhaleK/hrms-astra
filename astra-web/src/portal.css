@@ -159,15 +159,9 @@ h1, h2, p { margin: 0; }
 .surface h2 { font-size: 1.12rem; }
 .section-note { color: var(--muted); font-size: .84rem; }
 .surface { background: #fff; border: 1px solid var(--border); border-radius: 13px; }
-.admin-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
-  gap: 16px;
-}
-.empty, .admin-grid li { padding: 22px; color: var(--muted); }
-.empty h2, .admin-grid h2 { color: var(--text); }
-.empty p, .admin-grid p { margin-top: 8px; }
-.admin-grid { list-style: none; padding: 0; margin: 0; }
+.empty { padding: 22px; color: var(--muted); }
+.empty h2 { color: var(--text); }
+.empty p { margin-top: 8px; }
 .access-state { max-width: 530px; padding: 30px; }
 .access-state h1 { font-size: 1.55rem; }
 .access-state p { margin-top: 8px; color: var(--muted); }

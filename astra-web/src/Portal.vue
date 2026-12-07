@@ -1,19 +1,20 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, defineAsyncComponent } from 'vue'
 import ChatView from './components/ChatView.vue'
 import ApprovalsView from './components/ApprovalsView.vue'
 import IdentitySelect from './components/IdentitySelect.vue'
 import TraceView from './components/TraceView.vue'
-import WorkbenchView from './components/WorkbenchView.vue'
 import { usePortalIdentity } from './composables/usePortalIdentity.js'
 import { usePortalNavigation } from './composables/usePortalNavigation.js'
 import { newCommandId } from './commandId.js'
+
+const WorkbenchView = defineAsyncComponent(() => import('./components/WorkbenchView.vue'))
 
 const {
   embedded, profile, choices, status, streamStatus, pendingApprovals, switcherVisible, retry, selectIdentity,
   refreshPendingApprovals,
 } = usePortalIdentity()
-const { views, activeView, selection, traceSessionKey, clearSessionSelection } = usePortalNavigation(embedded, profile)
+const { views, activeView, selection, traceSessionKey, adminPage, clearSessionSelection } = usePortalNavigation(embedded, profile)
 const clientId = newCommandId()
 
 function switchIdentity(rlzyId) {
@@ -114,7 +115,10 @@ const streamLabel = computed(() => ({
             :session-key="traceSessionKey"
             :rlzy-id="profile.rlzy_id"
           />
-          <WorkbenchView v-else />
+          <WorkbenchView
+            v-else-if="activeView.key === 'admin' && !embedded && profile.roles?.includes('ADMIN')"
+            :key="profile.rlzy_id" :rlzy-id="profile.rlzy_id" :section="adminPage"
+          />
         </template>
 
         <section v-else class="surface access-state" aria-labelledby="access-title">

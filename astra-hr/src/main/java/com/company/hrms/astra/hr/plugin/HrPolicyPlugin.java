@@ -2,6 +2,10 @@ package com.company.hrms.astra.hr.plugin;
 
 import com.company.hrms.astra.search.es7.Es7PolicySearchService;
 import com.company.hrms.astra.search.es7.PolicySearchRequest;
+import com.company.hrms.astra.search.es7.PolicySearchHit;
+import com.company.hrms.astra.search.es7.PolicyDocument;
+import com.company.hrms.astra.store.pg.PgPolicyDocuments;
+import com.company.hrms.astra.store.pg.mapper.PolicyDocumentMapper.IndexedVersion;
 import com.company.hrms.astra.spi.plugin.AstraPlugin;
 import com.company.hrms.astra.spi.tool.Sensitivity;
 import com.company.hrms.astra.spi.tool.ToolDef;
@@ -10,6 +14,7 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.HashSet;
 
 import static com.company.hrms.astra.hr.plugin.HrReadTools.*;
 
@@ -18,6 +23,10 @@ public final class HrPolicyPlugin implements AstraPlugin {
     private final List<ToolDef> tools;
 
     public HrPolicyPlugin(Es7PolicySearchService policies) {
+        this(policies, null);
+    }
+
+    public HrPolicyPlugin(Es7PolicySearchService policies, PgPolicyDocuments documents) {
         Objects.requireNonNull(policies);
         var definition = requiring(schema("hr_policy_search", "按关键词查询公司 HR 制度并返回出处",
                 QUERY, CATEGORY), QUERY);
@@ -27,7 +36,7 @@ public final class HrPolicyPlugin implements AstraPlugin {
             var request = new PolicySearchRequest(invocation.actor(), arguments.path(QUERY).textValue(),
                     category == null ? Set.of() : Set.of(category));
             var response = JsonNodeFactory.instance.arrayNode();
-            for (var hit : policies.search(request)) {
+            for (var hit : currentHits(policies.search(request), documents)) {
                 var chunk = hit.chunk();
                 var document = chunk.document();
                 response.addObject().put("doc_id", document.docId()).put("title", document.title())
@@ -36,6 +45,20 @@ public final class HrPolicyPlugin implements AstraPlugin {
             }
             return result(response);
         }));
+    }
+
+    private static List<PolicySearchHit> currentHits(List<PolicySearchHit> hits, PgPolicyDocuments documents) {
+        if (documents == null) {
+            return hits;
+        }
+        var ids = hits.stream().map(hit -> hit.chunk().document().docId()).distinct().toList();
+        var current = new HashSet<>(documents.indexedVersions(ids));
+        // ES 先裁剪角色。PG 再校验命中的确切版本与可见级别，拒绝仍留在旧索引中的正文。
+        return hits.stream().filter(hit -> isCurrent(hit.chunk().document(), current)).toList();
+    }
+
+    private static boolean isCurrent(PolicyDocument doc, Set<IndexedVersion> current) {
+        return current.contains(new IndexedVersion(doc.docId(), doc.version(), doc.visibility().name()));
     }
 
     @Override public String pluginId() { return "hrms.policy"; }

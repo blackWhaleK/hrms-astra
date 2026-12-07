@@ -48,7 +48,7 @@ class PolicySynchronizationTest {
             assertThat(jdbc.sql("SELECT COUNT(*) FROM policy_documents WHERE index_status = 'INDEXED'")
                     .query(Integer.class).single()).isEqualTo(8);
 
-            var tool = new HrPolicyPlugin(service).tools().get(0);
+            var tool = new HrPolicyPlugin(service, context.getBean(PgPolicyDocuments.class)).tools().get(0);
             var args = JsonNodeFactory.instance.objectNode().put("query", "编制报表").put("category", "organization");
             var employee = new Actor("RL000009", "员工", "D01", "部门", List.of("EMPLOYEE"));
             var hr = new Actor("RL000007", "人力资源伙伴", "D02", "部门", List.of("HRBP"));
@@ -62,6 +62,9 @@ class PolicySynchronizationTest {
                         raw_content = '# 编制报表口径' || CHR(10) || '以新版本口径为准。'
                     WHERE doc_id = 'mock-headcount'
                     """).update();
+            assertThat(service.search(new PolicySearchRequest(hr, "编制报表", Set.of("organization")))).isNotEmpty();
+            assertThat(tool.handler().execute(new ToolInvocation("s", hr, "c", args, null)).summaryText())
+                    .isEqualTo("[]");
             sync.synchronizePending();
             var hits = service.search(new PolicySearchRequest(hr, "编制报表", Set.of("organization")));
             assertThat(hits).hasSize(1);

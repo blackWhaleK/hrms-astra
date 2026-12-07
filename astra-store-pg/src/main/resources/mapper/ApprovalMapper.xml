@@ -172,7 +172,7 @@
             FROM approval_rules r JOIN approval_groups g ON g.group_id = r.group_id
             WHERE r.requester_dept_id IS NULL AND <include refid="usableRule"/>
         ), enabled_agents AS (
-            SELECT agent_id, active_revision FROM agents WHERE enabled
+            SELECT agent_id, active_revision FROM agents WHERE enabled AND active_revision > 0
         ), agent_tools AS (
             SELECT a.agent_id, snapshot.tool -&gt;&gt; 'name' AS tool_name
             FROM enabled_agents a JOIN agent_revisions r

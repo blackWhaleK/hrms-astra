@@ -2,6 +2,7 @@ package com.company.hrms.astra.store.pg;
 
 import com.company.hrms.astra.store.pg.mapper.PolicyDocumentMapper;
 import com.company.hrms.astra.store.pg.mapper.PolicyDocumentMapper.Document;
+import com.company.hrms.astra.store.pg.mapper.PolicyDocumentMapper.IndexedVersion;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -24,6 +25,10 @@ public final class PgPolicyDocuments {
 
     public List<String> pendingIds() {
         return mapper.pendingIds();
+    }
+
+    public List<IndexedVersion> indexedVersions(List<String> ids) {
+        return ids.isEmpty() ? List.of() : mapper.indexedVersions(ids);
     }
 
     public void synchronize(String docId, ToIntFunction<Document> index) {

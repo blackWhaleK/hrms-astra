@@ -103,6 +103,12 @@ class ServerIntegrationTest {
             assertThat(gateway.chat.get(1).toString()).contains("年假与调休管理办法", "000****0009", "请在界面查看")
                     .doesNotContain("net_pay", "gross_pay", "00000000009");
             verifyDetailsAndTrace(client, session);
+            var usage = client.get("/api/v1/admin/usage", ADMIN, 200);
+            assertThat(usage).hasSize(1);
+            assertThat(usage.at("/0/turnCount").asLong()).isEqualTo(1);
+            assertThat(usage.at("/0/inputTokens").asLong()).isEqualTo(64);
+            assertThat(usage.at("/0/outputTokens").asLong()).isEqualTo(14);
+            assertThat(client.get("/api/v1/admin/usage", EMPLOYEE, 403).path("code").asText()).isEqualTo("E_FORBIDDEN");
             verifyReplayAndCancellation(client, reader, session, result, gateway);
             verifyTraceTampering(client, session, key, JdbcClient.create(application.getBean(javax.sql.DataSource.class)));
         }
@@ -332,7 +338,7 @@ class ServerIntegrationTest {
         client.post(path, HRBP, answer(true, 1), 403);
         client.post(members, ADMIN, JSON.createObjectNode().put("rlzy_id", HRBP).toString(), 200);
 
-        publishNextRevision(application);
+        publishNextRevision(client);
         try (var stream = client.stream(leave.path(), leave.lastSeq(), null, ADMIN)) {
             assertThat(client.post(path, HRBP, answer(true, 1), 200).path("revision").asInt()).isEqualTo(2);
             assertThat(read(stream, lines -> contains(lines, "turn/end")).lines().toString())
@@ -341,15 +347,17 @@ class ServerIntegrationTest {
         client.post(path, HRBP, answer(true, 1), 409);
     }
 
-    private static void publishNextRevision(ApplicationContext application) {
-        var store = application.getBean(PgExtensionCatalog.class);
-        var catalog = application.getBean(HrExtensionCatalog.class);
-        var header = store.enabledAgents().stream().filter(agent -> SELF_SERVICE.equals(agent.agentId()))
-                .findFirst().orElseThrow();
-        var current = store.activeAgent(SELF_SERVICE).orElseThrow().spec();
-        var draft = new HrExtensionCatalog.AgentDraft(header, current.model(), "审批挂起期间发布的新角色",
-                List.of("hr_contact_update", "hr_leave_apply"), List.of());
-        assertThat(catalog.publishAgent(draft, new Publication(ADMIN, "验证回合锁定"))).isEqualTo(2);
+    private static void publishNextRevision(Api client) throws Exception {
+        String resource = "/api/v1/admin/agents/" + SELF_SERVICE;
+        var row = client.get(resource, ADMIN, 200);
+        var saved = client.put(resource + "/draft", ADMIN, """
+                {"expectedUpdatedAt":%s,"draft":{"persona":"审批挂起期间发布的新角色","primaryModel":"fixture-model",
+                 "maxSteps":8,"streaming":true,"tools":["hr_contact_update","hr_leave_apply"],"skills":[]}}
+                """.formatted(row.get("updatedAt")), 200);
+        var published = client.post(resource + "/publish", ADMIN, """
+                {"expectedUpdatedAt":%s,"changelog":"验证回合锁定"}
+                """.formatted(saved.get("updatedAt")), 200);
+        assertThat(published.path("activeRevision").asInt()).isEqualTo(2);
     }
 
     private static Submitted submit(Api client, String actor, String text) throws Exception {

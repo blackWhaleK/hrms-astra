@@ -26,13 +26,7 @@ public final class PolicyIndexSynchronizer {
         RuntimeException firstFailure = null;
         for (String docId : documents.pendingIds()) {
             try {
-                documents.synchronize(docId, source -> {
-                    var document = new PolicyDocument(source.docId(), source.title(), source.category(),
-                            PolicyDocument.Visibility.valueOf(source.visibility()), source.version());
-                    var chunks = chunker.split(document, source.rawContent());
-                    search.replaceDocument(document.docId(), chunks);
-                    return chunks.size();
-                });
+                synchronize(docId);
             } catch (RuntimeException cause) {
                 if (firstFailure == null) {
                     firstFailure = cause;
@@ -44,5 +38,15 @@ public final class PolicyIndexSynchronizer {
         if (firstFailure != null) {
             throw firstFailure;
         }
+    }
+
+    public void synchronize(String docId) {
+        documents.synchronize(docId, source -> {
+            var document = new PolicyDocument(source.docId(), source.title(), source.category(),
+                    PolicyDocument.Visibility.valueOf(source.visibility()), source.version());
+            var chunks = chunker.split(document, source.rawContent());
+            search.replaceDocument(document.docId(), chunks);
+            return chunks.size();
+        });
     }
 }

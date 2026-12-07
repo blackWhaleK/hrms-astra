@@ -78,9 +78,9 @@ public class HrRuntimeAutoConfiguration {
     }
 
     @Bean
-    @ConditionalOnBean(Es7PolicySearchService.class)
-    HrPolicyPlugin hrPolicyPlugin(Es7PolicySearchService search) {
-        return new HrPolicyPlugin(search);
+    @ConditionalOnBean({Es7PolicySearchService.class, PgPolicyDocuments.class})
+    HrPolicyPlugin hrPolicyPlugin(Es7PolicySearchService search, PgPolicyDocuments documents) {
+        return new HrPolicyPlugin(search, documents);
     }
 
     @Bean
@@ -106,7 +106,9 @@ public class HrRuntimeAutoConfiguration {
         var allowed = Arrays.stream(hosts.split(",")).map(String::strip).filter(host -> !host.isEmpty())
                 .collect(Collectors.toUnmodifiableSet());
         int timeout = environment.getProperty("astra.hrms.timeout-ms", Integer.class, DEFAULT_HTTP_TIMEOUT_MS);
-        return new DeclarativeHttpToolExecutor(base, allowed, Duration.ofMillis(timeout));
+        var testPrefixes = Arrays.stream(environment.getProperty("astra.hrms.test-path-prefixes", "").split(","))
+                .map(String::strip).filter(prefix -> !prefix.isEmpty()).toList();
+        return new DeclarativeHttpToolExecutor(base, allowed, Duration.ofMillis(timeout), testPrefixes);
     }
 
     @Bean

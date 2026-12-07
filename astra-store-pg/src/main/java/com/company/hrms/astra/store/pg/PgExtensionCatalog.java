@@ -17,6 +17,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.IntFunction;
 import java.util.function.Supplier;
 
 /** 线程安全的 PG 扩展目录。发布事务在所属配置行锁下分配新修订并切换指针。 */
@@ -111,8 +112,8 @@ public final class PgExtensionCatalog {
         approvals.changeExtension(() -> {
             requireRevision(mapper.setToolEnabled(toolName, enabled, rlzyId));
             if (enabled) {
-                var target = activeTool(toolName).orElseThrow(PgExtensionCatalog::missing);
-                requireDeclarativePolicy(target.toolName(), target.metaSpec(), target.httpSpec());
+                activeTool(toolName).ifPresent(target ->
+                        requireDeclarativePolicy(target.toolName(), target.metaSpec(), target.httpSpec()));
             }
             return null;
         });
@@ -142,14 +143,22 @@ public final class PgExtensionCatalog {
     }
 
     public int publishAgent(AgentHeader agent, AgentSpec spec, Publication publication) {
+        return publishAgent(agent, ignored -> spec, publication);
+    }
+
+    public int publishAgent(AgentHeader agent, IntFunction<AgentSpec> snapshot, Publication publication) {
         return approvals.changeExtension(() -> {
             mapper.ensureAgent(agent, publication.rlzyId());
             requireLocked(mapper.lockAgent(agent.agentId()));
             int revision = mapper.nextAgentRevision(agent.agentId());
-            mapper.insertAgent(agent.agentId(), revision, spec, publication);
+            mapper.insertAgent(agent.agentId(), revision, snapshot.apply(revision), publication);
             requireRevision(mapper.activateAgent(agent.agentId(), revision, publication.rlzyId()));
             return revision;
         });
+    }
+
+    public int nextAgentRevision(String agentId) {
+        return mapper.nextAgentRevision(agentId);
     }
 
     public Optional<AgentVersion> activeAgent(String agentId) {
@@ -268,7 +277,7 @@ public final class PgExtensionCatalog {
 
     /** 代理发布所需的完整静态快照，防御性复制两个 JSON 列。 */
     public record AgentSpec(ModelSettings model, String persona, String promptHash,
-                            JsonNode boundSkills, JsonNode toolSnapshots, String toolsetFingerprint) {
+                            JsonNode boundSkills, JsonNode toolSnapshots, String toolsetFingerprint, JsonNode staticSections) {
         public AgentSpec {
             SpiChecks.require(model != null, "agent.model");
             SpiChecks.text(persona, "agent.persona");
@@ -278,8 +287,18 @@ public final class PgExtensionCatalog {
             SpiChecks.require(toolSnapshots != null && toolSnapshots.isArray(), "agent.toolSnapshots");
             boundSkills = SpiChecks.json(boundSkills, "agent.boundSkills");
             toolSnapshots = SpiChecks.json(toolSnapshots, "agent.toolSnapshots");
+            if (staticSections != null) {
+                SpiChecks.require(staticSections.isArray(), "agent.staticSections");
+                staticSections = staticSections.deepCopy();
+            }
         }
 
+        public AgentSpec(ModelSettings model, String persona, String promptHash,
+                         JsonNode boundSkills, JsonNode toolSnapshots, String toolsetFingerprint) {
+            this(model, persona, promptHash, boundSkills, toolSnapshots, toolsetFingerprint, null);
+        }
+
+        @Override public JsonNode staticSections() { return staticSections == null ? null : staticSections.deepCopy(); }
         @Override public JsonNode boundSkills() { return boundSkills.deepCopy(); }
         @Override public JsonNode toolSnapshots() { return toolSnapshots.deepCopy(); }
     }

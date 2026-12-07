@@ -68,7 +68,7 @@ public final class PgApprovalStore implements ApprovalRouter {
                 validateCoverage();
             }
             audit(rlzyId, create ? Operation.CREATE : Operation.UPDATE, GROUP_TARGET, group.groupId(),
-                    JSON.valueToTree(group));
+                    JSON.createObjectNode().put("enabled", group.enabled()));
             notifications.approvalsChanged();
             return group;
         });

@@ -3,6 +3,7 @@ package com.company.hrms.astra.server.web;
 import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.server.identity.RlzyIdentityFilter;
+import com.company.hrms.astra.server.admin.AdminCatalog;
 import com.company.hrms.astra.store.pg.approval.PgApprovalStore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.servlet.http.HttpServletRequest;
@@ -39,6 +40,12 @@ public final class ApiErrors {
         }
         if (failure.detail().containsKey(PgApprovalStore.MISSING_RESOURCE)) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(report(request, code, "审批配置不存在"));
+        }
+        if (failure.detail().containsKey(AdminCatalog.MISSING)) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(report(request, code, "管理资源不存在"));
+        }
+        if (failure.detail().containsKey(AdminCatalog.STALE)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(report(request, code, "配置已更新，请刷新后重试"));
         }
         var status = switch (code) {
             case E_RELATION, E_UNKNOWN_EVENT -> HttpStatus.BAD_REQUEST;

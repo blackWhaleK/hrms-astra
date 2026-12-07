@@ -1,5 +1,6 @@
 import { computed, onMounted, onUnmounted, ref, watchEffect } from 'vue'
 import { availableViews, resolveView } from '../portal.js'
+import { adminHref, adminSection } from '../admin.js'
 import { chatHref, chatSelection, traceHref, traceSelection } from '../sessionRoutes.js'
 
 export function usePortalNavigation(embedded, profile) {
@@ -8,6 +9,7 @@ export function usePortalNavigation(embedded, profile) {
   const activeView = computed(() => resolveView(hash.value, views.value))
   const selection = computed(() => chatSelection(hash.value))
   const traceSessionKey = computed(() => traceSelection(hash.value))
+  const adminPage = computed(() => activeView.value.key === 'admin' ? adminSection(hash.value) : '')
 
   function updateHash() {
     hash.value = window.location.hash
@@ -28,6 +30,7 @@ export function usePortalNavigation(embedded, profile) {
   function canonicalHash(view) {
     if (view === 'chat') return chatHref(selection.value)
     if (view === 'trace') return traceHref(traceSessionKey.value)
+    if (view === 'admin') return adminHref(adminPage.value)
     return '#/' + view
   }
 
@@ -37,5 +40,5 @@ export function usePortalNavigation(embedded, profile) {
     updateHash()
   }
 
-  return { views, activeView, selection, traceSessionKey, clearSessionSelection }
+  return { views, activeView, selection, traceSessionKey, adminPage, clearSessionSelection }
 }

@@ -40,6 +40,6 @@ export function availableViews(embedded, roles = []) {
 export function resolveView(hash, views) {
   return views.find(view => {
     const root = '#/' + view.key
-    return root === hash || ((view.key === 'chat' || view.key === 'trace') && hash.startsWith(root + '?'))
+    return root === hash || (['chat', 'trace', 'admin'].includes(view.key) && hash.startsWith(root + '?'))
   }) ?? CHAT
 }

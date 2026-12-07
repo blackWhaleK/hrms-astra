@@ -10,10 +10,16 @@ import com.company.hrms.astra.spi.tool.ToolDef;
 import java.util.List;
 
 /** 发布后不可变的运行配置，整个回合共享同一版本及工具执行绑定。 */
-public record AgentRevision(Key key, Model model, String persona, Catalog catalog) {
+public record AgentRevision(Key key, Model model, String persona, Catalog catalog,
+                            List<PromptSection> staticSections) {
     public AgentRevision {
         SpiChecks.require(key != null && model != null && catalog != null, "agentRevision");
         SpiChecks.text(persona, "persona");
+        staticSections = SpiChecks.list(staticSections, "staticSections");
+    }
+
+    public AgentRevision(Key key, Model model, String persona, Catalog catalog) {
+        this(key, model, persona, catalog, List.of());
     }
 
     /** Agent 及其精确修订。 */

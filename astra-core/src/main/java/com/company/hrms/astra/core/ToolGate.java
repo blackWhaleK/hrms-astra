@@ -20,7 +20,7 @@ import java.util.Map;
 import java.util.Set;
 
 /** 使用当前回合锁定的元数据，在产生任何副作用前校验工具调用。 */
-final class ToolGate {
+public final class ToolGate {
     private static final String TARGET = "target_rlzy_id";
     private static final JsonSchemaFactory SCHEMAS = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012);
     private static final Set<String> DIALECTS = Set.of("https://json-schema.org/draft/2020-12/schema",
@@ -65,20 +65,18 @@ final class ToolGate {
         return new ToolExecution(binding, call.toolUseId(), args, new ToolExecution.Target(target, hash));
     }
 
-    static boolean visible(ToolDef tool, Actor actor) {
+    public static boolean visible(ToolDef tool, Actor actor) {
         var roles = tool.meta().requiredRoles();
         return roles.isEmpty() || actor.roles().stream().anyMatch(roles::contains);
     }
 
-    static ObjectNode validate(ToolSchema schema, String raw) {
+    public static ObjectNode validate(ToolSchema schema, String raw) {
         try {
             var parsed = CoreJson.JSON.readTree(raw);
             if (!(parsed instanceof ObjectNode arguments)) {
                 throw invalid();
             }
-            var definition = schema.inputSchema();
-            checkLocalReferences(definition);
-            var failures = SCHEMAS.getSchema(definition).validate(arguments);
+            var failures = compiledSchema(schema).validate(arguments);
             if (!failures.isEmpty()) {
                 var paths = failures.stream().map(error -> error.getInstanceLocation().toString()).distinct().sorted().toList();
                 throw new AstraException(ErrorCode.E_RELATION, "工具参数未通过 Schema 校验", Map.of("paths", paths));
@@ -87,6 +85,20 @@ final class ToolGate {
         } catch (JsonProcessingException | JsonSchemaException cause) {
             throw new AstraException(ErrorCode.E_RELATION, "工具参数或 Schema 格式无效", Map.of(), cause);
         }
+    }
+
+    public static void validateSchema(ToolSchema tool) {
+        try {
+            compiledSchema(tool).initializeValidators();
+        } catch (JsonSchemaException cause) {
+            throw new AstraException(ErrorCode.E_RELATION, "工具 Schema 格式无效", Map.of(), cause);
+        }
+    }
+
+    private static com.networknt.schema.JsonSchema compiledSchema(ToolSchema tool) {
+        var definition = tool.inputSchema();
+        checkLocalReferences(definition);
+        return SCHEMAS.getSchema(definition);
     }
 
     private static ObjectNode validate(SessionJournal.Batch batch, ToolDef tool, String raw) {

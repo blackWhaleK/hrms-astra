@@ -50,6 +50,8 @@
             <arg column="tool_snapshots" javaType="com.fasterxml.jackson.databind.JsonNode"
                  typeHandler="com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler"/>
             <arg column="toolset_fingerprint" javaType="string"/>
+            <arg column="static_prompt_sections" javaType="com.fasterxml.jackson.databind.JsonNode"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler"/>
         </constructor>
     </resultMap>
 
@@ -118,7 +120,8 @@
     </select>
 
     <update id="activateSkill">
-        UPDATE skills s SET active_revision = #{revision}, updated_by = #{rlzyId}, updated_at = NOW()
+        UPDATE skills s SET active_revision = #{revision}, updated_by = #{rlzyId},
+            updated_at = GREATEST(CLOCK_TIMESTAMP(), updated_at + INTERVAL '1 microsecond')
         WHERE s.skill_id = #{id} AND EXISTS (
             SELECT 1 FROM skill_revisions r WHERE r.skill_id = s.skill_id AND r.revision_no = #{revision}
         )
@@ -164,7 +167,8 @@
     </select>
 
     <update id="activateTool">
-        UPDATE declarative_tools t SET active_revision = #{revision}, updated_by = #{rlzyId}, updated_at = NOW()
+        UPDATE declarative_tools t SET active_revision = #{revision}, updated_by = #{rlzyId},
+            updated_at = GREATEST(CLOCK_TIMESTAMP(), updated_at + INTERVAL '1 microsecond')
         WHERE t.tool_name = #{id} AND EXISTS (
             SELECT 1 FROM declarative_tool_revisions r WHERE r.tool_name = t.tool_name AND r.revision_no = #{revision}
         )
@@ -172,7 +176,8 @@
 
     <update id="setToolEnabled">
         UPDATE declarative_tools
-        SET enabled = #{enabled}, updated_by = #{rlzyId}, updated_at = NOW()
+        SET enabled = #{enabled}, updated_by = #{rlzyId},
+            updated_at = GREATEST(CLOCK_TIMESTAMP(), updated_at + INTERVAL '1 microsecond')
         WHERE tool_name = #{id}
     </update>
 
@@ -227,19 +232,20 @@
         INSERT INTO agent_revisions (agent_id, revision_no, primary_model, fast_model, compaction_model,
                                      persona_prompt, prompt_sha256, bound_skills, tool_snapshots, toolset_fingerprint,
                                      max_steps_per_turn, max_tokens_per_turn, context_window, streaming_enabled,
-                                     published_by, changelog)
+                                     published_by, changelog, static_prompt_sections)
         VALUES (#{id}, #{revision}, #{spec.model.primaryModel}, #{spec.model.fastModel,jdbcType=VARCHAR},
                 #{spec.model.compactionModel,jdbcType=VARCHAR}, #{spec.persona}, #{spec.promptHash},
                 #{spec.boundSkills,typeHandler=com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler},
                 #{spec.toolSnapshots,typeHandler=com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler},
                 #{spec.toolsetFingerprint}, #{spec.model.maxSteps}, #{spec.model.maxTokens},
-                #{spec.model.contextWindow}, #{spec.model.streaming}, #{publication.rlzyId}, #{publication.changelog})
+                #{spec.model.contextWindow}, #{spec.model.streaming}, #{publication.rlzyId}, #{publication.changelog},
+                #{spec.staticSections,jdbcType=OTHER,typeHandler=com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler})
     </insert>
 
     <sql id="agentRows">
         SELECT r.agent_id, r.revision_no, r.primary_model, r.fast_model, r.compaction_model, r.persona_prompt,
                r.prompt_sha256, r.bound_skills, r.tool_snapshots, r.toolset_fingerprint, r.max_steps_per_turn,
-               r.max_tokens_per_turn, r.context_window, r.streaming_enabled
+               r.max_tokens_per_turn, r.context_window, r.streaming_enabled, r.static_prompt_sections
         FROM agent_revisions r JOIN agents a ON a.agent_id = r.agent_id
     </sql>
 
@@ -254,18 +260,20 @@
     </select>
 
     <select id="enabledAgents" resultMap="agentHeader">
-        SELECT agent_id, name, description, allowed_roles FROM agents WHERE enabled ORDER BY agent_id
+        SELECT agent_id, name, description, allowed_roles FROM agents WHERE enabled AND active_revision > 0 ORDER BY agent_id
     </select>
 
     <update id="activateAgent">
-        UPDATE agents a SET active_revision = #{revision}, updated_by = #{rlzyId}, updated_at = NOW()
+        UPDATE agents a SET active_revision = #{revision}, updated_by = #{rlzyId},
+            updated_at = GREATEST(CLOCK_TIMESTAMP(), updated_at + INTERVAL '1 microsecond')
         WHERE a.agent_id = #{id} AND EXISTS (
             SELECT 1 FROM agent_revisions r WHERE r.agent_id = a.agent_id AND r.revision_no = #{revision}
         )
     </update>
 
     <update id="setAgentEnabled">
-        UPDATE agents SET enabled = #{enabled}, updated_by = #{rlzyId}, updated_at = NOW()
+        UPDATE agents SET enabled = #{enabled}, updated_by = #{rlzyId},
+            updated_at = GREATEST(CLOCK_TIMESTAMP(), updated_at + INTERVAL '1 microsecond')
         WHERE agent_id = #{id}
     </update>
 

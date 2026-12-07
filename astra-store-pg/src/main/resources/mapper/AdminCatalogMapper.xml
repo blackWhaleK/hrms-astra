@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.company.hrms.astra.store.pg.mapper.AdminCatalogMapper">
+    <resultMap id="entry" type="com.company.hrms.astra.store.pg.mapper.AdminCatalogMapper$Entry">
+        <constructor>
+            <arg column="id" javaType="string"/>
+            <arg column="name" javaType="string"/>
+            <arg column="description" javaType="string"/>
+            <arg column="allowed_roles" javaType="java.util.List"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.TextListTypeHandler"/>
+            <arg column="active_revision" javaType="_int"/>
+            <arg column="enabled" javaType="_boolean"/>
+            <arg column="draft" javaType="com.fasterxml.jackson.databind.JsonNode"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler"/>
+            <arg column="updated_at" javaType="java.time.Instant"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.InstantTimestamptzTypeHandler"/>
+            <arg column="source_type" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="revision" type="com.company.hrms.astra.store.pg.mapper.AdminCatalogMapper$RevisionInfo">
+        <constructor>
+            <arg column="revision_no" javaType="_int"/>
+            <arg column="changelog" javaType="string"/>
+            <arg column="published_by" javaType="string"/>
+            <arg column="published_at" javaType="java.time.Instant"
+                 typeHandler="com.company.hrms.astra.store.pg.typehandler.InstantTimestamptzTypeHandler"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="configurationRows">
+        <choose>
+            <when test="type.name() == 'AGENT'">
+                SELECT agent_id AS id, name, description, allowed_roles, active_revision, enabled,
+                       draft_config AS draft, updated_at, NULL AS source_type FROM agents
+            </when>
+            <when test="type.name() == 'SKILL'">
+                SELECT skill_id AS id, name, NULL AS description, NULL::TEXT[] AS allowed_roles,
+                       active_revision, enabled, draft_spec AS draft, updated_at, source_type FROM skills
+            </when>
+            <otherwise>
+                SELECT tool_name AS id, display_name AS name, NULL AS description, NULL::TEXT[] AS allowed_roles,
+                       active_revision, enabled, draft_spec AS draft, updated_at, NULL AS source_type FROM declarative_tools
+            </otherwise>
+        </choose>
+    </sql>
+
+    <select id="entries" resultMap="entry">
+        <include refid="configurationRows"/>
+        ORDER BY id
+    </select>
+
+    <select id="entry" resultMap="entry">
+        SELECT * FROM (<include refid="configurationRows"/>) entries WHERE id = #{id}
+    </select>
+
+    <insert id="create">
+        <choose>
+            <when test="type.name() == 'AGENT'">
+                INSERT INTO agents (agent_id, name, description, allowed_roles, active_revision, draft_config, updated_by)
+                VALUES (#{draft.id}, #{draft.name}, #{draft.description,jdbcType=VARCHAR},
+                        #{draft.allowedRoles,typeHandler=com.company.hrms.astra.store.pg.typehandler.TextListTypeHandler},
+                        0, <include refid="draftContent"/>, #{draft.rlzyId})
+            </when>
+            <when test="type.name() == 'SKILL'">
+                INSERT INTO skills (skill_id, name, active_revision, draft_spec, updated_by)
+                VALUES (#{draft.id}, #{draft.name}, 0, <include refid="draftContent"/>, #{draft.rlzyId})
+            </when>
+            <otherwise>
+                INSERT INTO declarative_tools (tool_name, display_name, active_revision, draft_spec, updated_by)
+                VALUES (#{draft.id}, #{draft.name}, 0, <include refid="draftContent"/>, #{draft.rlzyId})
+            </otherwise>
+        </choose>
+        ON CONFLICT DO NOTHING
+    </insert>
+
+    <sql id="draftContent">
+        #{draft.content,typeHandler=com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler}
+    </sql>
+
+    <update id="save">
+        <choose>
+            <when test="type.name() == 'AGENT'">UPDATE agents SET draft_config</when>
+            <when test="type.name() == 'SKILL'">UPDATE skills SET draft_spec</when>
+            <otherwise>UPDATE declarative_tools SET draft_spec</otherwise>
+        </choose>
+        = #{edit.content,typeHandler=com.company.hrms.astra.store.pg.typehandler.JsonNodeJsonbTypeHandler},
+        updated_by = #{edit.rlzyId},
+        updated_at = GREATEST(CLOCK_TIMESTAMP(), updated_at + INTERVAL '1 microsecond')
+        WHERE
+        <choose>
+            <when test="type.name() == 'AGENT'">agent_id</when>
+            <when test="type.name() == 'SKILL'">skill_id</when>
+            <otherwise>tool_name</otherwise>
+        </choose>
+        = #{edit.id}
+        AND updated_at = #{edit.expectedUpdatedAt,typeHandler=com.company.hrms.astra.store.pg.typehandler.InstantTimestamptzTypeHandler}
+    </update>
+
+    <update id="setSkillEnabled">
+        UPDATE skills SET enabled = #{enabled}, updated_by = #{rlzyId},
+            updated_at = GREATEST(CLOCK_TIMESTAMP(), updated_at + INTERVAL '1 microsecond')
+        WHERE skill_id = #{id}
+    </update>
+
+    <select id="revisions" resultMap="revision">
+        SELECT revision_no, changelog, published_by, published_at
+        <choose>
+            <when test="type.name() == 'AGENT'">FROM agent_revisions WHERE agent_id = #{id}</when>
+            <when test="type.name() == 'SKILL'">FROM skill_revisions WHERE skill_id = #{id}</when>
+            <otherwise>FROM declarative_tool_revisions WHERE tool_name = #{id}</otherwise>
+        </choose>
+        ORDER BY revision_no DESC
+    </select>
+</mapper>
