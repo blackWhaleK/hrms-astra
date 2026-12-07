@@ -7,8 +7,8 @@
 
 ## 当前状态概览
 
-- **当前所处里程碑**：`M3：Web 工作台（Vue 3 极简少依赖）与 K8s 生产交付`
-- **下一步待办任务**：`M3-4 已通过验收，待独立审查`
+- **当前所处里程碑**：`M3 已完成，M4 待启动`
+- **下一步待办任务**：`M4-1 真实 HRMS 适配与对接自检`
 - **基础设施状态**：JDK 17、Maven 3.10、OrbStack PostgreSQL 16.16 与 Elasticsearch 7.17.24、`docker-compose.yml`、`.env` 已就绪
 
 ---
@@ -81,7 +81,11 @@
   - [x] 制度维护、权限收紧与 ES7 重索引
   - [x] 用量同事务汇总、历史回填及脱敏审计查询
   - [x] Vue 管理后台与端到端全量验收
-- [ ] **M3-5**：实现 90 天数据保留期自动清理任务（`ShedLock`）、Actuator 健康检查指标与 `deploy/helm` K8s Chart
+  - [x] 独立审查的四项细节修复
+- [x] **M3-5**：实现 90 天数据保留期自动清理任务（`ShedLock`）、Actuator 健康检查指标与 `deploy/helm` K8s Chart
+  - [x] PostgreSQL 分批清理、并发复核与 ShedLock 互斥
+  - [x] 独立管理端口、探针、运行指标与排空
+  - [x] 容器镜像、Helm Chart 与全量验收
 
 ### M4：真实 HRMS 适配骨架与整体验收
 - [ ] **M4-1**：完善 `HttpHrmsGateway`（`RestClient` + Resilience4j 超时熔断 + `rlzy_id` 与 `Idempotency-Key` 统一拦截透传）及对接自检套件
@@ -173,3 +177,7 @@
 | 2026-12-07 | M3-4 制度管理 | 编辑生成新版本，原文与审计同事务提交，提交后同步 ES7。检索复核 PG 当前索引状态、版本和可见级别 | Maven 制度同步与管理 API 定向通过，真库验证创建、更新、过期命中拦截和手动重索引。既有服务集成测试通过 |
 | 2026-12-07 | M3-4 用量与审计 | 按上海业务日同事务更新 cost_daily。Flyway 串行回填存量，历史与增量共用账本投影视图，审批恢复不增加回合数。切换前排空旧写入者 | Maven Flyway、账本及管理 API 定向通过。服务会话集成验证 1 回合、64 输入 Token、14 输出 Token 的管理读模型 |
 | 2026-12-07 | M3-4 Vue 管理后台与全量验收 | 管理页在独立门户按 ADMIN 权限加载。浏览器和真实隔离后端联合验收 Agent 预览、草稿、发布、Diff、回滚，HTTP 草稿离线试调与缺兜底提示，审批配置、制度库、审计、用量、对账入口及两种深链隔离 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 通过 199 项，零编译警告、失败、错误或跳过。`npm --prefix astra-web test` 通过 37 项，Vite 构建通过。`mvn -B -ntp -Pweb -DskipTests package` 通过，11 个 JAR 中仅服务 JAR 可执行，5 个 Web 产物与 dist 逐字节一致。V1/V2 与基线一致，npm 依赖无变化 |
+| 2026-12-07 | M3-4 独立审查修复 | 替换 Jackson 过时 API，显式绑定 MyBatis 目录类型，验收三项 ADMIN 列表。管理页说明模型参数生效范围，预览分段使用复合键 | 后端全量 `clean test` 通过 199 项，零编译警告、失败、错误或跳过。前端 37 项测试和 Vite 构建通过 |
+| 2026-12-07 | M3-5 保留期清理 | 每天上海时间 02:15 使用 ShedLock 数据库时间互斥。MyBatis 按批锁定会话并复核活跃状态、租约、待续跑审批、收件箱及对账围栏。已提交的会话级联清理之后回收无引用快照，删除时复核最近使用时间。配置、版本资产及脱敏汇总永久保留 | Maven 定向通过 `PgRetentionCleanupTest` 和 `RetentionJobIntegrationTest` 共 3 项。PG 真库覆盖级联、快照的两类引用、并发占用与刷新、严格时间阈值、幂等重跑及锁竞争 |
+| 2026-12-07 | M3-5 探针、监控与排空 | Actuator 独立端口只读暴露健康与指标，健康响应只显示状态。存活仅绑定进程状态，就绪同时校验接流状态与 PG。运行时指标只含聚合值。停机排空本线程已推进的步骤并释放租约，两类 SSE 发送重连通知 | Maven 定向通过 `OperationsIntegrationTest`、`RetentionJobIntegrationTest` 与 `ServerIntegrationTest` 共 6 项，验证管理端口隔离、PG 池关闭与摘流、指标和双副本 SSE 重连 |
+| 2026-12-07 | M3-5 容器与 Helm 全量验收 | Temurin 17 JRE 镜像以 UID 10001 运行。Chart 默认 2 副本、HPA 2–6、PDB 1，通过 Downward API 注入 Pod 名称，SSE 入口关闭缓冲且读写超时 3600 秒。仅业务端口经 Ingress 路由，受信监控经 NetworkPolicy 直连管理端口 | 后端全量 `clean test` 通过 203 项，零编译警告、失败、错误或跳过，含有执行中步骤的双副本排空。前端 37 项测试与 Vite 构建通过。`-Pweb` 打包后仅服务 JAR 可执行，5 个 Web 文件与 dist 逐字节一致。`helm lint --strict` 和 3 组 `helm template` 通过，kubeconform 严格校验 Kubernetes 1.33 的 16 个资源。本机 arm64 容器以模拟 HRMS、隔离 PG/ES 和模型夹具验证只读根文件系统、双端口探针、指标、Vue 首页及 SIGTERM 停机。V1/V2/V3 与 Git 基线一致 |

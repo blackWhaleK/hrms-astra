@@ -1,0 +1,62 @@
+replicaCount: 2
+
+image:
+  repository: hrms-astra
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+pdb:
+  minAvailable: 1
+
+ingress:
+  enabled: true
+  className: nginx
+  host: astra.example.invalid
+  tlsSecretName: ""
+
+networkPolicy:
+  ingressControllerNamespace: ingress-nginx
+  ingressControllerPodLabels:
+    app.kubernetes.io/component: controller
+  monitoringNamespace: ""
+  monitoringPodLabels:
+    app.kubernetes.io/name: astra-operations-scraper
+
+existingSecret: hrms-astra-credentials
+postgres:
+  host: postgres
+  port: 5432
+  database: hrms_astra
+  username: astra
+elasticsearch:
+  uris: http://elasticsearch:9200
+model:
+  baseUrl: https://llm-gateway.example.invalid
+  primary: qwen2.5-72b-instruct
+  embedding: bge-m3
+  embeddingDims: 1024
+hrms:
+  mode: mock
+  baseUrl: https://hrms-api.example.invalid
+  allowedHosts: hrms-api.example.invalid
+adminRlzyIds: RL000001
+
+retention:
+  days: 90
+  cron: "0 15 2 * * *"
+  zone: Asia/Shanghai

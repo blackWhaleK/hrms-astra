@@ -1,6 +1,8 @@
 spring:
   application:
     name: hrms-astra
+  lifecycle:
+    timeout-per-shutdown-phase: 25s
   datasource:
     url: jdbc:postgresql://${PG_HOST:localhost}:${PG_PORT:5432}/${PG_DB:hrms_astra}
     username: ${PG_USER:astra}
@@ -21,6 +23,36 @@ mybatis:
   mapper-locations: classpath*:mapper/*.xml
   configuration:
     map-underscore-to-camel-case: true
+
+server:
+  shutdown: graceful
+
+management:
+  server:
+    port: ${ASTRA_MANAGEMENT_PORT:8081}
+  endpoints:
+    access:
+      default: none
+    web:
+      exposure:
+        include: health,metrics
+    jmx:
+      exposure:
+        exclude: "*"
+  endpoint:
+    health:
+      access: read-only
+      show-details: never
+      show-components: never
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db
+    metrics:
+      access: read-only
 
 astra:
   pod-name: ${ASTRA_POD_NAME:${HOSTNAME:local-node-1}}
@@ -45,6 +77,8 @@ astra:
   runtime:
     lease-ttl-seconds: 30
     lease-renew-interval-seconds: 10
-    retention-days: 90
+    retention-days: ${ASTRA_RETENTION_DAYS:90}
+    retention-cron: ${ASTRA_RETENTION_CRON:0 15 2 * * *}
+    retention-zone: ${ASTRA_RETENTION_ZONE:Asia/Shanghai}
     tool-output-max-bytes: 32768
     auto-defer-tool-threshold: 15

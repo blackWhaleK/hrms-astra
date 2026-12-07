@@ -11,7 +11,7 @@ import java.util.List;
 /** 管理目录的主表、草稿及发布历史查询。运行时仍通过精确修订目录读取。 */
 @Mapper
 public interface AdminCatalogMapper {
-    List<Entry> entries(ConfigType type);
+    List<Entry> entries(@Param("type") ConfigType type);
 
     Entry entry(@Param("type") ConfigType type, @Param("id") String id);
 

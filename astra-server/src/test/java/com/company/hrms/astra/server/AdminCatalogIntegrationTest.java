@@ -40,6 +40,8 @@ class AdminCatalogIntegrationTest {
                     {"id":"%s","name":"测试助手","allowedRoles":["ADMIN","EMPLOYEE"],"draft":%s}
                     """.formatted(id, DRAFT), 201);
             assertThat(created.path("activeRevision").asInt()).isZero();
+            assertThat(client.get(AGENTS, ADMIN, 200)).anySatisfy(row ->
+                    assertThat(row.path("id").asText()).isEqualTo(id));
             assertThat(client.get("/api/v1/me", EMPLOYEE, 200).path("agents").toString()).doesNotContain(id);
             client.post("/api/v1/sessions", EMPLOYEE, "{\"agentId\":\"" + id + "\"}", 403);
             var preview = client.post(path + "/preview-prompt", ADMIN, DRAFT, 200);
@@ -103,6 +105,8 @@ class AdminCatalogIntegrationTest {
                 var client = api(app);
                 String tools = "/api/v1/admin/declarative-tools";
                 var read = client.post(tools, ADMIN, tool("ext_hr_admin_lookup", "/internal/api/status", true), 201);
+                assertThat(client.get(tools, ADMIN, 200)).anySatisfy(row ->
+                        assertThat(row.path("id").asText()).isEqualTo("ext_hr_admin_lookup"));
                 var response = client.post(tools + "/ext_hr_admin_lookup/test", ADMIN, sample(read), 200);
                 assertThat(response.path("mode").asText()).isEqualTo("ONLINE");
                 assertThat(response.path("projectedResult").asText()).contains("136****9999")
@@ -138,6 +142,8 @@ class AdminCatalogIntegrationTest {
         var created = client.post(skills, ADMIN, """
                 {"id":"admin-skill","name":"审批指导","draft":%s}
                 """.formatted(draft), 201);
+        assertThat(client.get(skills, ADMIN, 200)).anySatisfy(row ->
+                assertThat(row.path("id").asText()).isEqualTo("admin-skill"));
         var first = client.post(resource + "/publish", ADMIN, publication(created), 200);
         var saved = client.put(resource + "/draft", ADMIN, """
                 {"expectedUpdatedAt":%s,"draft":%s}

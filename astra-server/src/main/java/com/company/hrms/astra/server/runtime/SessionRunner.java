@@ -1,13 +1,17 @@
 package com.company.hrms.astra.server.runtime;
 
 import com.company.hrms.astra.loop.defaultloop.DefaultLoopDriver;
+import com.company.hrms.astra.protocol.OpState;
 import com.company.hrms.astra.server.identity.IdentityDirectory;
+import com.company.hrms.astra.spi.loop.LoopContext;
 import com.company.hrms.astra.spi.loop.StepOutcome;
 import com.company.hrms.astra.store.pg.PgWriterLeases;
 import com.company.hrms.astra.store.pg.WriterLease;
 import com.company.hrms.astra.store.pg.mapper.SessionMapper;
 import com.company.hrms.astra.store.pg.mapper.SessionMapper.Summary;
 import com.company.hrms.astra.store.pg.notify.PgNotifications;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.binder.MeterBinder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.availability.AvailabilityChangeEvent;
@@ -29,7 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** 有界会话调度器。PG 租约保护驱动追加，待处理信号可从账本投影恢复。 */
 @Component
-public final class SessionRunner implements SmartLifecycle {
+public final class SessionRunner implements SmartLifecycle, MeterBinder {
     private static final Logger LOG = LoggerFactory.getLogger(SessionRunner.class);
     private static final int WORKERS = 4;
     private static final int QUEUE_SIZE = 64;
@@ -88,6 +92,13 @@ public final class SessionRunner implements SmartLifecycle {
     public void start() {
         running = true;
         timers.scheduleWithFixedDelay(this::recover, recoveryIntervalMillis, recoveryIntervalMillis, TimeUnit.MILLISECONDS);
+    }
+
+    @Override
+    public void bindTo(MeterRegistry registry) {
+        registry.gauge("astra.runner.active", workers, ThreadPoolExecutor::getActiveCount);
+        registry.gauge("astra.runner.queued", workers, executor -> executor.getQueue().size());
+        registry.gauge("astra.runner.leases", held, ConcurrentHashMap::size);
     }
 
     @EventListener
@@ -173,19 +184,31 @@ public final class SessionRunner implements SmartLifecycle {
                 }
             }, renewInterval.toMillis(), renewInterval.toMillis(), TimeUnit.MILLISECONDS);
             try {
-                var driver = new DefaultLoopDriver(runtimes.leased(session, identity, lease));
-                for (int step = 0; step < MAX_ADVANCES && running && valid.get(); step++) {
-                    var outcome = driver.advance();
-                    if (outcome == StepOutcome.IDLE || outcome == StepOutcome.PARKED) {
-                        break;
-                    }
-                }
+                driveSteps(runtimes.leased(session, identity, lease), valid);
             } finally {
                 renewal.cancel(false);
             }
         } finally {
             release(lease);
         }
+    }
+
+    private void driveSteps(LoopContext context, AtomicBoolean valid) {
+        var driver = new DefaultLoopDriver(context);
+        for (int advance = 0; advance < MAX_ADVANCES && valid.get() && !Thread.currentThread().isInterrupted(); advance++) {
+            // 排空期间只闭合本线程已经推进的步骤，后续步骤由存活副本从检查点接管。
+            if (!running && (advance == 0 || !hasOpenStep(context))) {
+                return;
+            }
+            var outcome = driver.advance();
+            if (outcome == StepOutcome.IDLE || outcome == StepOutcome.PARKED) {
+                return;
+            }
+        }
+    }
+
+    private static boolean hasOpenStep(LoopContext context) {
+        return context.opState().filter(op -> op.phase().kind() != OpState.PhaseKind.CHECKPOINT).isPresent();
     }
 
     private void release(WriterLease lease) {

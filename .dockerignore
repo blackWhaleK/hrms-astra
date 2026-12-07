@@ -1,0 +1,4 @@
+*
+!astra-server/
+!astra-server/target/
+!astra-server/target/astra-server-*.jar

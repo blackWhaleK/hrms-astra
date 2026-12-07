@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.company.hrms.astra.store.pg.mapper.RetentionMapper">
+    <select id="cutoff" resultType="java.time.OffsetDateTime">
+        SELECT CURRENT_TIMESTAMP - #{days} * INTERVAL '1 day'
+    </select>
+
+    <sql id="expiredSettledSession">
+        s.last_activity_at &lt; #{cutoff}
+        AND s.run_state &lt;&gt; 'RUNNING'
+        AND NOT EXISTS (
+            SELECT 1 FROM writer_leases w
+            WHERE w.session_key = s.session_key AND w.expires_at &gt; CLOCK_TIMESTAMP()
+        )
+        AND NOT EXISTS (
+            SELECT 1 FROM registers r
+            WHERE r.session_key = s.session_key AND r.register IN ('inbox', 'x/core/uncertain-effect-fence')
+              AND r.value @&gt; '{"pending":true}'::JSONB
+        )
+        AND NOT EXISTS (
+            SELECT 1 FROM decisions_index d
+            WHERE d.session_key = s.session_key AND d.kind = 'UNKNOWN_OUTCOME'
+              AND d.status IN ('PENDING', 'EXPIRED')
+        )
+        AND (s.run_state &lt;&gt; 'PARKED' OR NOT EXISTS (
+            SELECT 1
+            FROM decisions_index d
+            WHERE d.session_key = s.session_key AND d.kind = 'TOOL_APPROVAL'
+              AND (d.status = 'PENDING' OR (
+                  d.status IN ('APPROVED', 'REJECTED', 'EXPIRED')
+                  AND d.turn_no::TEXT = (
+                      SELECT e.data -&gt;&gt; 'turn' FROM events e
+                      WHERE e.session_key = s.session_key AND e.type = 'turn/end'
+                      ORDER BY e.seq DESC LIMIT 1
+                  )
+              ))
+        ))
+    </sql>
+
+    <select id="lockExpiredSessions" resultType="string" flushCache="true" useCache="false">
+        SELECT s.session_key FROM sessions s
+        WHERE <include refid="expiredSettledSession"/>
+        ORDER BY s.last_activity_at, s.session_key
+        LIMIT #{limit} FOR UPDATE OF s SKIP LOCKED
+    </select>
+
+    <!-- 使用锁定后的新语句快照复核，弥合候选扫描与入队或抢租约事务提交之间的窗口。 -->
+    <delete id="deleteExpiredSessions">
+        DELETE FROM sessions s
+        WHERE s.session_key IN
+        <foreach collection="sessionKeys" item="sessionKey" open="(" separator="," close=")">
+            #{sessionKey}
+        </foreach>
+        AND <include refid="expiredSettledSession"/>
+    </delete>
+
+    <sql id="unreferencedBlob">
+        NOT EXISTS (
+            SELECT 1 FROM events e
+            WHERE e.type = 'request/header' AND (
+                e.data -&gt;&gt; 'promptSectionsBlobHash' = b.sha256_hex::TEXT
+                OR e.data -&gt;&gt; 'toolSchemasBlobHash' = b.sha256_hex::TEXT
+            )
+        )
+    </sql>
+
+    <!-- 正常写入先 upsert 快照再追加请求事件。行锁与删除时的时间复核保护刚刷新的快照。 -->
+    <delete id="deleteExpiredBlobs">
+        WITH candidates AS (
+            SELECT b.sha256_hex FROM content_blobs b
+            WHERE b.last_seen_at &lt; #{cutoff} AND <include refid="unreferencedBlob"/>
+            ORDER BY b.last_seen_at, b.sha256_hex
+            LIMIT #{limit} FOR UPDATE OF b SKIP LOCKED
+        )
+        DELETE FROM content_blobs b USING candidates c
+        WHERE b.sha256_hex = c.sha256_hex AND b.last_seen_at &lt; #{cutoff}
+    </delete>
+
+    <delete id="deleteExpiredAudit">
+        WITH candidates AS (
+            SELECT id FROM audit_logs
+            WHERE created_at &lt; #{cutoff}
+            ORDER BY created_at, id
+            LIMIT #{limit} FOR UPDATE SKIP LOCKED
+        )
+        DELETE FROM audit_logs a USING candidates c
+        WHERE a.id = c.id AND a.created_at &lt; #{cutoff}
+    </delete>
+</mapper>

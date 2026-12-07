@@ -53,6 +53,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Predicate;
@@ -205,10 +206,15 @@ class ServerIntegrationTest {
     @Timeout(80)
     void wakesAnotherReplicaAndRestoresBothLiveStreamsAfterPostgresDisconnect() throws Exception {
         String longReply = "薪".repeat(1799) + "🧾" + "详情🧾".repeat(1200);
+        var drain = new DrainGate(new CountDownLatch(1), new CountDownLatch(1));
         try (var resources = new Infrastructure();
              var gateway = new MockOpenAiGateway(request -> {
                  var messages = request.path("messages");
                  var last = messages.get(messages.size() - 1);
+                 if ("停机排空".equals(last.path("content").asText())) {
+                     drain.holdModelReply();
+                     return MockOpenAiGateway.propose("hr_my_profile", "{}");
+                 }
                  if ("tool".equals(last.path("role").asText()) || "断线窗口消息".equals(last.path("content").asText())) {
                      return MockOpenAiGateway.reply(longReply);
                  }
@@ -247,7 +253,17 @@ class ServerIntegrationTest {
                     assertThat(leaseHolder(db, parked)).startsWith("approval-worker-");
                     assertThat(receipts(db)).isEqualTo(1);
 
-                    verifyGracefulShutdown(replicaB, badge, conversation);
+                    String drainingKey = apiA.post("/api/v1/sessions", EMPLOYEE,
+                            "{\"agentId\":\"" + SELF_SERVICE + "\"}", 201).path("sessionKey").asText();
+                    apiA.post("/api/v1/sessions/" + drainingKey + "/messages", EMPLOYEE, """
+                            {"text":"停机排空","clientId":"web","commandId":"drain-step"}
+                            """, 202);
+                    verifyGracefulShutdown(replicaB, drain, badge, conversation);
+                    assertThat(db.sql("SELECT type FROM events WHERE session_key = :key ORDER BY seq")
+                            .param("key", drainingKey).query(String.class).list())
+                            .containsSubsequence("step/start", "tool/result", "step/end").doesNotContain("turn/end");
+                    assertThat(db.sql("SELECT expires_at <= CLOCK_TIMESTAMP() FROM writer_leases WHERE session_key = :key")
+                            .param("key", drainingKey).query(Boolean.class).single()).isTrue();
                 }
             }
         }
@@ -310,11 +326,36 @@ class ServerIntegrationTest {
         return new Api(((ServletWebServerApplicationContext) application).getWebServer().getPort());
     }
 
-    private static void verifyGracefulShutdown(ConfigurableApplicationContext replica, LiveStream... streams)
+    private static void verifyGracefulShutdown(ConfigurableApplicationContext replica, DrainGate drain, LiveStream... streams)
             throws Exception {
-        replica.close();
+        assertThat(drain.entered().await(TIMEOUT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        var runner = replica.getBean(SessionRunner.class);
+        var stopped = CompletableFuture.runAsync(replica::close);
+        try {
+            for (int attempt = 0; runner.isRunning() && attempt < 250; attempt++) {
+                Thread.sleep(20);
+            }
+            assertThat(runner.isRunning()).isFalse();
+        } finally {
+            drain.release().countDown();
+        }
+        stopped.get(TIMEOUT.toSeconds(), TimeUnit.SECONDS);
         for (var stream : streams) {
             assertThat(stream.await("reconnect", data -> true).data().path("reason").asText()).isEqualTo("shutdown");
+        }
+    }
+
+    private record DrainGate(CountDownLatch entered, CountDownLatch release) {
+        void holdModelReply() {
+            entered.countDown();
+            try {
+                if (!release.await(TIMEOUT.toSeconds(), TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("测试未进入排空阶段");
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(interrupted);
+            }
         }
     }
 
@@ -787,7 +828,8 @@ class ServerIntegrationTest {
 
         String[] arguments(String gateway) {
             String separator = pgUrl.contains("?") ? "&" : "?";
-            return new String[] {"--server.port=0", "--server.shutdown=immediate",
+            return new String[] {"--server.port=0", "--management.server.port=0", "--server.shutdown=immediate",
+                    "--astra.runtime.retention-cron=-",
                     "--spring.datasource.url=" + pgUrl + separator + "currentSchema=" + id,
                     "--spring.datasource.username=" + pgUsername, "--spring.datasource.password=" + pgPassword,
                     "--spring.flyway.schemas=" + id, "--spring.flyway.default-schema=" + id,

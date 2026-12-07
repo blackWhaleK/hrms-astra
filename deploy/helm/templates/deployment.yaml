@@ -1,0 +1,143 @@
+{{- $replicas := .Values.replicaCount -}}
+{{- if and .Values.autoscaling.enabled .Release.IsUpgrade -}}
+  {{- with lookup "apps/v1" "Deployment" .Release.Namespace .Release.Name -}}
+    {{- $replicas = .spec.replicas -}}
+  {{- end -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "astra.labels" . | nindent 4 }}
+spec:
+  replicas: {{ $replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      {{- include "astra.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "astra.selectorLabels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 75
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "astra.selectorLabels" . | nindent 14 }}
+      containers:
+        - name: astra-server
+          image: {{ printf "%s:%s" .Values.image.repository (default .Chart.AppVersion .Values.image.tag) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: management
+              containerPort: 8081
+          env:
+            - name: SERVER_PORT
+              value: "8080"
+            - name: ASTRA_MANAGEMENT_PORT
+              value: "8081"
+            - name: ASTRA_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: ASTRA_DEV_SWITCHER
+              value: "false"
+            - name: PG_HOST
+              value: {{ .Values.postgres.host | quote }}
+            - name: PG_PORT
+              value: {{ .Values.postgres.port | quote }}
+            - name: PG_DB
+              value: {{ .Values.postgres.database | quote }}
+            - name: PG_USER
+              value: {{ .Values.postgres.username | quote }}
+            - name: ES7_URIS
+              value: {{ .Values.elasticsearch.uris | quote }}
+            - name: LLM_BASE_URL
+              value: {{ .Values.model.baseUrl | quote }}
+            - name: LLM_PRIMARY_MODEL
+              value: {{ .Values.model.primary | quote }}
+            - name: LLM_EMBEDDING_MODEL
+              value: {{ .Values.model.embedding | quote }}
+            - name: LLM_EMBEDDING_DIMS
+              value: {{ .Values.model.embeddingDims | quote }}
+            - name: ASTRA_HRMS_MODE
+              value: {{ .Values.hrms.mode | quote }}
+            - name: HRMS_API_BASE_URL
+              value: {{ .Values.hrms.baseUrl | quote }}
+            - name: HRMS_ALLOWED_HOSTS
+              value: {{ .Values.hrms.allowedHosts | quote }}
+            - name: ASTRA_ADMIN_IDS
+              value: {{ .Values.adminRlzyIds | quote }}
+            - name: ASTRA_RETENTION_DAYS
+              value: {{ .Values.retention.days | quote }}
+            - name: ASTRA_RETENTION_CRON
+              value: {{ .Values.retention.cron | quote }}
+            - name: ASTRA_RETENTION_ZONE
+              value: {{ .Values.retention.zone | quote }}
+            {{- range $key := list "PG_PASSWORD" "LLM_API_KEY" "ASTRA_DETAILS_AES_KEY" }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "existingSecret 必填" $.Values.existingSecret | quote }}
+                  key: {{ $key }}
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: management
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: management
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: management
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 1
+          lifecycle:
+            preStop:
+              # 给 EndpointSlice 和 Ingress 留出传播摘流状态的时间，再由 JVM 排空并发送 SSE 重连信号。
+              exec:
+                command: ["sleep", "5"]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

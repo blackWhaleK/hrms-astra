@@ -49,7 +49,7 @@ onScopeDispose(cancel)
     <p v-else-if="!preview" class="section-note">{{ id ? '填写角色提示词和主模型后自动预览。' : '创建草稿后可预览。' }}</p>
     <template v-else>
       <p class="section-note">运行时上下文使用当前管理员身份预览。</p>
-      <details v-for="section in preview.promptSections" :key="section.source" class="admin-detail" open>
+      <details v-for="(section, index) in preview.promptSections" :key="`${section.source}:${section.name}:${index}`" class="admin-detail" open>
         <summary>{{ section.name }} <small>{{ section.source }} · {{ section.revision }}</small></summary>
         <pre>{{ section.text }}</pre>
       </details>

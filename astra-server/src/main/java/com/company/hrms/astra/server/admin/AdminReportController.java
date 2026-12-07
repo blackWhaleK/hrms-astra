@@ -57,7 +57,7 @@ public final class AdminReportController {
 
     private static Audit redact(Audit row) {
         var detail = JsonNodeFactory.instance.objectNode();
-        row.detail().fields().forEachRemaining(field -> {
+        row.detail().properties().forEach(field -> {
             if (allowed(field.getKey(), field.getValue())) {
                 detail.set(field.getKey(), field.getValue());
             }

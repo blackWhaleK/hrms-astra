@@ -6,6 +6,9 @@ import com.company.hrms.astra.server.session.SessionViews;
 import com.company.hrms.astra.spi.SpiChecks;
 import com.company.hrms.astra.store.pg.mapper.DecisionIndexMapper;
 import com.company.hrms.astra.store.pg.notify.PgNotifications;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.binder.MeterBinder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.SmartLifecycle;
@@ -27,7 +30,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** 管理两类 SSE 连接。每个客户端串行发送，监听线程只投递信号。 */
 @Component
-public final class SseHub implements SmartLifecycle {
+public final class SseHub implements SmartLifecycle, MeterBinder {
     private static final Logger LOG = LoggerFactory.getLogger(SseHub.class);
     private static final Duration TIMEOUT = Duration.ofMinutes(2);
     private static final int SENDER_THREADS = 4;
@@ -37,6 +40,7 @@ public final class SseHub implements SmartLifecycle {
     private static final String TEXT_EVENT = "text_delta";
     private static final String APPROVAL_EVENT = "pending_approvals";
     private static final String RECONNECT_EVENT = "reconnect";
+    private static final String CONNECTIONS_METRIC = "astra.sse.connections";
 
     private final SessionViews views;
     private final DecisionIndexMapper approvals;
@@ -55,6 +59,14 @@ public final class SseHub implements SmartLifecycle {
         this.views = views;
         this.approvals = approvals;
         this.textNotifications = textNotifications;
+    }
+
+    @Override
+    public void bindTo(MeterRegistry registry) {
+        Gauge.builder(CONNECTIONS_METRIC, this, hub -> hub.sessions.values().stream().mapToInt(Set::size).sum())
+                .tag("stream", "session").register(registry);
+        Gauge.builder(CONNECTIONS_METRIC, this, hub -> hub.approvers.size())
+                .tag("stream", "approvals").register(registry);
     }
 
     public SseEmitter open(String key, Actor actor, long after, String traceId) throws IOException {

@@ -8,6 +8,7 @@ import com.company.hrms.astra.store.pg.mapper.MockHrmsDataMapper;
 import com.company.hrms.astra.store.pg.mapper.MockHrmsOrganizationMapper;
 import com.company.hrms.astra.store.pg.mapper.PolicyDocumentMapper;
 import com.company.hrms.astra.store.pg.mapper.NotificationMapper;
+import com.company.hrms.astra.store.pg.mapper.RetentionMapper;
 import com.company.hrms.astra.store.pg.notify.PgNotifications;
 import com.company.hrms.astra.store.pg.mapper.SessionMapper;
 import com.company.hrms.astra.store.pg.mapper.WriterLeaseMapper;
@@ -58,6 +59,11 @@ public class PgStoreAutoConfiguration {
     @Bean
     PgContentBlobStore pgContentBlobStore(ContentBlobMapper mapper) {
         return new PgContentBlobStore(mapper);
+    }
+
+    @Bean
+    PgRetentionCleanup pgRetentionCleanup(RetentionMapper mapper, PlatformTransactionManager manager) {
+        return new PgRetentionCleanup(mapper, manager);
     }
 
     @Bean

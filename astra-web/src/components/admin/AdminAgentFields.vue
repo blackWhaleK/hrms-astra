@@ -10,6 +10,7 @@ const draft = defineModel({ type: Object, required: true })
     <label>每回合最大步骤数<input v-model.number="draft.maxSteps" type="number" min="1" step="1" required /></label>
   </div>
   <label class="admin-check"><input v-model="draft.streaming" type="checkbox" /> 启用模型流式响应</label>
+  <p class="section-note">运行时生效参数为 primaryModel、maxSteps、streaming。V1 预留的 contextWindow、maxTokensPerTurn、fastModel、compactionModel 随版本快照保留，暂未启用。</p>
   <fieldset>
     <legend>绑定工具</legend>
     <details v-for="group in choices.tools" :key="group.name" class="admin-detail" :open="group.tools.some(tool => draft.tools.includes(tool.id))">
