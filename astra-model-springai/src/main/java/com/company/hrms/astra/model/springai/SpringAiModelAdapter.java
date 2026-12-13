@@ -35,6 +35,10 @@ public final class SpringAiModelAdapter implements ModelAdapter {
         Objects.requireNonNull(request);
         Objects.requireNonNull(onTextDelta);
         Prompt prompt = SpringAiChatPrompt.create(request);
+        if (!request.streamingEnabled()) {
+            // 降级请求直接返回 usage。仅在发送前剔除流式专用字段，避免网关拒绝同步请求。
+            ((OpenAiChatOptions) prompt.getOptions()).setStreamOptions(null);
+        }
         return SpringAiFailures.invoke(SpringAiFailures.CHAT, () -> request.streamingEnabled()
                 ? stream(prompt, onTextDelta)
                 : SpringAiChatResponse.convert(model.call(prompt)));
@@ -72,6 +76,8 @@ public final class SpringAiModelAdapter implements ModelAdapter {
         var defaults = savedOptions instanceof OpenAiChatOptions openAiOptions ? openAiOptions.copy()
                 : OpenAiChatOptions.builder().internalToolExecutionEnabled(false).streamUsage(true).build();
         // Spring AI 会用模型默认工具填补空列表。清理副本，保证只有当前回合的 Schema 能被披露。
+        // 是否发送 stream_options 由每次请求决定，不能从网关默认配置回填。
+        defaults.setStreamOptions(null);
         defaults.setToolNames(Set.of());
         defaults.setToolCallbacks(List.of());
         defaults.setToolContext(Map.of());

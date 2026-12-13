@@ -4,13 +4,13 @@ import com.company.hrms.astra.hr.revision.HrExtensionCatalog;
 import com.company.hrms.astra.hr.revision.HrExtensionCatalog.AgentDraft;
 import com.company.hrms.astra.hr.revision.HrExtensionCatalog.AgentPreview;
 import com.company.hrms.astra.spi.SpiChecks;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.AgentHeader;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.ModelSettings;
-import com.company.hrms.astra.store.pg.mapper.AdminCatalogMapper.DraftEdit;
-import com.company.hrms.astra.store.pg.mapper.AdminCatalogMapper.Entry;
-import com.company.hrms.astra.store.pg.mapper.AdminCatalogMapper.NewDraft;
-import com.company.hrms.astra.store.pg.mapper.AdminCatalogMapper.RevisionInfo;
+import com.company.hrms.astra.store.db.DbExtensionCatalog;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.AgentHeader;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.ModelSettings;
+import com.company.hrms.astra.store.db.mapper.AdminCatalogMapper.DraftEdit;
+import com.company.hrms.astra.store.db.mapper.AdminCatalogMapper.Entry;
+import com.company.hrms.astra.store.db.mapper.AdminCatalogMapper.NewDraft;
+import com.company.hrms.astra.store.db.mapper.AdminCatalogMapper.RevisionInfo;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -24,7 +24,7 @@ import java.util.List;
 import java.util.Set;
 
 import static com.company.hrms.astra.server.identity.RlzyIdentityFilter.requireIdentity;
-import static com.company.hrms.astra.store.pg.PgExtensionCatalog.ConfigType.AGENT;
+import static com.company.hrms.astra.store.db.DbExtensionCatalog.ConfigType.AGENT;
 
 /** Agent 编排、版本预览和生效指针管理。当前管理员身份由入口过滤器绑定。 */
 @RestController
@@ -37,10 +37,10 @@ public final class AdminAgentController {
     private static final Set<String> ROLES = Set.of("ADMIN", "HRBP", "MANAGER", "EMPLOYEE");
     private final AdminCatalog admin;
     private final HrExtensionCatalog catalog;
-    private final PgExtensionCatalog store;
+    private final DbExtensionCatalog store;
     private final ObjectMapper json;
 
-    public AdminAgentController(AdminCatalog admin, HrExtensionCatalog catalog, PgExtensionCatalog store, ObjectMapper json) {
+    public AdminAgentController(AdminCatalog admin, HrExtensionCatalog catalog, DbExtensionCatalog store, ObjectMapper json) {
         this.admin = admin;
         this.catalog = catalog;
         this.store = store;

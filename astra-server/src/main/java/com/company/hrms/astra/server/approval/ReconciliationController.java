@@ -9,8 +9,8 @@ import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.server.identity.IdentityDirectory.Identity;
 import com.company.hrms.astra.server.identity.RlzyIdentityFilter;
 import com.company.hrms.astra.spi.SpiChecks;
-import com.company.hrms.astra.store.pg.PgEventStore;
-import com.company.hrms.astra.store.pg.mapper.ReconciliationMapper;
+import com.company.hrms.astra.store.db.DbEventStore;
+import com.company.hrms.astra.store.db.mapper.ReconciliationMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -33,9 +33,9 @@ public final class ReconciliationController {
     private static final String ADMIN_ROLE = "ADMIN";
 
     private final ReconciliationMapper reconciliations;
-    private final PgEventStore store;
+    private final DbEventStore store;
 
-    public ReconciliationController(ReconciliationMapper reconciliations, PgEventStore store) {
+    public ReconciliationController(ReconciliationMapper reconciliations, DbEventStore store) {
         this.reconciliations = reconciliations;
         this.store = store;
     }
@@ -60,7 +60,7 @@ public final class ReconciliationController {
             var committed = SessionRuntime.reconcileExisting(store, sessionKey, Clock.systemUTC(), command);
             return new Result(decisionId, committed.revision(), committed.status());
         } catch (AstraException failure) {
-            if (failure.detail().containsKey(PgEventStore.HEAD_MOVED)) {
+            if (failure.detail().containsKey(DbEventStore.HEAD_MOVED)) {
                 throw new AstraException(ErrorCode.E_VERIFICATION_REQUIRED, "对账状态已变化，请刷新", Map.of(), failure);
             }
             throw failure;

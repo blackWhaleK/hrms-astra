@@ -4,8 +4,8 @@ import com.company.hrms.astra.search.es7.Es7PolicySearchService;
 import com.company.hrms.astra.search.es7.PolicySearchRequest;
 import com.company.hrms.astra.search.es7.PolicySearchHit;
 import com.company.hrms.astra.search.es7.PolicyDocument;
-import com.company.hrms.astra.store.pg.PgPolicyDocuments;
-import com.company.hrms.astra.store.pg.mapper.PolicyDocumentMapper.IndexedVersion;
+import com.company.hrms.astra.store.db.DbPolicyDocuments;
+import com.company.hrms.astra.store.db.mapper.PolicyDocumentMapper.IndexedVersion;
 import com.company.hrms.astra.spi.plugin.AstraPlugin;
 import com.company.hrms.astra.spi.tool.Sensitivity;
 import com.company.hrms.astra.spi.tool.ToolDef;
@@ -26,7 +26,7 @@ public final class HrPolicyPlugin implements AstraPlugin {
         this(policies, null);
     }
 
-    public HrPolicyPlugin(Es7PolicySearchService policies, PgPolicyDocuments documents) {
+    public HrPolicyPlugin(Es7PolicySearchService policies, DbPolicyDocuments documents) {
         Objects.requireNonNull(policies);
         var definition = requiring(schema("hr_policy_search", "按关键词查询公司 HR 制度并返回出处",
                 QUERY, CATEGORY), QUERY);
@@ -47,13 +47,13 @@ public final class HrPolicyPlugin implements AstraPlugin {
         }));
     }
 
-    private static List<PolicySearchHit> currentHits(List<PolicySearchHit> hits, PgPolicyDocuments documents) {
+    private static List<PolicySearchHit> currentHits(List<PolicySearchHit> hits, DbPolicyDocuments documents) {
         if (documents == null) {
             return hits;
         }
         var ids = hits.stream().map(hit -> hit.chunk().document().docId()).distinct().toList();
         var current = new HashSet<>(documents.indexedVersions(ids));
-        // ES 先裁剪角色。PG 再校验命中的确切版本与可见级别，拒绝仍留在旧索引中的正文。
+        // ES 先裁剪角色。GaussDB 再校验命中的确切版本与可见级别，拒绝仍留在旧索引中的正文。
         return hits.stream().filter(hit -> isCurrent(hit.chunk().document(), current)).toList();
     }
 

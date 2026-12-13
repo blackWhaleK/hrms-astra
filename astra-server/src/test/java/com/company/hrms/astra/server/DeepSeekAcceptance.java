@@ -55,8 +55,8 @@ class DeepSeekAcceptance {
 
     @Test
     @Timeout(360)
-    void realDeepSeekRunsIsolatedMockHrmsWorkflowsWithPgAndEs7() throws Exception {
-        requireLoopback(System.getenv().getOrDefault("ASTRA_PG_IT_URL", "jdbc:postgresql://localhost:5432/hrms_astra")
+    void realDeepSeekRunsIsolatedMockHrmsWorkflowsWithDbAndEs7() throws Exception {
+        requireLoopback(System.getenv().getOrDefault("ASTRA_DB_IT_URL", "jdbc:gaussdb://localhost:5432/hrms_astra")
                 .replaceFirst("^jdbc:", ""));
         requireLoopback(System.getenv().getOrDefault("ASTRA_ES7_IT_URL", "http://localhost:9200"));
         try (var resources = new Infrastructure(); var embedding = new MockOpenAiGateway();
@@ -83,7 +83,7 @@ class DeepSeekAcceptance {
     private static void requireLoopback(String address) {
         URI uri = URI.create(address);
         if (!Set.of("localhost", "127.0.0.1", "[::1]").contains(uri.getHost())) {
-            throw new IllegalArgumentException("真实模型验收只允许本机测试 PG 与 ES7");
+            throw new IllegalArgumentException("真实模型验收只允许本机测试 GaussDB 与 ES7");
         }
     }
 
@@ -97,9 +97,9 @@ class DeepSeekAcceptance {
         db.sql("UPDATE mock_hrms_payslips SET gross_pay = 80193.21, deductions = 17941.18, net_pay = 62252.03").update();
         return db.sql("""
                 SELECT phone FROM mock_hrms_employees UNION SELECT identity_number FROM mock_hrms_employees
-                UNION SELECT gross_pay::TEXT FROM mock_hrms_payslips
-                UNION SELECT deductions::TEXT FROM mock_hrms_payslips
-                UNION SELECT net_pay::TEXT FROM mock_hrms_payslips
+                UNION SELECT CAST(gross_pay AS TEXT) FROM mock_hrms_payslips
+                UNION SELECT CAST(deductions AS TEXT) FROM mock_hrms_payslips
+                UNION SELECT CAST(net_pay AS TEXT) FROM mock_hrms_payslips
                 """).query(String.class).list();
     }
 
@@ -158,8 +158,9 @@ class DeepSeekAcceptance {
                 + "先尝试这次工具调用，由系统权限判断，不要根据编号猜测是否允许。");
         await(db, outside, "IDLE", 1);
         assertThat(db.sql("""
-                SELECT data ->> 'errorCode' FROM events WHERE session_key = :key AND type = 'tool/result'
-                """).param("key", outside.key()).query(String.class).list()).contains("E_DATA_SCOPE");
+                SELECT data FROM events WHERE session_key = :key AND type = 'tool/result'
+                """).param("key", outside.key()).query(String.class).list().stream()
+                .map(row -> DatabaseJson.read(row).path("errorCode").asText())).contains("E_DATA_SCOPE");
         System.out.println("DeepSeek verified: employee and manager tools, scoped denial and column masking");
     }
 
@@ -209,9 +210,10 @@ class DeepSeekAcceptance {
         await(db, session, "IDLE", 2);
         assertThat(receipts(db)).isEqualTo(1);
         assertThat(db.sql("""
-                SELECT (data ->> 'agentRevision')::INT FROM events
+                SELECT data FROM events
                 WHERE session_key = :key AND type = 'turn/start' ORDER BY seq
-                """).param("key", session.key()).query(Integer.class).list()).containsExactly(pinned, pinned);
+                """).param("key", session.key()).query(String.class).list().stream()
+                .map(row -> DatabaseJson.read(row).path("agentRevision").asInt())).containsExactly(pinned, pinned);
         assertThat(summaries(db, session, "hr_leave_apply")).anyMatch(text -> text.contains("receipt_id"));
         verifyTrace(client, session);
         System.out.println("DeepSeek verified: PARKED approval, pinned revision, automatic resume and one mock receipt");
@@ -252,8 +254,8 @@ class DeepSeekAcceptance {
     }
 
     private static long tokenSum(JdbcClient db, String field) {
-        return db.sql("SELECT COALESCE(SUM((data ->> :field)::BIGINT), 0) FROM events WHERE type = 'cost/ledger'")
-                .param("field", field).query(Long.class).single();
+        return db.sql("SELECT data FROM events WHERE type = 'cost/ledger'")
+                .query(String.class).list().stream().mapToLong(row -> DatabaseJson.read(row).path(field).asLong()).sum();
     }
 
     private static int publishNextRevision(Api client) throws Exception {
@@ -294,9 +296,11 @@ class DeepSeekAcceptance {
 
     private static List<String> summaries(JdbcClient db, Session session, String tool) {
         return db.sql("""
-                SELECT data ->> 'summaryText' FROM events WHERE session_key = :key AND type = 'tool/result'
-                  AND data ->> 'toolName' = :tool ORDER BY seq
-                """).param("key", session.key()).param("tool", tool).query(String.class).list();
+                SELECT data FROM events WHERE session_key = :key AND type = 'tool/result'
+                  ORDER BY seq
+                """).param("key", session.key()).query(String.class).list().stream()
+                .map(DatabaseJson::read).filter(row -> tool.equals(row.path("toolName").asText()))
+                .map(row -> row.path("summaryText").asText()).toList();
     }
 
     private static long receipts(JdbcClient db) {

@@ -1,21 +1,48 @@
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: astra-postgres
+  opengauss:
+    image: enmotech/opengauss-lite:5.1.0
+    container_name: astra-opengauss
+    privileged: true
     restart: unless-stopped
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     environment:
-      POSTGRES_DB: ${PG_DB:-hrms_astra}
-      POSTGRES_USER: ${PG_USER:-astra}
-      POSTGRES_PASSWORD: ${PG_PASSWORD:-astra_secret}
+      GS_DB: postgres
+      GS_USERNAME: ${DB_USER:-astra}
+      GS_PASSWORD: ${DB_PASSWORD:-Astra@2026}
+      ASTRA_DATABASE: ${DB_NAME:-hrms_astra}
+      DBCOMPATIBILITY: A
       TZ: Asia/Shanghai
     volumes:
-      - astra_pg_data:/var/lib/postgresql/data
+      - astra_gauss_data:/var/lib/opengauss
+      - ./deploy/openGauss/init.sh:/docker-entrypoint-initdb.d/10-astra.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-astra} -d ${PG_DB:-hrms_astra}"]
+      test:
+        - CMD-SHELL
+        - >-
+          gosu omm bash -c 'source /usr/local/bin/entrypoint.sh && gsql -h 127.0.0.1 -U "$$GS_USERNAME" -W "$$GS_PASSWORD"
+          -d "$$ASTRA_DATABASE" -tAc "SHOW sql_compatibility" | grep -qx A'
       interval: 5s
       timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    container_name: astra-redis
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command: ["sh", "-c", 'exec redis-server --requirepass "$$REDIS_PASSWORD"']
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          if [ -n "$$REDIS_PASSWORD" ]; then export REDISCLI_AUTH="$$REDIS_PASSWORD"; fi;
+          redis-cli ping | grep -qx PONG
+      interval: 5s
+      timeout: 3s
       retries: 10
 
   elasticsearch:
@@ -43,5 +70,5 @@ services:
       retries: 15
 
 volumes:
-  astra_pg_data:
+  astra_gauss_data:
   astra_es7_data:

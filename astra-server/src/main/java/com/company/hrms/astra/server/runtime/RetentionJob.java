@@ -1,6 +1,6 @@
 package com.company.hrms.astra.server.runtime;
 
-import com.company.hrms.astra.store.pg.PgRetentionCleanup;
+import com.company.hrms.astra.store.db.DbRetentionCleanup;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -19,14 +19,14 @@ public class RetentionJob {
     private static final String LOCK_NAME = "astra-retention-cleanup";
     private static final int BATCH_SIZE = 200;
 
-    private final PgRetentionCleanup cleanup;
+    private final DbRetentionCleanup cleanup;
     private final int retentionDays;
     private final Counter deletedSessions;
     private final Counter deletedBlobs;
     private final Counter deletedAudit;
     private final Timer duration;
 
-    public RetentionJob(PgRetentionCleanup cleanup, MeterRegistry meters,
+    public RetentionJob(DbRetentionCleanup cleanup, MeterRegistry meters,
                         @Value("${astra.runtime.retention-days}") int retentionDays) {
         if (retentionDays <= 0) {
             throw new IllegalArgumentException("保留天数须为正数");

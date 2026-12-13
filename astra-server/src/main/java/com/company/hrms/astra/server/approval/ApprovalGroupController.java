@@ -4,8 +4,8 @@ import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.spi.SpiChecks;
 import com.company.hrms.astra.spi.hrms.HrmsGateway;
-import com.company.hrms.astra.store.pg.approval.ApprovalGroup;
-import com.company.hrms.astra.store.pg.approval.PgApprovalStore;
+import com.company.hrms.astra.store.db.approval.ApprovalGroup;
+import com.company.hrms.astra.store.db.approval.DbApprovalStore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -35,10 +35,10 @@ public final class ApprovalGroupController {
     private static final int MAX_RLZY_ID_LENGTH = 64;
     private static final int MAX_QUERY_LENGTH = 300;
 
-    private final PgApprovalStore approvals;
+    private final DbApprovalStore approvals;
     private final HrmsGateway gateway;
 
-    public ApprovalGroupController(PgApprovalStore approvals, HrmsGateway gateway) {
+    public ApprovalGroupController(DbApprovalStore approvals, HrmsGateway gateway) {
         this.approvals = approvals;
         this.gateway = gateway;
     }

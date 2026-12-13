@@ -3,8 +3,8 @@ package com.company.hrms.astra.server;
 import com.company.hrms.astra.hr.gateway.MockHrmsGateway;
 import com.company.hrms.astra.spi.hrms.HrmsGateway;
 import com.company.hrms.astra.spi.scope.DataScope;
-import com.company.hrms.astra.store.pg.mapper.MockHrmsDataMapper;
-import com.company.hrms.astra.store.pg.mapper.MockHrmsOrganizationMapper;
+import com.company.hrms.astra.store.db.mapper.MockHrmsDataMapper;
+import com.company.hrms.astra.store.db.mapper.MockHrmsOrganizationMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.context.annotation.Bean;
 

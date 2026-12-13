@@ -15,9 +15,9 @@ import com.company.hrms.astra.search.es7.Es7VectorStore;
 import com.company.hrms.astra.spi.hrms.HrmsGateway;
 import com.company.hrms.astra.spi.model.EmbeddingAdapter;
 import com.company.hrms.astra.spi.plugin.AstraPlugin;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog;
-import com.company.hrms.astra.store.pg.PgPolicyDocuments;
-import com.company.hrms.astra.store.pg.PgStoreAutoConfiguration;
+import com.company.hrms.astra.store.db.DbExtensionCatalog;
+import com.company.hrms.astra.store.db.DbPolicyDocuments;
+import com.company.hrms.astra.store.db.DbStoreAutoConfiguration;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -26,37 +26,30 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.Environment;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
-import org.springframework.web.client.RestClient;
+import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
 
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 
 /** 将 HR 插件、版本目录和搜索适配器装入 Spring，内核只接收版本查询端口。 */
-@AutoConfiguration(after = {PgStoreAutoConfiguration.class, HrGatewayAutoConfiguration.class},
+@AutoConfiguration(after = {DbStoreAutoConfiguration.class, HrGatewayAutoConfiguration.class},
         afterName = "com.company.hrms.astra.model.springai.SpringAiAdapterAutoConfiguration")
 public class HrRuntimeAutoConfiguration {
     private static final String DEFAULT_MODEL = "qwen2.5-72b-instruct";
-    private static final String DEFAULT_ES7_URI = "http://localhost:9200";
     private static final int DEFAULT_EMBEDDING_DIMENSIONS = 1024;
-    private static final Duration SEARCH_TIMEOUT = Duration.ofSeconds(10);
     private static final int DEFAULT_HTTP_TIMEOUT_MS = 10_000;
 
     @Bean
     @ConditionalOnBean(EmbeddingAdapter.class)
     @ConditionalOnMissingBean(Es7PolicySearchService.class)
-    Es7PolicySearchService hrPolicySearch(EmbeddingAdapter embeddings, Environment environment) {
-        var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(SEARCH_TIMEOUT).build());
-        factory.setReadTimeout(SEARCH_TIMEOUT);
-        String uri = environment.getProperty("astra.es7.uris", DEFAULT_ES7_URI).split(",", 2)[0].strip();
+    Es7PolicySearchService hrPolicySearch(EmbeddingAdapter embeddings, Environment environment,
+                                           ElasticsearchOperations operations) {
         String alias = environment.getProperty("astra.es7.index-alias", Es7IndexSettings.DEFAULT_ALIAS);
         int dimensions = environment.getProperty("astra.es7.embedding-dims", Integer.class, DEFAULT_EMBEDDING_DIMENSIONS);
-        var client = RestClient.builder().baseUrl(uri).requestFactory(factory).build();
-        return new Es7PolicySearchService(new Es7VectorStore(client, new Es7IndexSettings(alias, dimensions)), embeddings);
+        return new Es7PolicySearchService(new Es7VectorStore(operations, new Es7IndexSettings(alias, dimensions)), embeddings);
     }
 
     @Bean
@@ -78,14 +71,14 @@ public class HrRuntimeAutoConfiguration {
     }
 
     @Bean
-    @ConditionalOnBean({Es7PolicySearchService.class, PgPolicyDocuments.class})
-    HrPolicyPlugin hrPolicyPlugin(Es7PolicySearchService search, PgPolicyDocuments documents) {
+    @ConditionalOnBean({Es7PolicySearchService.class, DbPolicyDocuments.class})
+    HrPolicyPlugin hrPolicyPlugin(Es7PolicySearchService search, DbPolicyDocuments documents) {
         return new HrPolicyPlugin(search, documents);
     }
 
     @Bean
-    @ConditionalOnBean({Es7PolicySearchService.class, PgPolicyDocuments.class})
-    PolicyIndexSynchronizer hrPolicyIndexSynchronizer(PgPolicyDocuments documents, Es7PolicySearchService search) {
+    @ConditionalOnBean({Es7PolicySearchService.class, DbPolicyDocuments.class})
+    PolicyIndexSynchronizer hrPolicyIndexSynchronizer(DbPolicyDocuments documents, Es7PolicySearchService search) {
         return new PolicyIndexSynchronizer(documents, search);
     }
 
@@ -112,8 +105,8 @@ public class HrRuntimeAutoConfiguration {
     }
 
     @Bean
-    @ConditionalOnBean(PgExtensionCatalog.class)
-    HrExtensionCatalog hrExtensionCatalog(PgExtensionCatalog store, List<AstraPlugin> plugins,
+    @ConditionalOnBean(DbExtensionCatalog.class)
+    HrExtensionCatalog hrExtensionCatalog(DbExtensionCatalog store, List<AstraPlugin> plugins,
                                            ObjectProvider<DeclarativeHttpToolExecutor> executor) {
         return new HrExtensionCatalog(store, plugins, executor.getIfAvailable());
     }

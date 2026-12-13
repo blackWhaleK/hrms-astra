@@ -2,38 +2,39 @@ package com.company.hrms.astra.server;
 
 import com.company.hrms.astra.core.InboxManager;
 import com.company.hrms.astra.hr.http.HttpToolSpec;
+import com.company.hrms.astra.hr.revision.HrExtensionCatalog;
+import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.server.identity.IdentityDirectory;
 import com.company.hrms.astra.server.runtime.SessionRunner;
 import com.company.hrms.astra.server.runtime.SessionRuntimeFactory;
-import com.company.hrms.astra.store.pg.approval.ApprovalGroup;
-import com.company.hrms.astra.store.pg.approval.PgApprovalStore;
-import com.company.hrms.astra.store.pg.mapper.SessionMapper;
-import com.company.hrms.astra.store.pg.notify.PgNotifications;
-import com.company.hrms.astra.hr.revision.HrExtensionCatalog;
-import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.spi.tool.DeferLoading;
 import com.company.hrms.astra.spi.tool.ReplayPolicy;
 import com.company.hrms.astra.spi.tool.Sensitivity;
 import com.company.hrms.astra.spi.tool.ToolMeta;
 import com.company.hrms.astra.spi.tool.ToolSchema;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.Publication;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.Publication;
+import com.company.hrms.astra.store.db.DbExtensionCatalog;
+import com.company.hrms.astra.store.db.approval.ApprovalGroup;
+import com.company.hrms.astra.store.db.approval.DbApprovalStore;
+import com.company.hrms.astra.store.db.mapper.SessionMapper;
+import com.company.hrms.astra.store.db.notify.DbNotifications;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.boot.SpringApplication;
+import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.PayloadApplicationEvent;
+import org.springframework.data.redis.connection.RedisConnectionFactory;
+import org.springframework.data.redis.listener.RedisMessageListenerContainer;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.web.client.RestClient;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -53,9 +54,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Predicate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -129,7 +130,7 @@ class ServerIntegrationTest {
                     .withMessageContaining(WRITE_TOOL);
             verifyApprovalRuleManagement(client);
             assertThat(publishWriteTool(catalog)).isEqualTo(1);
-            bindWriteToAgent(catalog, application.getBean(PgExtensionCatalog.class));
+            bindWriteToAgent(catalog, application.getBean(DbExtensionCatalog.class));
             assertThat(catalog.activeRevision(SELF_SERVICE).orElseThrow().catalog().tools())
                     .extracting(tool -> tool.definition().name()).containsExactly(WRITE_TOOL);
 
@@ -163,15 +164,18 @@ class ServerIntegrationTest {
             assertThat(receipts(db)).isZero();
             verifyApprovedLeave(client, application, leave);
             assertThat(receipts(db)).isEqualTo(1);
+            var intent = db.sql("SELECT data FROM events WHERE session_key = :key AND type = 'effect/intent'")
+                    .param("key", leave.key()).query(String.class).list();
+            var effect = db.sql("SELECT effect_id FROM mock_hrms_write_receipts WHERE operation = 'LEAVE_APPLY'")
+                    .query(String.class).single();
+            assertThat(intent.stream().map(DatabaseJson::read).filter(row -> effect.equals(row.path("effectId").asText())))
+                    .hasSize(1);
             assertThat(db.sql("""
-                    SELECT COUNT(*) FROM mock_hrms_write_receipts w JOIN events e
-                      ON e.data ->> 'effectId' = w.effect_id
-                    WHERE e.session_key = :key AND e.type = 'effect/intent' AND w.operation = 'LEAVE_APPLY'
-                    """).param("key", leave.key()).query(Long.class).single()).isEqualTo(1);
-            assertThat(db.sql("""
-                    SELECT data ->> 'agentRevision' FROM events
-                    WHERE session_key = :key AND type = 'turn/start' AND data ->> 'trigger' = 'approval-resume'
-                    """).param("key", leave.key()).query(String.class).single()).isEqualTo("1");
+                    SELECT data FROM events
+                    WHERE session_key = :key AND type = 'turn/start'
+                    """).param("key", leave.key()).query(String.class).list().stream()
+                    .map(DatabaseJson::read).filter(row -> "approval-resume".equals(row.path("trigger").asText()))
+                    .map(row -> row.path("agentRevision").asInt())).containsExactly(1);
 
             var contact = submit(client, EMPLOYEE, "拒绝改电话");
             assertThat(contact.stream().lines().toString()).contains("parked");
@@ -204,7 +208,7 @@ class ServerIntegrationTest {
 
     @Test
     @Timeout(80)
-    void wakesAnotherReplicaAndRestoresBothLiveStreamsAfterPostgresDisconnect() throws Exception {
+    void wakesAnotherReplicaAndRestoresBothLiveStreamsAfterRedisDisconnect() throws Exception {
         String longReply = "薪".repeat(1799) + "🧾" + "详情🧾".repeat(1200);
         var drain = new DrainGate(new CountDownLatch(1), new CountDownLatch(1));
         try (var resources = new Infrastructure();
@@ -243,7 +247,7 @@ class ServerIntegrationTest {
                 badge.awaitCount(0);
                 try (var conversation = new LiveStream(apiB.stream(parked.path(), parked.lastSeq(), null, ADMIN));
                      var remoteText = new LiveStream(apiA.stream(parked.path(), parked.lastSeq(), null, ADMIN))) {
-                    verifyListenerRecovery(replicaA, replicaB, db, parked, badge, conversation);
+                    verifyListenerRecovery(replicaA, replicaB, parked, badge, conversation);
                     var pending = apiA.get(APPROVALS, HRBP, 200).get(0);
                     String path = APPROVALS + "/" + pending.path("decisionId").asText() + "/answer";
                     apiA.post(path, HRBP, answer(true, 1), 200);
@@ -270,12 +274,18 @@ class ServerIntegrationTest {
     }
 
     private static void verifyListenerRecovery(ConfigurableApplicationContext replicaA,
-                                               ConfigurableApplicationContext replicaB, JdbcClient db,
+                                               ConfigurableApplicationContext replicaB,
                                                Submitted parked, LiveStream badge, LiveStream conversation) throws Exception {
-        int previousPid = listenerPid(db);
-        var received = new CopyOnWriteArrayList<PgNotifications.Signal>();
+        var subscription = replicaB.getBean(RedisMessageListenerContainer.class);
+        var subscribed = new CountDownLatch(1);
+        var restored = new CountDownLatch(2);
+        var received = new CopyOnWriteArrayList<DbNotifications.Signal>();
         replicaB.addApplicationListener(event -> {
-            if (event instanceof PayloadApplicationEvent<?> payload && payload.getPayload() instanceof PgNotifications.Signal signal) {
+            if (event instanceof PayloadApplicationEvent<?> payload && payload.getPayload() instanceof DbNotifications.Listening) {
+                subscribed.countDown();
+                restored.countDown();
+            }
+            if (event instanceof PayloadApplicationEvent<?> payload && payload.getPayload() instanceof DbNotifications.Signal signal) {
                 received.add(signal);
             }
         });
@@ -286,26 +296,34 @@ class ServerIntegrationTest {
         var member = new ApprovalGroup.Member("mock-hr-approvers", HRBP, "测试审批人", null);
         var tx = new TransactionTemplate(replicaA.getBean(PlatformTransactionManager.class));
         tx.executeWithoutResult(status -> {
-            replicaA.getBean(PgApprovalStore.class).saveMember(member, ADMIN);
+            replicaA.getBean(DbApprovalStore.class).saveMember(member, ADMIN);
             assertThat(runtime.enqueue(new InboxManager.Command("web", "during-disconnect",
                     InboxManager.Kind.STEER, "断线窗口消息"))).isTrue();
-            // 写入已准备好但尚未提交。先让数据库结束 B 的连接，再提交两个信号。
-            assertThat(db.sql("SELECT PG_TERMINATE_BACKEND(:pid, 1000)").param("pid", previousPid)
-                    .query(Boolean.class).single()).isTrue();
+            // 提交前让 B 退订，提交后重订，确保两个通知均丢失且不会被 Redis 重放。
+            subscription.stop();
         });
+        subscription.start();
+        assertThat(subscribed.await(TIMEOUT.toSeconds(), TimeUnit.SECONDS)).isTrue();
         var recovered = conversation.await("ledger", data -> data.path("data").path("commandId").asText()
                 .equals("during-disconnect"));
         assertThat(recovered.id()).isEqualTo(parked.lastSeq() + 1);
         badge.awaitCount(1);
-        assertThat(listenerPid(db)).isNotEqualTo(previousPid);
-        assertThat(received).noneMatch(signal -> signal.kind() == PgNotifications.Kind.LEDGER
+        assertThat(received).noneMatch(signal -> signal.kind() == DbNotifications.Kind.LEDGER
                 && parked.key().equals(signal.sessionKey()));
-        assertThat(received).noneMatch(signal -> signal.kind() == PgNotifications.Kind.APPROVALS);
-    }
+        assertThat(received).noneMatch(signal -> signal.kind() == DbNotifications.Kind.APPROVALS);
 
-    private static int listenerPid(JdbcClient db) {
-        return db.sql("SELECT pid FROM pg_stat_activity WHERE application_name = 'astra-listen:approval-worker'")
-                .query(Integer.class).single();
+        // 仅断开当前测试 B 的订阅连接，验证客户端自动重连也会收到新的订阅确认。
+        var factory = replicaB.getBean(RedisConnectionFactory.class);
+        String name = replicaB.getEnvironment().getRequiredProperty("spring.data.redis.client-name");
+        try (var connection = factory.getConnection()) {
+            var commands = connection.serverCommands();
+            var address = commands.getClientList().stream()
+                    .filter(client -> name.equals(client.getName()) && client.getChannelSubscribtions() == 1)
+                    .findFirst().orElseThrow().getAddressPort();
+            int separator = address.lastIndexOf(':');
+            commands.killClient(address.substring(0, separator), Integer.parseInt(address.substring(separator + 1)));
+        }
+        assertThat(restored.await(TIMEOUT.toSeconds(), TimeUnit.SECONDS)).isTrue();
     }
 
     private static String leaseHolder(JdbcClient db, Submitted session) {
@@ -318,6 +336,7 @@ class ServerIntegrationTest {
         var arguments = new ArrayList<>(Arrays.asList(resources.arguments(gateway.url())));
         arguments.remove("--server.shutdown=immediate");
         arguments.add("--astra.pod-name=" + pod);
+        arguments.add("--spring.data.redis.client-name=" + resources.id + "-" + pod);
         arguments.add("--astra.runtime.recovery-interval-ms=120000");
         return SpringApplication.run(AstraServerApplication.class, arguments.toArray(String[]::new));
     }
@@ -515,7 +534,7 @@ class ServerIntegrationTest {
         return catalog.publishHttpTool(schema.description(), schema, meta, http, new Publication(ADMIN, "审批配置测试"));
     }
 
-    private static void bindWriteToAgent(HrExtensionCatalog catalog, PgExtensionCatalog extensions) {
+    private static void bindWriteToAgent(HrExtensionCatalog catalog, DbExtensionCatalog extensions) {
         var agent = extensions.enabledAgents().stream().filter(header -> SELF_SERVICE.equals(header.agentId()))
                 .findFirst().orElseThrow();
         var active = extensions.activeAgent(SELF_SERVICE).orElseThrow().spec();
@@ -607,14 +626,14 @@ class ServerIntegrationTest {
         long requestSeq = db.sql("""
                 SELECT MIN(seq) FROM events WHERE session_key = :key AND type = 'request/header'
                 """).param("key", key).query(Long.class).single();
-        assertThat(db.sql("""
-                UPDATE content_blobs SET payload = '[]'::jsonb
-                WHERE sha256_hex = (SELECT data ->> 'promptSectionsBlobHash' FROM events WHERE session_key = :key AND seq = :seq)
-                """).param("key", key).param("seq", requestSeq).update()).isEqualTo(1);
+        var header = db.sql("SELECT data FROM events WHERE session_key = :key AND seq = :seq")
+                .param("key", key).param("seq", requestSeq).query(String.class).single();
+        assertThat(db.sql("UPDATE content_blobs SET payload = '[]' WHERE sha256_hex = :hash")
+                .param("hash", DatabaseJson.read(header).path("promptSectionsBlobHash").asText()).update()).isEqualTo(1);
         assertThat(client.get(session + "/trace", EMPLOYEE, 409).at("/detail/faultSeq").asLong()).isEqualTo(requestSeq);
 
         assertThat(db.sql("""
-                UPDATE events SET data = data || '{"private":"TAMPERED_PAYLOAD"}'::jsonb
+                UPDATE events SET data = '{"private":"TAMPERED_PAYLOAD"}'
                 WHERE session_key = :key AND seq = 1
                 """).param("key", key).update()).isEqualTo(1);
         var failure = client.get(session + "/trace", EMPLOYEE, 409);
@@ -821,18 +840,24 @@ class ServerIntegrationTest {
 
     static final class Infrastructure implements AutoCloseable {
         private final String id = "astra_server_it_" + UUID.randomUUID().toString().replace("-", "");
-        private final String pgUrl = System.getenv().getOrDefault("ASTRA_PG_IT_URL", "jdbc:postgresql://localhost:5432/hrms_astra");
-        private final String pgUsername = System.getenv().getOrDefault("ASTRA_PG_IT_USER", "astra");
-        private final String pgPassword = System.getenv().getOrDefault("ASTRA_PG_IT_PASSWORD", "astra_secret");
+        private final String dbUrl = System.getenv().getOrDefault("ASTRA_DB_IT_URL", "jdbc:gaussdb://localhost:5432/hrms_astra");
+        private final String dbUsername = System.getenv().getOrDefault("ASTRA_DB_IT_USER", "astra");
+        private final String dbPassword = System.getenv().getOrDefault("ASTRA_DB_IT_PASSWORD", "Astra@2026");
         private final String esUrl = System.getenv().getOrDefault("ASTRA_ES7_IT_URL", "http://localhost:9200");
 
+        private final JdbcClient admin = JdbcClient.create(new DriverManagerDataSource(dbUrl, dbUsername, dbPassword));
+
+        Infrastructure() {
+            admin.sql("CREATE SCHEMA " + id).update();
+        }
+
         String[] arguments(String gateway) {
-            String separator = pgUrl.contains("?") ? "&" : "?";
+            String separator = dbUrl.contains("?") ? "&" : "?";
             return new String[] {"--server.port=0", "--management.server.port=0", "--server.shutdown=immediate",
-                    "--astra.runtime.retention-cron=-",
-                    "--spring.datasource.url=" + pgUrl + separator + "currentSchema=" + id,
-                    "--spring.datasource.username=" + pgUsername, "--spring.datasource.password=" + pgPassword,
-                    "--spring.flyway.schemas=" + id, "--spring.flyway.default-schema=" + id,
+                    "--astra.runtime.retention-cron=-", "--astra.redis.channel-prefix=" + id,
+                    "--spring.datasource.url=" + dbUrl + separator + "currentSchema=" + id,
+                    "--spring.datasource.username=" + dbUsername, "--spring.datasource.password=" + dbPassword,
+                    "--spring.datasource.driver-class-name=com.huawei.gaussdb.jdbc.Driver",
                     "--spring.ai.openai.base-url=" + gateway, "--spring.ai.openai.api-key=fixture",
                     "--spring.ai.openai.chat.options.model=fixture-model", "--astra.es7.uris=" + esUrl,
                     "--astra.es7.index-alias=" + id, "--astra.es7.embedding-dims=2",
@@ -846,12 +871,7 @@ class ServerIntegrationTest {
             } catch (HttpClientErrorException.NotFound absent) {
                 // 启动前失败时可能还没有创建隔离索引。
             } finally {
-                var source = new PGSimpleDataSource();
-                source.setUrl(pgUrl);
-                source.setUser(pgUsername);
-                source.setPassword(pgPassword);
-                Flyway.configure().dataSource(source).schemas(id).defaultSchema(id)
-                        .cleanDisabled(false).load().clean();
+                admin.sql("DROP SCHEMA " + id + " CASCADE").update();
             }
         }
     }

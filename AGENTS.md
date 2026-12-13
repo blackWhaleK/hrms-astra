@@ -9,9 +9,9 @@
 
 | 文件路径 | 作用说明 | 读写规则 |
 | --- | --- | --- |
-| `docs/agnes-java-spec.md` | **系统架构与业务规格说明书（v1.1 正式版）** | **唯一设计事实源**。未经人类明确批准，不得偏离其中的表结构、状态机与安全红线 |
+| `docs/agnes-java-spec.md` | **系统架构与业务规格说明书（v1.2 企业内网适配版）** | **唯一设计事实源**。未经人类明确批准，不得偏离其中的表结构、状态机与安全红线 |
 | `docs/PROGRESS.md` | **里程碑推进看板与变更记录** | 每次任务开始前必读；每完成一个可验证子任务后必须更新勾选状态 |
-| `docker-compose.yml` / `.env` | 本地 PostgreSQL 16 与 Elasticsearch 7.17 编排配置 | M0 阶段无需启动容器即可纯内存跑通单测；M1 联调存储与检索时再按需启动 |
+| `docker-compose.yml` / `.env` | 本地 openGauss 5.1（`A` 模式）、Redis 7 与 Elasticsearch 7.17 编排配置 | M0 阶段无需启动容器即可纯内存跑通单测；联调存储、通知与检索时按需启动 |
 
 **项目一句话核心心智**：
 > 大模型只负责“理解意图与提议工具调用”；**Astra 内核**负责“身份识别（`rlzy_id`）、回合级版本快照锁定、行级/列级数据权限裁剪、审批组拦截、幂等调用、JCS+SHA-256 哈希链记账与故障恢复”。
@@ -29,7 +29,7 @@
 4. **跑验证**：每完成一个切片，必须执行 `mvn test`（或 `mvn -pl <module> test`）确保**编译零警告、测试 100% 通过**。测试未全绿前，禁止开启下一个切片。
 5. **记进度**：在 `docs/PROGRESS.md` 中勾选已完成项，简要记录关键设计决策与验证命令结果。
 
-### 2.2 五大里程碑推进顺序（严禁跳级）
+### 2.2 里程碑推进顺序（严禁跳级）
 
 - **M0：工程骨架与纯内存内核基座（零外部容器依赖，最优先）**
   1. 建立根 `pom.xml`（JDK 17 + Spring Boot `3.5.9` + Spring AI BOM `1.1.2`）及子模块目录骨架；
@@ -38,13 +38,15 @@
   4. 实现 `astra-ledger`：纯函数 `Reducer`、`DecisionReducer`、`OpState` 校验器、哈希链完整性校验器、Timeline/Trace 投影器；
   5. 实现 `astra-core` + `astra-loop-default` + `astra-testkit`：`InboxManager`、`EffectRuntime`、`UncertainEffectFence`、`ToolGate`、`VerifierT0`、写工具参数粘性熔断、`AgentRevision` 回合级锁定，并用内存账本 + 脚本化假模型（`ScriptedModelAdapter`）跑通完整端到端单测。
 - **M1：数据库、模型、ES7 混合检索与 HR 只读闭环**
-  - 完成 `astra-store-pg`（Flyway 建表、MyBatis + XML Mapper 账本、PG 租约锁）、`astra-model-springai`、`astra-search-es7`（`RestClient` 直连 ES 7.x）、`astra-hr`（4 个内置代码插件、Mock HRMS 种子数据、10 个只读工具、工资条 L4 加密）、声明式 HTTP 工具执行器与 `RlzyIdentityFilter`。
+  - 完成 `astra-store-db`（幂等无外键建表、MyBatis + XML Mapper 账本、数据库租约锁）、`astra-model-springai`、`astra-search-es7`（Spring `ElasticsearchOperations` / `ElasticsearchTemplate` 操作 ES 7.x）、`astra-hr`（4 个内置代码插件、Mock HRMS 种子数据、只读工具、工资条 L4 加密）、声明式 HTTP 工具执行器与 `RlzyIdentityFilter`。
 - **M2：后台可配审批组、受控写操作与跨副本恢复**
-  - 完成审批组与路由规则引擎、请假与补卡写工具、`PARKED` 挂起与 PG `LISTEN/NOTIFY` 跨副本唤醒、幂等查单与人工对账闭环。
+  - 完成审批组与路由规则引擎、请假与补卡写工具、`PARKED` 挂起与 Redis Pub/Sub（`StringRedisTemplate`）跨副本唤醒、幂等查单与人工对账闭环。
 - **M3：Web 工作台（Vue 3）与 K8s 生产交付**
   - 完成 `astra-web`（对话页、审批台、带分段 Prompt Diff 的 Trace 检视器、插件与提示词/工具集版本发布回滚后台）、90 天数据保留清理定时任务、Helm Chart。
 - **M4：真实自研 HRMS 适配预留与压测验收**
   - 完善 `HttpHrmsGateway` 适配层骨架与集成验收测试套件。
+- **M5：企业内网基础设施全面适配重构（GaussDB 505 `A` 模式 + 去外键/去 Flyway + Redis + ES Template）**
+  - 将存储模块统一重命名为 `astra-store-db`，适配集中式 GaussDB 505（`A` 模式，本地采用 `enmotech/opengauss-lite:5.1.0`），移除全部物理外键与 Flyway，切换跨副本广播为 Redis `StringRedisTemplate`，并将 `astra-search-es7` 切换为 Spring Data Elasticsearch `ElasticsearchTemplate`。
 
 ### 2.3 本地构建与环境命令参考
 - **编译与全量单测**：`mvn clean test`
@@ -53,27 +55,31 @@
 
 ---
 
-## 3. 架构红线（绝对不可违反的 8 条铁律）
+## 3. 架构红线（绝对不可违反的 9 条铁律）
 
 1. **模块单向依赖铁律**（严禁反向或循环依赖）：
    - `astra-protocol` **零 Spring 依赖**（仅允许 Jackson 与 JDK 标准库）；
    - `astra-spi` 与 `astra-ledger` 仅依赖 `astra-protocol`；
-   - `astra-core` 仅依赖 `astra-protocol`、`astra-spi`、`astra-ledger`——**`astra-core` 内严禁出现任何 Spring、MyBatis、Spring AI、Elasticsearch 或具体数据库驱动类**。
+   - `astra-core` 仅依赖 `astra-protocol`、`astra-spi`、`astra-ledger`——**`astra-core` 内严禁出现任何 Spring、MyBatis、Spring AI、Redis、Elasticsearch 或具体数据库驱动类**。
 2. **Spring AI 手动工具红线**：
    - 调用 `OpenAiChatModel` 时必须显式设置 `internalToolExecutionEnabled(false)`；
    - **严禁**使用 `@Tool` 自动执行、`ToolCallingManager.executeToolCalls()`、`ChatMemory` 或 `QuestionAnswerAdvisor`。工具 Schema 包装类的 `call()` 方法必须直接抛 `UnsupportedOperationException` 防误调。
-3. **Elasticsearch 7.x 兼容红线**：
-   - 启动类必须排除 `ElasticsearchClientAutoConfiguration` 与 `ElasticsearchRestClientAutoConfiguration`；
-   - **严禁**引入 ES 8 Java Client 或 Spring AI 官方 `ElasticsearchVectorStore`；统一在 `astra-search-es7` 用 Spring `RestClient` 调 ES 7 REST API（`dense_vector` + `script_score` `cosineSimilarity + 1.0` + BM25 + RRF）。
-4. **账本唯一事实源与纯函数铁律**：
+3. **Elasticsearch 7.x Spring Template 规范红线**：
+   - 统一在 `astra-search-es7` 引入官方 `spring-boot-starter-data-elasticsearch`，通过 `ElasticsearchOperations`（`ElasticsearchTemplate`）调用 ES 7.x，并在客户端构建层强制注入 `compatible-with=7` 兼容协议头；
+   - **严禁**使用 Spring AI 官方 `ElasticsearchVectorStore` 或 ES 8 专属顶层 `knn` 查询语法；向量召回必须使用兼容 ES 7.x 的 `dense_vector` + `script_score`（`cosineSimilarity + 1.0`）+ BM25 + 应用层 RRF。
+4. **严禁物理外键与 GaussDB 505（`A` 模式）兼容红线**：
+   - **全库严禁使用物理外键**：任何建表或修改表 DDL 中**绝对禁止**出现 `REFERENCES`、`FOREIGN KEY` 或 `ON DELETE CASCADE`；一切父子表关联校验与级联清理必须在应用层同一数据库事务内按“先删子表、后删主表”顺序显式执行；
+   - **移除 Flyway 与 PostgreSQL 专属方言**：不引入 Flyway 与 `org.postgresql:postgresql`，统一使用华为 `gaussdbjdbc` 驱动（本地对接 `openGauss 5.1` `A` 模式）；**严禁**使用 `ON CONFLICT`、`MATERIALIZED`、`SKIP LOCKED`、`PG_NOTIFY`/`LISTEN`、PG 数组列、`PGobject` 及 SQL 层 JSON 运算符（`@>`、`->`、`->>`）；
+   - **`A` 模式空串与日期避坑**：严禁在 SQL 中写 `col = ''` 或 `NULLIF(col, '')`（`A` 模式下 `''` 等同 `NULL`）；纯日期列统一使用 `VARCHAR(10)`（`'YYYY-MM-DD'`）规避 `A` 模式 `DATE` 带时分秒问题；跨副本实时通知统一使用 Redis（`StringRedisTemplate` + `RedisMessageListenerContainer`）。
+5. **账本唯一事实源与纯函数铁律**：
    - `Reducer.reduce(LedgerState prev, Event event)` 必须是**无副作用纯函数**，绝不读写数据库或网络，绝不原地修改 `prev` 对象；追加事件落库前必须先在内存试跑 `reduce` 做关系与版本校验。
-5. **副作用三明治与防重单铁律**：
+6. **副作用三明治与防重单铁律**：
    - 外部调用前必写 `effect/intent`，返回后与结果在**同一个数据库事务**中写 `effect/settled`；写工具超时未知时必须激活 `UncertainEffectFence` 围栏，严禁自动换新幂等键重发。
-6. **身份统一命名与免登录铁律**：
+7. **身份统一命名与免登录铁律**：
    - 本期不建登录页/密码表；人员唯一标识在全工程统一命名为 **`rlzyId`**（JSON/HTTP 参数与数据库列名为 `rlzy_id`，请求头为 `X-Rlzy-Id`），禁止混用 `empId`、`staffNo`、`userId` 等同义词。
-7. **L4 薪酬机密零进模型铁律**：
+8. **L4 薪酬机密零进模型铁律**：
    - 工资条明细只允许放入 `Event.uiDetails`（经 `AES-256-GCM` 加密存 `events.details_enc`，仅会话本人可调接口解密），发往大模型的 `summaryText` 严禁包含任何具体薪资金额。
-8. **版本锁定边界铁律**：
+9. **版本锁定边界铁律**：
    - 新回合开启（`turn/start`）时读取并锁定 Agent 当前 `active_revision`；回合运行中途及 `PARKED` 审批挂起恢复期间严格使用该锁定快照；回到 `IDLE` 开启下一回合时平滑切换至最新 `active_revision`。
 
 ---
@@ -119,10 +125,11 @@ AI 生成代码最容易犯的毛病是“堆砌巨型类、过度抽象、深�
 - **日志安全脱敏**：日志必须携带 `sessionKey`、`rlzyId`、`traceId` 便于排查，但**严禁**在日志中打印手机号、身份证号、银行卡号、工资条明文以及大模型网关 `API Key`。
 
 ### 4.6 数据库与前端代码规范
-- **持久层与 SQL 规范（`astra-store-pg` 等数据库访问模块）**：
+- **持久层与 SQL 规范（`astra-store-db` 等数据库访问模块）**：
+  - **严禁使用数据库物理外键**：所有 DDL 脚本（`astra-schema.sql`、`mock-hrms-schema.sql`）中严禁定义 `REFERENCES` / `FOREIGN KEY` / `ON DELETE CASCADE`，级联删除逻辑一律收归应用层 MyBatis 事务显式按序执行，并为子表关联列建立普通索引；
   - 统一使用官方原生 **MyBatis**（`org.mybatis.spring.boot:mybatis-spring-boot-starter:3.0.4`），严格采用 **Java `@Mapper` 接口 + `src/main/resources/mapper/*.xml` 文件分离**模式；
-  - **Java 与 SQL 彻底分离**：生产 `.java` 代码中严禁手写 SQL 字符串（禁止使用 `JdbcClient`、`JdbcTemplate` 编写业务 DAO，也禁止在 Mapper 接口上堆砌 `@Select/@Insert` 长 SQL 注解）；通过统一可复用的 MyBatis `TypeHandler`（如 JSONB、`BIGINT[]`/`TEXT[]`、`TIMESTAMPTZ`）配合 Java 17 `record` 构造映射，消除业务类手写 `ResultSet` 拆包代码；
-  - **XML 可读性与防注入红线**：Mapper XML 内 SQL 关键字统一大写、缩进工整；多参数 Mapper 方法必须显式标注 `@Param`；参数绑定强制使用 `#{...}` 预编译占位符，**严禁使用 `${...}` 拼接任何业务或外部输入变量**。
+  - **Java 与 SQL 彻底分离**：生产 `.java` 代码中严禁手写业务 SQL 字符串（禁止使用 `JdbcClient`、`JdbcTemplate` 编写业务 DAO，也禁止在 Mapper 接口上堆砌 `@Select/@Insert` 长 SQL 注解；仅启动期幂等执行建表 `.sql` 资源脚本除外）；JSON 与列表字段统一存为 `TEXT` 列并通过标准 `setString/getString` MyBatis `TypeHandler` 配合 Java 17 `record` 构造映射，消除业务类手写 `ResultSet` 拆包代码及对特定驱动对象（如 `PGobject`）的耦合；
+  - **XML 可读性、GaussDB `A` 模式兼容与防注入红线**：Mapper XML 内 SQL 关键字统一大写、缩进工整，严禁使用 PG 高版本方言（如 `ON CONFLICT`、`SKIP LOCKED`、`MATERIALIZED`、`@>`/`->>`）及 `''` 空串等值判断；多参数 Mapper 方法必须显式标注 `@Param`；参数绑定强制使用 `#{...}` 预编译占位符，**严禁使用 `${...}` 拼接任何业务或外部输入变量**。
 - **前端可读性（`astra-web`）**：采用 **Vue 3 + 极简少依赖** 路线（纯 JavaScript `<script setup>` + 原生语义化 CSS，不引入 TypeScript、Element Plus 等重型第三方 UI 组件库，最大限度降低企业内网 npm 依赖门槛）；保持单文件组件职责内聚，复杂页面合理拆分子组件或抽离 `composables/useXxx.js`。
 
 ---

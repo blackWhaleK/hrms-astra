@@ -1,9 +1,9 @@
 package com.company.hrms.astra.hr.revision;
 
 import com.company.hrms.astra.hr.revision.HrExtensionCatalog.AgentDraft;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.AgentHeader;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.ModelSettings;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.Publication;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.AgentHeader;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.ModelSettings;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.Publication;
 
 import static com.company.hrms.astra.spi.hrms.HrmsGateway.WriteOperation.*;
 

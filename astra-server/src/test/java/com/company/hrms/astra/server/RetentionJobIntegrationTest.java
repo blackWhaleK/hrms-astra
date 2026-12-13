@@ -4,11 +4,11 @@ import com.company.hrms.astra.server.ServerIntegrationTest.Infrastructure;
 import com.company.hrms.astra.server.runtime.RetentionJob;
 import io.micrometer.core.instrument.MeterRegistry;
 import net.javacrumbs.shedlock.core.LockConfiguration;
-import net.javacrumbs.shedlock.provider.jdbctemplate.JdbcTemplateLockProvider;
+import com.company.hrms.astra.server.runtime.RetentionLockProvider;
+import com.company.hrms.astra.store.db.mapper.RetentionMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.boot.SpringApplication;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import javax.sql.DataSource;
@@ -34,8 +34,7 @@ class RetentionJobIntegrationTest {
                         VALUES ('RL000001', 'FIXTURE', 'test', 'expired', '{}', NOW() - INTERVAL '40 days')
                         """).update();
 
-                var rival = new JdbcTemplateLockProvider(JdbcTemplateLockProvider.Configuration.builder()
-                        .withJdbcTemplate(new JdbcTemplate(dataSource)).usingDbTime().build());
+                var rival = new RetentionLockProvider(application.getBean(RetentionMapper.class), "rival");
                 var job = application.getBean(RetentionJob.class);
                 var held = rival.lock(lockConfiguration()).orElseThrow();
                 try {

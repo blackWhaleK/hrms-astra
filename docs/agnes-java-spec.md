@@ -1,9 +1,9 @@
-# HRMS Astra：企业级 HR Agent 运行时规格说明书（v1.1 完整校订版）
+# HRMS Astra：企业级 HR Agent 运行时规格说明书（v1.2 企业内网适配版）
 
 > **参考开源项目**：[`AgnesAI-Labs/agnes-harness`](https://github.com/AgnesAI-Labs/agnes-harness)（TypeScript，Apache-2.0）
 > **目标业务域**：自研人力资源管理系统（HRMS）智能助手与受控业务办理平台
-> **技术基线**：JDK 17 + Spring Boot 3.5.9 + Spring AI 1.1.2 + PostgreSQL 15+ + Elasticsearch 7.x + Vue 3 + Kubernetes
-> **文档状态**：v1.1（新增双层插件与声明式 HTTP 工具、提示词/工具集版本控制与新回合平滑切换机制，并完成与 `agnes-harness` 源码的二次逐项核对补漏）
+> **技术基线**：JDK 17 + Spring Boot 3.5.9 + Spring AI 1.1.2 + GaussDB 505（集中式 `A` 模式 / 本地 openGauss 5.1） + Redis + Elasticsearch 7.x（Spring Data Elasticsearch Template） + Vue 3 + Kubernetes
+> **文档状态**：v1.2（针对企业内网生产基础设施完成全面适配：关系库由 PostgreSQL 切换为集中式 GaussDB 505 `A` 模式并全量移除物理外键与 Flyway，存储模块统一为 `astra-store-db`；跨副本通知切换为内网标配 Redis `StringRedisTemplate`；ES 7.x 检索统一采用 Spring `ElasticsearchOperations` / `ElasticsearchTemplate`）
 
 ---
 
@@ -11,9 +11,10 @@
 
 | 版本 | 核心变更内容 |
 | --- | --- |
-| v0.1 ~ v0.3 | 确立源项目内核移植边界；锁定 JDK 17 + Boot 3.5 + Spring AI、PostgreSQL、ES 7.x、K8s、HRMS 模拟与适配、审批组与 90 天保留期 |
-| v1.0 | 收敛 `rlzy_id` 免登录直传模型、补齐完整 SQL DDL、K8s 跨副本 `LISTEN/NOTIFY` SSE 推送、L4 薪酬加密隔离与试点方案 |
-| **v1.1（当前）** | 1. **新增三阶双层插件体系**：`AstraPlugin` 代码插件包 + 版本化 `Skill` 技能包 + **后台零代码声明式 HTTP API 工具**；<br>2. **新增全链路版本控制与“回合级锁定、新回合升级”机制**：Agent / 提示词 / Skill / 声明式工具均支持草稿、发布不可变版本、Diff 对比与一键回滚；运行中及 `PARKED` 待审批回合严格锁定旧版本，回到 `IDLE` 开启新回合时自动采用最新版本；<br>3. **二次核对 `agnes-harness` 源码补齐 7 项关键机制**：`op.state` 程序计数器、`inbox` 安全边界消息入队（防中途追问打乱 tool_calls 序列）、`uncertain-effect-fence` 防模型重复调未知写工具、`verifierT0` 零成本停止门、写工具参数错误粘性熔断、连续重复调用提醒、分段式 System Prompt 组装与单步推理请求留痕 |
+| v0.1 ~ v0.3 | 确立源项目内核移植边界；锁定 JDK 17 + Boot 3.5 + Spring AI、关系型数据库、ES 7.x、K8s、HRMS 模拟与适配、审批组与 90 天保留期 |
+| v1.0 | 收敛 `rlzy_id` 免登录直传模型、补齐完整 SQL DDL、K8s 跨副本 SSE 推送、L4 薪酬加密隔离与试点方案 |
+| v1.1 | 1. **新增三阶双层插件体系**：`AstraPlugin` 代码插件包 + 版本化 `Skill` 技能包 + **后台零代码声明式 HTTP API 工具**；<br>2. **新增全链路版本控制与“回合级锁定、新回合升级”机制**；<br>3. **二次核对 `agnes-harness` 源码补齐 7 项关键机制**：`op.state` 程序计数器、`inbox` 安全边界消息入队、`uncertain-effect-fence`、`verifierT0`、写工具参数错误粘性熔断、连续重复调用提醒、分段式 System Prompt 组装与单步推理请求留痕 |
+| **v1.2（当前）** | 1. **GaussDB 505（集中式 `A` 模式）深度适配**：存储模块重命名为 `astra-store-db`，使用华为 `gaussdbjdbc` 驱动（本地采用 `enmotech/opengauss-lite:5.1.0` `A` 模式镜像）；移除 Flyway，改为幂等基线 SQL 脚本与 `astra.db.init-schema` 开关；**全库严禁物理外键（移除全部 `REFERENCES` 与 `ON DELETE CASCADE`）**；彻底消除 `ON CONFLICT`、`JSONB` 运算符、PG 数组、`A` 模式空串转 `NULL` 及 `DATE` 带时分秒等方言隐患；<br>2. **Redis 跨副本实时广播**：移除 PG `LISTEN/NOTIFY`，改用内网标配 `spring-boot-starter-data-redis`（`StringRedisTemplate` + `RedisMessageListenerContainer`）实现跨 Pod SSE 推送与审批唤醒；<br>3. **Spring Data Elasticsearch Template 统一调用**：`astra-search-es7` 改用官方 `spring-boot-starter-data-elasticsearch` 的 `ElasticsearchOperations` / `ElasticsearchTemplate`（配置 `compatible-with=7` 协议头兼容内网 ES 7.x） |
 
 ---
 
@@ -29,7 +30,7 @@
 8. [HR 业务域、工具目录与自研 HRMS 适配规范](#8-hr-业务域工具目录与自研-hrms-适配规范)
 9. [HR 制度检索设计（Elasticsearch 7.x + 通用 Embedding）](#9-hr-制度检索设计elasticsearch-7x--通用-embedding)
 10. [审批组与人工协同工作流（后台可配）](#10-审批组与人工协同工作流后台可配)
-11. [PostgreSQL 完整 Schema 与 3 个月数据保留机制](#11-postgresql-完整-schema-与-3-个月数据保留机制)
+11. [GaussDB 完整 Schema（无外键）与 3 个月数据保留机制](#11-gaussdb-完整-schema无外键与-3-个月数据保留机制)
 12. [REST 与多副本 SSE 接口契约](#12-rest-与多副本-sse-接口契约)
 13. [Web 工作台规格设计](#13-web-工作台规格设计)
 14. [Kubernetes 生产部署与高可用方案](#14-kubernetes-生产部署与高可用方案)
@@ -50,19 +51,19 @@
 
 | 编号 | 决策维度 | 最终结论 | 架构落地方式 |
 | --- | --- | --- | --- |
-| D1 | 关系型数据库 | **PostgreSQL 15+**（禁用 `pgvector`） | 承载事件账本、寄存器投影、分布式会话租约、插件/版本快照、审批组与 Mock HRMS 数据 |
+| D1 | 关系型数据库 | **GaussDB 505（集中式，`A` 兼容模式）** | 本地调试使用 `enmotech/opengauss-lite:5.1.0`（`A` 模式）；禁用物理外键、禁用 Flyway、禁用 PG 高版本专属方言，承载事件账本、寄存器投影、分布式会话租约、版本快照、审批组与 Mock HRMS 数据 |
 | D2 | 大模型与向量网关 | **OpenAI 兼容网关**（含 Chat 与通用 Embedding） | 基于 Spring AI `OpenAiChatModel` + `OpenAiEmbeddingModel` 接入 |
 | D3 | 工具执行边界 | **首期仅接业务 API** | 不设本地 Shell/容器沙箱/本地文件工具；支持 Java 代码工具与后台声明式 HTTP API 工具 |
 | D4 | 审批机制 | **指定审批组，由管理后台配置** | 后台维护审批组（成员存 `rlzy_id`）及优先级路由规则，写操作挂起等待组内成员或签 |
 | D5 | 目标业务系统 | **自研 HRMS**（先模拟数据开发，后续适配） | 抽象 `HrmsGateway` SPI；内置持久化 `MockHrmsGateway`，预留 `HttpHrmsGateway` |
 | D6 | 用户身份与登录 | **暂不考虑登录；HRMS 直接传递 `rlzy_id`** | `RlzyIdentityFilter` 读取 Header `X-Rlzy-Id` 或参数 `rlzy_id`，下游全程透传 `rlzy_id` |
-| D7 | 密码学与数据留存 | **暂不需国密；数据保留 3 个月（90 天）** | `SHA-256` 账本哈希链 + `AES-256-GCM` 薪酬明细加密；定时任务分批清理超 90 天会话数据 |
+| D7 | 密码学与数据留存 | **暂不需国密；数据保留 3 个月（90 天）** | `SHA-256` 账本哈希链 + `AES-256-GCM` 薪酬明细加密；定时任务在应用事务内按子表到主表顺序分批清理超 90 天会话数据 |
 | D8 | 前端交付形态 | **内置 Web 工作台** | Vue 3 极简少依赖（纯 JS + 原生语义化 CSS，不引入重型 UI 组件库），单包部署，支持独立门户与 HRMS `?embed=1` iframe 嵌入 |
 | D9 | 后端技术基线 | **JDK 17 + Spring Boot 3.5.9 + Spring AI 1.1.2** | 有界线程池 + 事件唤醒零驻留；显式关闭 Spring AI 内置工具自动执行循环 |
-| D10 | 知识检索存储 | **Elasticsearch 7.x** | 排除 ES 8 自动配置，基于 `RestClient` 实现 ES 7.x `dense_vector` + BM25 + RRF 混合检索 |
+| D10 | 知识检索存储 | **Elasticsearch 7.x** | 引入 `spring-boot-starter-data-elasticsearch`，通过 `ElasticsearchOperations` / `ElasticsearchTemplate`（配置 `compatible-with=7` 兼容头）实现 ES 7.x `dense_vector` + BM25 + RRF 混合检索 |
 | D11 | 插件与扩展机制 | **代码插件 + 版本化 Skill + 声明式 HTTP 工具** | 研发可按 `AstraPlugin` 模块扩展；管理员可在后台零代码配置新 HRMS HTTP 接口工具与业务 SOP |
 | D12 | 版本控制与锁定 | **不可变版本发布 + 新回合自动平滑升级** | 提示词、工具集、Skill 均带版本号支持回滚；运行中及 `PARKED` 回合锁定原版本，`IDLE` 开启新回合时自动切换至最新发布版 |
-| D13 | 运行基础设施 | **Kubernetes 多副本部署** | PG 租约锁保证单会话单写者 + PG `LISTEN/NOTIFY` 实现跨 Pod SSE 流式广播 |
+| D13 | 运行基础设施 | **Kubernetes 多副本 + Redis** | GaussDB `writer_leases` 租约锁保证单会话单写者 + Redis Pub/Sub（`StringRedisTemplate`）实现跨 Pod SSE 流式广播与唤醒 |
 
 ---
 
@@ -91,7 +92,7 @@
 | Loop Hygiene（T0 校验器、重复提醒、写参数粘性熔断） | **完整保留** | 零额外大模型成本显著提升国产/开源模型工具调用稳定性 |
 | Plugin Ladder（工具 / Skill / Prompt / Bundle） | **重构为 Java 双层插件 + 声明式 HTTP 工具** | 既有强类型 `AstraPlugin` 模块扩展，又支持后台零代码热配 HTTP 工具与版本化 Skill |
 | Session Code Generation Pin（进程内多代际 JS 代码并存） | **调整为“配置版本快照回合级锁定 + 新回合自动升级”** | 契合服务端多副本部署：进行中/待审批回合锁定启动时的配置快照，空闲会话开启新回合自动平滑升级至最新版 |
-| 本地守护进程、CLI/TUI、文件锁、SQLite | **替换为 K8s 无状态多副本 + PostgreSQL** | PG 租约锁 + PG `LISTEN/NOTIFY` 跨节点实时总线 |
+| 本地守护进程、CLI/TUI、文件锁、SQLite | **替换为 K8s 无状态多副本 + GaussDB + Redis** | GaussDB 数据库租约锁 + Redis Pub/Sub（`StringRedisTemplate`）跨节点实时总线 |
 | 命令行执行（`exec`）、Seatbelt 沙箱、本地文件读写、MHS 硬件协议、Computer Use、语音、Agent 自写代码插件 | **明确舍弃** | 首期聚焦纯粹的企业 HR 业务 API 与知识库场景，消除宿主机执行风险 |
 | MCP 客户端、子 Agent（Subagent）、跨会话长期偏好记忆、Sys1 旁路小模型验证 | **预留 SPI，归入二期** | 首期架构留好扩展口，不阻塞核心 HR 助手交付 |
 
@@ -110,8 +111,8 @@ flowchart TB
 
   subgraph K8s["Kubernetes 集群: astra-server 多副本"]
     Auth["RlzyIdentityFilter\n解析 X-Rlzy-Id / rlzy_id + 5min 身份缓存"]
-    API["REST Controllers & SseHub\n(PG LISTEN/NOTIFY 跨副本推送)"]
-    Runner["SessionRunner\nPG 租约锁 + astra-loop 线程池 + 优雅停机"]
+    API["REST Controllers & SseHub\n(Redis Pub/Sub 跨副本推送)"]
+    Runner["SessionRunner\nDB 租约锁 + astra-loop 线程池 + 优雅停机"]
     subgraph Kernel["Astra Core 受控运行时内核"]
       Inbox["Inbox 安全边界入队/出队"]
       Loop["DefaultLoopDriver + op.state 推进器"]
@@ -124,13 +125,14 @@ flowchart TB
       DeclTool["声明式 HTTP 工具执行器\n(后台零代码配置 API 工具)"]
       SkillReg["版本化 Skill 技能加载器"]
       AiAdapter["SpringAiModelAdapter\n(OpenAI 兼容 Chat + Embedding)"]
-      EsSearch["Es7PolicySearchService\n(dense_vector script_score + BM25 + RRF)"]
+      EsSearch["Es7PolicySearchService\n(ElasticsearchTemplate: script_score + BM25 + RRF)"]
       HrmsGw["HrmsGateway\n(MockHrmsGateway / HttpHrmsGateway)"]
     end
   end
 
   subgraph Storage["外部依赖与存储"]
-    PG[("PostgreSQL 15+\n账本 / op.state / 版本快照 / 审批组")]
+    DB[("GaussDB 505 (集中式 A 模式)\n账本 / op.state / 版本快照 / 审批组")]
+    REDIS[("Redis\n跨副本 Pub/Sub 实时通知总线")]
     ES[("Elasticsearch 7.x\nHR 制度混合检索索引")]
     LLM["公司大模型网关\n(/v1/chat/completions & /v1/embeddings)"]
     HRMS_Backend["自研 HRMS 后端 API"]
@@ -138,7 +140,9 @@ flowchart TB
 
   HRMS_Portal -->|"透传 rlzy_id"| WebUI
   WebUI -->|"REST + SSE"| Auth --> API --> Runner --> Kernel
-  Kernel --> PG
+  API <--> REDIS
+  Runner <--> REDIS
+  Kernel --> DB
   PromptComp --> SkillReg
   Loop --> AiAdapter --> LLM
   Gate --> CodePlugin & DeclTool
@@ -161,9 +165,9 @@ hrms-astra (parent pom)
 │                           #             PromptComposer、RevisionPinResolver、DeclarativeHttpToolExecutor、VerifierT0、Compaction
 ├── astra-loop-default      # 默认循环：基于 LoopContext 与 op.state 的可恢复五阶段 ReAct 驱动
 ├── astra-model-springai    # 模型适配：Spring AI 1.1.2 OpenAiChatModel（强制关闭自动工具执行）+ OpenAiEmbeddingModel
-├── astra-search-es7        # 制度检索：基于 RestClient 的 ES 7.x VectorStore、分词自动探测、BM25 + 余弦向量 RRF 混合检索
+├── astra-search-es7        # 制度检索：基于 Spring Data Elasticsearch (ElasticsearchTemplate + compatible-with=7) 的 ES 7.x 混合检索
 ├── astra-hr                # HR 插件包：实现 AstraPlugin，分装档案/考勤假期/薪酬/团队管理子包、DataScope/FieldMask、MockHrmsGateway
-├── astra-store-pg          # PG 存储：MyBatis + XML Mapper 账本与版本库实现、租约锁、PG LISTEN/NOTIFY 总线、Flyway 迁移、90 天保留清理
+├── astra-store-db          # 关系库存储（GaussDB 505 A 模式 / openGauss 5.1）：MyBatis + XML Mapper、无外键幂等建表、DB 租约锁、Redis 通知总线、90 天清理
 ├── astra-server            # 服务入口：Spring Boot 3.5.9 主程序、RlzyIdentityFilter、会话/审批/插件与版本管理 API、全局异常处理
 ├── astra-web               # Web 工作台：Vue 3 极简少依赖（纯 JS + 原生 CSS，对话、审批、Trace、插件/提示词版本中心）
 ├── astra-testkit           # 测试套件：内存账本、脚本化假模型、故障注入网关、Loop 与哈希链一致性测试
@@ -176,9 +180,12 @@ hrms-astra (parent pom)
 
 ### 4.1 关键依赖版本锁定
 - **JDK**：`17`
-- **Spring Boot**：`3.5.9`（显式排除 `ElasticsearchClientAutoConfiguration` 与 `ElasticsearchRestClientAutoConfiguration`）
+- **Spring Boot**：`3.5.9`
 - **Spring AI BOM**：`1.1.2`（引入 `spring-ai-starter-model-openai`）
+- **关系型数据库驱动（GaussDB）**：`${gaussdb.jdbc.groupId}:gaussdbjdbc:${gaussdb.jdbc.version}`（父 POM 默认配置公网中央库可用的 `com.huaweicloud.gaussdb:gaussdbjdbc:506.0.0.b058` 连接本地 `enmotech/opengauss-lite:5.1.0`，企业内网可通过 Maven 属性一键切换为私服 `com.huawei.gaussdb:gaussdbjdbc` 505 版本；**彻底移除 `org.postgresql:postgresql` 与 Flyway**）
 - **持久层 ORM**：`org.mybatis.spring.boot:mybatis-spring-boot-starter:3.0.4`（官方原生 MyBatis，`@Mapper` 接口 + `classpath:mapper/*.xml` 分离）
+- **跨副本通知与缓存**：`org.springframework.boot:spring-boot-starter-data-redis`（`StringRedisTemplate` + `RedisMessageListenerContainer`）
+- **检索框架**：`org.springframework.boot:spring-boot-starter-data-elasticsearch`（通过 `ElasticsearchOperations` / `ElasticsearchTemplate` 操作 ES 7.x，底层配置 `compatible-with=7` Header）
 - **JSON Schema 校验**：`com.networknt:json-schema-validator:1.5.6`
 - **容错与分布式锁**：`Resilience4j 2.3.0`、`ShedLock 6.3.0`（JDBC）、`Caffeine`
 
@@ -421,16 +428,17 @@ sequenceDiagram
 
 ---
 
-## 9. HR 制度检索设计（Elasticsearch 7.x + 通用 Embedding）
+## 9. HR 制度检索设计（Elasticsearch 7.x + Spring ElasticsearchTemplate + 通用 Embedding）
 
-1. **原生 ES 7.x REST 适配（`Es7VectorStore`）**：
-   - 使用 Spring `RestClient` 直连 ES 7.x，物理索引 `astra_policy_chunks_v1`，读写走别名 `astra_policy_chunks`；
-   - 启动时自动探测节点分词插件：优先 `ik_max_word` -> 次选 `smartcn` -> 兜底 `standard`；
+1. **基于 Spring `ElasticsearchOperations` / `ElasticsearchTemplate` 的 ES 7.x 适配（`Es7VectorStore`）**：
+   - 统一引入 `spring-boot-starter-data-elasticsearch`，注入 `ElasticsearchOperations`（`ElasticsearchTemplate`）与其他企业内网项目保持一致的 Template 调用方式（**严禁**使用 Spring AI 官方 `ElasticsearchVectorStore`）；
+   - **ES 7.x 跨代协议头兼容**：由于 Spring Boot 3.5 绑定的 Spring Data Elasticsearch 5.5 底层基于 ES 8 客户端，必须在客户端构建层（如 `RestClientBuilderCustomizer` / 自定义 `ElasticsearchConfiguration`）统一注入默认兼容头 `Accept: application/vnd.elasticsearch+json; compatible-with=7` 与 `Content-Type: application/vnd.elasticsearch+json; compatible-with=7`（保留 `_bulk` 的 `application/x-ndjson; compatible-with=7` 或标准 NDJSON 兼容），确保与 ES 7.x 集群无缝通信；
+   - 物理索引 `astra_policy_chunks_v1`，读写走别名 `astra_policy_chunks`；通过 `ElasticsearchOperations.indexOps(...)`（或底层兼容客户端回调）完成索引/别名初始化与节点分词器自动探测：优先 `ik_max_word` -> 次选 `smartcn` -> 兜底 `standard`；
    - 通用 Embedding 接入：通过 Spring AI `EmbeddingModel` 调网关 `/v1/embeddings`，自动探测或校验维度 `dims <= 2048`（ES 7 `dense_vector` 硬上限），写入前做零范数防御检查。
 2. **权限前置过滤 + 双路混合召回 + RRF 融合**：
    - 先按用户角色过滤 `visibility`（`ALL / MANAGER / HR`）与文档分类 `category`；
-   - 向量路：`script_score` 执行 `cosineSimilarity(params.query_vector, 'embedding') + 1.0` 取 Top 20；
-   - 关键词路：`multi_match`（`doc_title^3, section_path^2, content^1`）BM25 取 Top 20；
+   - 向量路：使用 `StringQuery`（搭载 ES 7.x 原生 `script_score` DSL 执行 `cosineSimilarity(params.query_vector, 'embedding') + 1.0`，严禁用 ES 8 专属顶层 `knn` 语法）调 `elasticsearchOperations.search(...)` 取 Top 20；
+   - 关键词路：使用 `StringQuery` / `NativeQuery` 执行 `multi_match`（`doc_title^3, section_path^2, content^1`）BM25 调 `elasticsearchOperations.search(...)` 取 Top 20；
    - 应用层按 RRF（$k=60$）融合重排取 Top 5，附带制度名称、章节路径与版本号返回给模型。
 
 ---
@@ -442,20 +450,34 @@ sequenceDiagram
    - `approval_rules`：支持按 `(agent_id, tool_name, requester_dept_id)` 优先级路由至对应审批组，配置有效期（默认 24h）与 `forbid_self_approval`（默认禁止自批）；
    - **完整性强校验**：任何已启用的 `outward` 写工具（含代码工具与后台新增的声明式 HTTP 写工具）必须有可用审批规则覆盖，否则拒绝发布启用。
 2. **挂起与唤醒流程**：
-   - 命中审批时写 `decision/state(rev=1, status=PENDING)` -> 会话写 `turn/end(parked)` 释放工作线程与数据库租约 -> 通过 PG `NOTIFY` 向在线审批组成员推送红点提醒；
-   - 组内任一成员点击“同意/驳回” -> 乐观锁（`expectedRevision=1`）更新为 `rev=2` -> 触发 `SessionRunner.wake(sessionKey)` -> 任意空闲 Pod 抢占租约，**严格加载该回合启动时锁定的 `pinnedAgentRevision` 快照**执行获批工具并让模型输出最终单号。
+   - 命中审批时写 `decision/state(rev=1, status=PENDING)` -> 会话写 `turn/end(parked)` 释放工作线程与数据库租约 -> 事务提交后通过 Redis `StringRedisTemplate` 发布通知向在线审批组成员推送红点提醒；
+   - 组内任一成员点击“同意/驳回” -> 乐观锁（`expectedRevision=1`）更新为 `rev=2` -> 事务提交后通过 Redis Pub/Sub 广播唤醒信号触发 `SessionRunner.wake(sessionKey)` -> 任意空闲 Pod 抢占租约，**严格加载该回合启动时锁定的 `pinnedAgentRevision` 快照**执行获批工具并让模型输出最终单号。
 
 ---
 
-## 11. PostgreSQL 完整 Schema 与 3 个月数据保留机制
+## 11. GaussDB 完整 Schema（无外键）与 3 个月数据保留机制
 
-### 11.1 核心数据库表结构（Flyway `V1__init_astra_schema.sql`）
+### 11.1 GaussDB 505（集中式 `A` 模式）适配原则与初始化策略
+1. **移除 Flyway，采用幂等 SQL 脚本初始化**：
+   - 不引入任何 Flyway 依赖；核心表定义于 `classpath:schema/astra-schema.sql`，Mock HRMS 种子表定义于 `classpath:schema/mock-hrms-schema.sql`；
+   - 提供配置项 `astra.db.init-schema: ${ASTRA_DB_INIT_SCHEMA:true}`：开发与自动化测试环境默认开启，启动时通过 Spring JDBC 脚本工具幂等建表；企业内网生产环境可设为 `false`，直接提取脚本交由 DBA 审核执行。
+2. **全库严禁物理外键（Zero Foreign Keys）**：
+   - 所有表定义中**严禁出现 `REFERENCES`、`FOREIGN KEY` 及 `ON DELETE CASCADE`**；
+   - 关联完整性与级联清理由应用层在同一个数据库事务内显式维护。
+3. **GaussDB 505 `A` 模式（Oracle 兼容模式）五大避坑铁律**：
+   - **空字符串等价 `NULL` 防护**：在 `A` 模式下，插入 `''` 会被数据库自动存为 `NULL`。凡业务上可能传空字符串的文本列（如 `changelog`、`description`、`answer_reason` 等）取消 `NOT NULL` 约束并在 Java 读取侧将 `null` 兜底还原为 `""`；主键列（如 `cost_daily.dept_id`）在 Java 写入前必须非空白兜底（如 `"(unknown)"`）；SQL 中**严禁**写 `col = ''`、`col <> ''` 或 `NULLIF(col, '')`，一律使用 `IS NULL` / `IS NOT NULL`。
+   - **纯日期字段禁用 `DATE` 类型**：`A` 模式下的 `DATE` 等价于带时分秒的 `TIMESTAMP(0)`。所有纯日期列（`stat_date`、`start_date`、`end_date`、`work_date`、`pay_month`）统一定义为 **`VARCHAR(10)`**（固定存储 ISO 格式 `'YYYY-MM-DD'`，月份固定为 `'YYYY-MM-01'`）。
+   - **JSON 与数组列统一使用 `TEXT` 存储**：移除 `JSONB`、`BIGINT[]`、`TEXT[]` 列类型及 `PGobject` / `Connection.createArrayOf` 调用，全部使用 `TEXT` 存储标准 JSON 字符串，通过标准 `setString / getString` + Jackson `TypeHandler` 映射；**严禁**在 SQL 中使用 `@>`、`->`、`->>`、`::JSONB`、`TO_JSONB`、`JSONB_AGG` 等 JSON 运算符（需用于 SQL 过滤的寄存器状态位如 `pending`、`entry_kind` 直接提取为普通标量列）。
+   - **零 PG 高版本专属语法**：**严禁**使用 `INSERT ... ON CONFLICT`、`WITH ... AS MATERIALIZED`、`FOR UPDATE ... SKIP LOCKED`、`PG_NOTIFY`、`LISTEN` 及 PG 11+ 内置 `SHA256()` 函数；幂等写入与更新统一在事务/锁保护下使用标准 `UPDATE` + `INSERT`（或预查幂等）实现。
+   - **用量实时汇总替代数据库复杂视图**：原依赖 JSONB 正则提取的 `astra_usage_ledger_entries` 视图彻底移除，`cost_daily` 由应用层在追加 `turn/start`（非 `approval-resume`）与 `cost/ledger` 事件的**同一个数据库事务**内直接按上海时区业务日（`'YYYY-MM-DD'`）执行标准 `UPDATE`（若影响行数为 0 则 `INSERT`，并发唯一键冲突回退 `UPDATE`）原子累加。
+
+### 11.2 核心数据库表结构（`astra-schema.sql`，21 张表，零外键）
 
 ```sql
 -- ============================================================
--- 1. 会话主表与分布式写租约
+-- 1. 会话主表与分布式写租约（无物理外键）
 -- ============================================================
-CREATE TABLE sessions (
+CREATE TABLE IF NOT EXISTS sessions (
     session_key          VARCHAR(64)  PRIMARY KEY,
     owner_rlzy_id        VARCHAR(64)  NOT NULL,
     owner_name           VARCHAR(128) NOT NULL,
@@ -469,27 +491,27 @@ CREATE TABLE sessions (
     run_state            VARCHAR(16)  NOT NULL DEFAULT 'IDLE',   -- IDLE | RUNNING | PARKED
     head_seq             BIGINT       NOT NULL DEFAULT 0,
     head_digest          CHAR(64),
-    created_at           TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-    last_activity_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    created_at           TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_activity_at     TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX idx_sessions_owner_activity ON sessions (owner_rlzy_id, last_activity_at DESC);
-CREATE INDEX idx_sessions_retention      ON sessions (last_activity_at);
-CREATE INDEX idx_sessions_run_state      ON sessions (run_state) WHERE run_state IN ('RUNNING', 'PARKED');
+CREATE INDEX IF NOT EXISTS idx_sessions_owner_activity ON sessions (owner_rlzy_id, last_activity_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_retention      ON sessions (last_activity_at);
+CREATE INDEX IF NOT EXISTS idx_sessions_run_state      ON sessions (run_state);
 
-CREATE TABLE writer_leases (
-    session_key VARCHAR(64)  PRIMARY KEY REFERENCES sessions(session_key) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS writer_leases (
+    session_key VARCHAR(64)  PRIMARY KEY,
     holder_pod  VARCHAR(128) NOT NULL,
     generation  BIGINT       NOT NULL DEFAULT 1,
-    acquired_at TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    acquired_at TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
     expires_at  TIMESTAMPTZ  NOT NULL
 );
-CREATE INDEX idx_writer_leases_expires ON writer_leases (expires_at);
+CREATE INDEX IF NOT EXISTS idx_writer_leases_expires ON writer_leases (expires_at);
 
 -- ============================================================
--- 2. 核心事件账本、寄存器投影（含 op.state / inbox / decision）与请求留痕包
+-- 2. 核心事件账本、寄存器投影（含标量状态列）与请求留痕包
 -- ============================================================
-CREATE TABLE events (
-    session_key       VARCHAR(64)  NOT NULL REFERENCES sessions(session_key) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS events (
+    session_key       VARCHAR(64)  NOT NULL,
     seq               BIGINT       NOT NULL,
     type              VARCHAR(64)  NOT NULL,
     lane              VARCHAR(32)  NOT NULL DEFAULT 'main',
@@ -497,184 +519,190 @@ CREATE TABLE events (
     trust             VARCHAR(16)  NOT NULL,
     register          VARCHAR(64),
     register_key      VARCHAR(128),
-    source_seqs       BIGINT[],
+    source_seqs       TEXT,                                      -- JSON 数组字符串，如 "[1,2]"
     ignorable         BOOLEAN      NOT NULL DEFAULT FALSE,
-    data              JSONB        NOT NULL,
+    data              TEXT         NOT NULL,                     -- JSON 对象字符串
     details_enc       BYTEA,
     ui_details_digest CHAR(64),
-    actor             JSONB        NOT NULL,
-    at                TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-    integrity_mode    VARCHAR(16)  NOT NULL, -- ANCHOR | CHAIN
+    actor             TEXT         NOT NULL,                     -- Actor JSON 字符串
+    at                TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    integrity_mode    VARCHAR(16)  NOT NULL,                     -- ANCHOR | CHAIN
     previous_digest   CHAR(64),
     digest            CHAR(64)     NOT NULL,
     PRIMARY KEY (session_key, seq)
 );
-CREATE INDEX idx_events_session_type ON events (session_key, type, seq);
+CREATE INDEX IF NOT EXISTS idx_events_session_type ON events (session_key, type, seq);
 
-CREATE TABLE registers (
-    session_key  VARCHAR(64)  NOT NULL REFERENCES sessions(session_key) ON DELETE CASCADE,
-    register     VARCHAR(64)  NOT NULL, -- op.state | inbox | decision/state | budget.state | plan.items
+CREATE TABLE IF NOT EXISTS registers (
+    session_key  VARCHAR(64)  NOT NULL,
+    register     VARCHAR(64)  NOT NULL,                          -- op.state | inbox | decision/state | budget.state | plan.items | x/core/uncertain-effect-fence
     register_key VARCHAR(128) NOT NULL,
     seq          BIGINT       NOT NULL,
-    value        JSONB        NOT NULL,
-    updated_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    value        TEXT         NOT NULL,                          -- JSON 字符串
+    pending      BOOLEAN      NOT NULL DEFAULT FALSE,            -- 冗余标量列：替代 JSONB @> '{"pending":true}' 查询
+    entry_kind   VARCHAR(32),                                    -- 冗余标量列：替代 JSONB ->> 'kind' 查询（如 PROMPT / STEER / FOLLOW_UP）
+    updated_at   TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (session_key, register, register_key)
 );
+CREATE INDEX IF NOT EXISTS idx_registers_session_pending ON registers (session_key, register, pending);
 
--- 内容寻址去重表：保存每次模型调用实际渲染的提示词分段与工具 Schema 快照，供 Trace 审计与 Diff
-CREATE TABLE content_blobs (
+CREATE TABLE IF NOT EXISTS content_blobs (
     sha256_hex   CHAR(64)     PRIMARY KEY,
-    kind         VARCHAR(32)  NOT NULL, -- PROMPT_SECTIONS | TOOL_SCHEMAS
-    payload      JSONB        NOT NULL,
-    created_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-    last_seen_at TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    kind         VARCHAR(32)  NOT NULL,                          -- PROMPT_SECTIONS | TOOL_SCHEMAS
+    payload      TEXT         NOT NULL,                          -- JSON 字符串
+    created_at   TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_seen_at TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX IF NOT EXISTS idx_content_blobs_seen ON content_blobs (last_seen_at);
 
-CREATE TABLE inbox_commands (
+CREATE TABLE IF NOT EXISTS inbox_commands (
     client_id    VARCHAR(64) NOT NULL,
     command_id   VARCHAR(64) NOT NULL,
-    session_key  VARCHAR(64) NOT NULL REFERENCES sessions(session_key) ON DELETE CASCADE,
-    accepted_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    session_key  VARCHAR(64) NOT NULL,
+    accepted_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (client_id, command_id)
 );
-CREATE INDEX idx_inbox_commands_accepted ON inbox_commands (accepted_at);
+CREATE INDEX IF NOT EXISTS idx_inbox_commands_session  ON inbox_commands (session_key);
+CREATE INDEX IF NOT EXISTS idx_inbox_commands_accepted ON inbox_commands (accepted_at);
 
 -- ============================================================
 -- 3. 插件状态、版本化 Skill、声明式 HTTP 工具与 Agent 不可变版本库
 -- ============================================================
-CREATE TABLE plugin_states (
+CREATE TABLE IF NOT EXISTS plugin_states (
     plugin_id   VARCHAR(64)  PRIMARY KEY,
     enabled     BOOLEAN      NOT NULL DEFAULT TRUE,
     updated_by  VARCHAR(64)  NOT NULL,
-    updated_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    updated_at  TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE skills (
+CREATE TABLE IF NOT EXISTS skills (
     skill_id        VARCHAR(64)  PRIMARY KEY,
     name            VARCHAR(128) NOT NULL,
-    source_type     VARCHAR(16)  NOT NULL DEFAULT 'ADMIN', -- BUILTIN | ADMIN
+    source_type     VARCHAR(16)  NOT NULL DEFAULT 'ADMIN',       -- BUILTIN | ADMIN
     active_revision INT          NOT NULL DEFAULT 1,
-    draft_spec      JSONB,                                 -- 未发布草稿：{description, markdownBody, activationMode}
+    draft_spec      TEXT,                                        -- 未发布草稿 JSON
     enabled         BOOLEAN      NOT NULL DEFAULT TRUE,
     updated_by      VARCHAR(64)  NOT NULL,
-    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE skill_revisions (
-    skill_id        VARCHAR(64)  NOT NULL REFERENCES skills(skill_id) ON DELETE CASCADE,
-    revision_no     INT          NOT NULL,
-    description     VARCHAR(1024) NOT NULL,
-    markdown_body   TEXT         NOT NULL,
-    activation_mode VARCHAR(16)  NOT NULL DEFAULT 'ON_DEMAND', -- ALWAYS | ON_DEMAND
-    content_sha256  CHAR(64)     NOT NULL,
+CREATE TABLE IF NOT EXISTS skill_revisions (
+    skill_id        VARCHAR(64)   NOT NULL,
+    revision_no     INT           NOT NULL,
+    description     VARCHAR(1024),                               -- 兼容 A 模式空串，Java 层 null 转 ""
+    markdown_body   TEXT          NOT NULL,
+    activation_mode VARCHAR(16)   NOT NULL DEFAULT 'ON_DEMAND',  -- ALWAYS | ON_DEMAND
+    content_sha256  CHAR(64)      NOT NULL,
     changelog       VARCHAR(512),
-    published_by    VARCHAR(64)  NOT NULL,
-    published_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    published_by    VARCHAR(64)   NOT NULL,
+    published_at    TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (skill_id, revision_no)
 );
 
-CREATE TABLE declarative_tools (
-    tool_name       VARCHAR(64)  PRIMARY KEY,              -- 强制前缀 ext_hr_
+CREATE TABLE IF NOT EXISTS declarative_tools (
+    tool_name       VARCHAR(64)  PRIMARY KEY,                    -- 强制前缀 ext_hr_
     display_name    VARCHAR(128) NOT NULL,
     active_revision INT          NOT NULL DEFAULT 1,
-    draft_spec      JSONB,                                 -- 草稿配置
+    draft_spec      TEXT,                                        -- 草稿配置 JSON
     enabled         BOOLEAN      NOT NULL DEFAULT TRUE,
     updated_by      VARCHAR(64)  NOT NULL,
-    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE declarative_tool_revisions (
-    tool_name       VARCHAR(64)  NOT NULL REFERENCES declarative_tools(tool_name) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS declarative_tool_revisions (
+    tool_name       VARCHAR(64)  NOT NULL,
     revision_no     INT          NOT NULL,
-    description     TEXT         NOT NULL,
-    input_schema    JSONB        NOT NULL,
-    meta_spec       JSONB        NOT NULL,                 -- {readOnly, destructive, outward, replay, sensitivity, requiredRoles}
-    http_spec       JSONB        NOT NULL,                 -- {method, pathTemplate, queryMap, bodyTemplate, responseJsonPath, maskFields, summaryTemplate}
+    description     TEXT,
+    input_schema    TEXT         NOT NULL,                       -- JSON 字符串
+    meta_spec       TEXT         NOT NULL,                       -- JSON 字符串
+    http_spec       TEXT         NOT NULL,                       -- JSON 字符串
     policy_hash     CHAR(64)     NOT NULL,
     changelog       VARCHAR(512),
     published_by    VARCHAR(64)  NOT NULL,
-    published_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    published_at    TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (tool_name, revision_no)
 );
 
-CREATE TABLE agents (
+CREATE TABLE IF NOT EXISTS agents (
     agent_id        VARCHAR(64)  PRIMARY KEY,
     name            VARCHAR(128) NOT NULL,
     description     VARCHAR(512),
-    allowed_roles   TEXT[]       NOT NULL,
-    active_revision INT          NOT NULL DEFAULT 1,       -- 新回合默认采用的版本指针（回滚只需改此指针）
-    draft_config    JSONB,                                 -- 管理员编辑中的未发布草稿
+    allowed_roles   TEXT         NOT NULL,                       -- JSON 字符串数组，如 "[\"EMPLOYEE\",\"MANAGER\"]"
+    active_revision INT          NOT NULL DEFAULT 1,
+    draft_config    TEXT,                                        -- 草稿 JSON
     enabled         BOOLEAN      NOT NULL DEFAULT TRUE,
     updated_by      VARCHAR(64)  NOT NULL,
-    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE agent_revisions (
-    agent_id            VARCHAR(64)  NOT NULL REFERENCES agents(agent_id) ON DELETE CASCADE,
-    revision_no         INT          NOT NULL,
-    primary_model       VARCHAR(128) NOT NULL,
-    fast_model          VARCHAR(128),
-    compaction_model    VARCHAR(128),
-    persona_prompt      TEXT         NOT NULL,             -- 锁定的角色与规则提示词正文
-    prompt_sha256       CHAR(64)     NOT NULL,
-    bound_skills        JSONB        NOT NULL,             -- [{skillId, revisionNo, activationMode}]
-    tool_snapshots      JSONB        NOT NULL,             -- 冻结的可调用工具完整清单(含 name, source, rev, schema, meta, policyHash, deferLoading)
-    toolset_fingerprint CHAR(64)     NOT NULL,
-    max_steps_per_turn  INT          NOT NULL DEFAULT 8,
-    max_tokens_per_turn INT          NOT NULL DEFAULT 32000,
-    context_window      INT          NOT NULL DEFAULT 32000,
-    streaming_enabled   BOOLEAN      NOT NULL DEFAULT TRUE,
-    changelog           VARCHAR(512) NOT NULL,
-    published_by        VARCHAR(64)  NOT NULL,
-    published_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+CREATE TABLE IF NOT EXISTS agent_revisions (
+    agent_id               VARCHAR(64)  NOT NULL,
+    revision_no            INT          NOT NULL,
+    primary_model          VARCHAR(128) NOT NULL,
+    fast_model             VARCHAR(128),
+    compaction_model       VARCHAR(128),
+    persona_prompt         TEXT         NOT NULL,
+    prompt_sha256          CHAR(64)     NOT NULL,
+    static_prompt_sections TEXT,                                 -- 静态提示词分段原文及摘要 JSON
+    bound_skills           TEXT         NOT NULL,                -- JSON 数组
+    tool_snapshots         TEXT         NOT NULL,                -- 冻结的可调用工具完整清单 JSON
+    toolset_fingerprint    CHAR(64)     NOT NULL,
+    max_steps_per_turn     INT          NOT NULL DEFAULT 8,
+    max_tokens_per_turn    INT          NOT NULL DEFAULT 32000,
+    context_window         INT          NOT NULL DEFAULT 32000,
+    streaming_enabled      BOOLEAN      NOT NULL DEFAULT TRUE,
+    changelog              VARCHAR(512),                         -- 允许为空（兼容 A 模式空串转 NULL）
+    published_by           VARCHAR(64)  NOT NULL,
+    published_at           TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (agent_id, revision_no)
 );
 
 -- ============================================================
 -- 4. 审批组、待办投影、制度文档、统计、审计与任务锁
 -- ============================================================
-CREATE TABLE approval_groups (
+CREATE TABLE IF NOT EXISTS approval_groups (
     group_id    VARCHAR(64)  PRIMARY KEY,
     name        VARCHAR(128) NOT NULL,
     description VARCHAR(512),
     enabled     BOOLEAN      NOT NULL DEFAULT TRUE,
     created_by  VARCHAR(64)  NOT NULL,
-    created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-    updated_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at  TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE approval_group_members (
-    group_id   VARCHAR(64)  NOT NULL REFERENCES approval_groups(group_id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS approval_group_members (
+    group_id   VARCHAR(64)  NOT NULL,
     rlzy_id    VARCHAR(64)  NOT NULL,
     user_name  VARCHAR(128) NOT NULL,
     dept_name  VARCHAR(128),
     added_by   VARCHAR(64)  NOT NULL,
-    added_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    added_at   TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (group_id, rlzy_id)
 );
-CREATE INDEX idx_approval_member_rlzy ON approval_group_members (rlzy_id);
+CREATE INDEX IF NOT EXISTS idx_approval_member_rlzy ON approval_group_members (rlzy_id);
 
-CREATE TABLE approval_rules (
+CREATE TABLE IF NOT EXISTS approval_rules (
     rule_id              VARCHAR(64) PRIMARY KEY,
     priority             INT         NOT NULL DEFAULT 100,
     agent_id             VARCHAR(64),
     tool_name            VARCHAR(64),
     requester_dept_id    VARCHAR(64),
-    group_id             VARCHAR(64) NOT NULL REFERENCES approval_groups(group_id),
+    group_id             VARCHAR(64) NOT NULL,
     expires_in_hours     INT         NOT NULL DEFAULT 24,
     forbid_self_approval BOOLEAN     NOT NULL DEFAULT TRUE,
     enabled              BOOLEAN     NOT NULL DEFAULT TRUE,
     updated_by           VARCHAR(64) NOT NULL,
-    updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    updated_at           TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX idx_approval_rules_priority ON approval_rules (enabled, priority ASC);
+CREATE INDEX IF NOT EXISTS idx_approval_rules_priority ON approval_rules (enabled, priority ASC);
+CREATE INDEX IF NOT EXISTS idx_approval_rules_group    ON approval_rules (group_id);
 
-CREATE TABLE decisions_index (
+CREATE TABLE IF NOT EXISTS decisions_index (
     decision_id          VARCHAR(64)  PRIMARY KEY,
-    session_key          VARCHAR(64)  NOT NULL REFERENCES sessions(session_key) ON DELETE CASCADE,
+    session_key          VARCHAR(64)  NOT NULL,
     turn_no              INT          NOT NULL,
     pinned_agent_rev     INT          NOT NULL,
-    kind                 VARCHAR(32)  NOT NULL, -- TOOL_APPROVAL | UNKNOWN_OUTCOME
+    kind                 VARCHAR(32)  NOT NULL,                  -- TOOL_APPROVAL | UNKNOWN_OUTCOME
     group_id             VARCHAR(64)  NOT NULL,
     requester_rlzy_id    VARCHAR(64)  NOT NULL,
     requester_name       VARCHAR(128) NOT NULL,
@@ -683,21 +711,22 @@ CREATE TABLE decisions_index (
     tool_name            VARCHAR(64)  NOT NULL,
     tool_use_id          VARCHAR(64)  NOT NULL,
     summary              TEXT         NOT NULL,
-    args_preview         JSONB        NOT NULL,
+    args_preview         TEXT         NOT NULL,                  -- JSON 字符串
     forbid_self_approval BOOLEAN      NOT NULL DEFAULT TRUE,
     revision             INT          NOT NULL DEFAULT 1,
-    status               VARCHAR(24)  NOT NULL, -- PENDING | APPROVED | REJECTED | EXPIRED | CONSUMED
+    status               VARCHAR(24)  NOT NULL,                  -- PENDING | APPROVED | REJECTED | EXPIRED | CONSUMED
     answered_by_rlzy_id  VARCHAR(64),
     answered_by_name     VARCHAR(128),
     answer_reason        VARCHAR(512),
     answered_at          TIMESTAMPTZ,
     expires_at           TIMESTAMPTZ  NOT NULL,
-    created_at           TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    created_at           TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX idx_decisions_group_status ON decisions_index (group_id, status, created_at DESC);
-CREATE INDEX idx_decisions_expires      ON decisions_index (status, expires_at) WHERE status = 'PENDING';
+CREATE INDEX IF NOT EXISTS idx_decisions_session      ON decisions_index (session_key);
+CREATE INDEX IF NOT EXISTS idx_decisions_group_status ON decisions_index (group_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_decisions_expires      ON decisions_index (status, expires_at);
 
-CREATE TABLE policy_documents (
+CREATE TABLE IF NOT EXISTS policy_documents (
     doc_id         VARCHAR(64)  PRIMARY KEY,
     title          VARCHAR(256) NOT NULL,
     category       VARCHAR(64)  NOT NULL,
@@ -708,13 +737,13 @@ CREATE TABLE policy_documents (
     chunk_count    INT          NOT NULL DEFAULT 0,
     error_message  TEXT,
     uploaded_by    VARCHAR(64)  NOT NULL,
-    uploaded_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-    updated_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    uploaded_at    TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at     TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE cost_daily (
-    stat_date     DATE         NOT NULL,
-    dept_id       VARCHAR(64)  NOT NULL,
+CREATE TABLE IF NOT EXISTS cost_daily (
+    stat_date     VARCHAR(10)  NOT NULL,                         -- ISO 日期 'YYYY-MM-DD'，规避 A 模式 DATE 带时分秒
+    dept_id       VARCHAR(64)  NOT NULL,                         -- 空部门统一兜底为 '(unknown)'
     agent_id      VARCHAR(64)  NOT NULL,
     model         VARCHAR(128) NOT NULL,
     turn_count    BIGINT       NOT NULL DEFAULT 0,
@@ -723,18 +752,18 @@ CREATE TABLE cost_daily (
     PRIMARY KEY (stat_date, dept_id, agent_id, model)
 );
 
-CREATE TABLE audit_logs (
+CREATE TABLE IF NOT EXISTS audit_logs (
     id            BIGSERIAL    PRIMARY KEY,
     actor_rlzy_id VARCHAR(64)  NOT NULL,
     action        VARCHAR(64)  NOT NULL,
     target_type   VARCHAR(64)  NOT NULL,
     target_id     VARCHAR(128) NOT NULL,
-    detail        JSONB        NOT NULL,
-    created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    detail        TEXT         NOT NULL,                         -- JSON 字符串
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX idx_audit_logs_created ON audit_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs (created_at DESC);
 
-CREATE TABLE shedlock (
+CREATE TABLE IF NOT EXISTS shedlock (
     name       VARCHAR(64)  PRIMARY KEY,
     lock_until TIMESTAMPTZ  NOT NULL,
     locked_at  TIMESTAMPTZ  NOT NULL,
@@ -742,8 +771,10 @@ CREATE TABLE shedlock (
 );
 ```
 
-### 11.2 3 个月（90 天）保留期清理规则
-- 每日凌晨 `02:15`（`ShedLock` 互斥）分批删除 `last_activity_at < NOW() - INTERVAL '90 days'` 的会话（级联清理 `events`、`registers`、`decisions_index`、`inbox_commands`、`writer_leases`），同时回收 `last_seen_at` 超过 90 天且无会话引用的 `content_blobs` 及超 90 天的 `audit_logs`；
+*(注：`mock-hrms-schema.sql` 中的 8 张 `mock_hrms_*` 表同样移除全部 `REFERENCES` 外键，`start_date / end_date / work_date / pay_month` 统一改为 `VARCHAR(10)`，`arguments` 改为 `TEXT`。)*
+
+### 11.3 3 个月（90 天）保留期清理规则（应用层显式事务级联）
+- 每日凌晨 `02:15`（`ShedLock` 互斥）按批锁定已静止且超过 90 天未活动的 `sessions`，**在同一个数据库事务内由 MyBatis 显式依次删除子表记录**（`writer_leases` -> `inbox_commands` -> `decisions_index` -> `registers` -> `events`），最后删除 `sessions` 主表行（不依赖数据库物理级联删除）；同时回收 `last_seen_at` 超过 90 天且无活跃会话引用的 `content_blobs` 及超 90 天的 `audit_logs`；
 - **配置与版本资产永久保留**：`agents / agent_revisions`、`skills / skill_revisions`、`declarative_tools / declarative_tool_revisions`、`policy_documents`、`approval_groups / rules` 以及部门级脱敏汇总表 `cost_daily` 不受 90 天会话清理影响。
 
 ---
@@ -756,7 +787,7 @@ CREATE TABLE shedlock (
 - `POST /api/v1/sessions` & `GET /api/v1/sessions` & `GET /api/v1/sessions/{id}`：会话创建与查询；
 - `POST /api/v1/sessions/{id}/messages`：支持 `{text, kind: "PROMPT"|"STEER"|"FOLLOW_UP", clientId, commandId}`，写入 `inbox` 并异步唤醒；
 - `POST /api/v1/sessions/{id}/cancel`：中断当前运行回合；
-- `GET /api/v1/sessions/{id}/stream?after=0&rlzy_id=`：基于 PG `LISTEN/NOTIFY` + 账本游标补齐的多副本实时 SSE 流；
+- `GET /api/v1/sessions/{id}/stream?after=0&rlzy_id=`：基于 Redis Pub/Sub（`StringRedisTemplate`） + 账本游标补齐的多副本实时 SSE 流；
 - `GET /api/v1/sessions/{id}/timeline`：会话前端渲染投影；
 - `GET /api/v1/sessions/{id}/details/{seq}`：仅限本人解密查看 L4 工资单等敏感卡片；
 - `GET /api/v1/sessions/{id}/trace`：完整事件链、哈希校验结果、每次推理锁定的 `agentRevision`、点击展开查看单步渲染后的分段 System Prompt 与暴露的工具 Schema（从 `content_blobs` 读取），支持任意两步推理 Diff 对比；
@@ -792,7 +823,7 @@ CREATE TABLE shedlock (
 
 - **无状态多副本**：`astra-server` 起步 2 副本，HPA（2~6 副本）+ PDB（`minAvailable: 1`），`eclipse-temurin:17-jre` 非 root 运行；
 - **Ingress SSE 配置**：关闭代理缓冲（`proxy-buffering: "off"`），长连接超时 `3600s`；
-- **分布式协同**：`ASTRA_POD_NAME` 作为 `writer_leases` 持有者（30s 租约，10s 续期）；PG `LISTEN/NOTIFY` 跨 Pod 实时分发流式片段、新提交事件与审批通知；
+- **分布式协同**：`ASTRA_POD_NAME` 作为 `writer_leases` 持有者（30s 租约，10s 续期）；Redis Pub/Sub（`StringRedisTemplate` + `RedisMessageListenerContainer`）跨 Pod 实时分发流式片段、新提交事件与审批通知（断线重连后自动执行数据库账本游标补拉与待办重算）；
 - **滚动发版零中断**：`SmartLifecycle` 优雅停机——排空当前正在执行的单步（`step`）、主动释放本 Pod 租约、向 SSE 客户端发 `reconnect` 信号由存活 Pod 无缝接管。
 
 ---
@@ -815,8 +846,8 @@ CREATE TABLE shedlock (
 | 里程碑 | 预计周期 | 交付模块与核心内容 |
 | --- | --- | --- |
 | **M0：工程骨架与纯内存内核基座** | 第 1–2 周 | `astra-protocol`、`astra-spi`、`astra-ledger`、`astra-core`（含 `op.state`、`inbox`、Effect、围栏、Loop Hygiene、`AgentRevision` 回合锁定）、`astra-loop-default`、`astra-testkit`（纯内存零容器依赖闭环） |
-| **M1：PG 存储、双层插件、模型与 ES7 只读闭环** | 第 3–4 周 | `astra-store-pg`（Flyway + MyBatis + PG 租约锁）、`astra-model-springai`、`astra-search-es7`、`astra-hr`（4 个内置代码插件 + Mock HRMS + L4 薪酬加密）、声明式 HTTP 工具执行器、Skill 加载器、`RlzyIdentityFilter` |
-| **M2：审批组、受控写操作与跨副本恢复** | 第 5–6 周 | 后台审批组/规则引擎、请假与补卡写工具、`PARKED` 挂起与跨 Pod `LISTEN/NOTIFY` 唤醒、幂等查单与人工对账 |
+| **M1：关系库存储、双层插件、模型与 ES7 只读闭环** | 第 3–4 周 | `astra-store-db`（幂等无外键建表 + MyBatis + DB 租约锁）、`astra-model-springai`、`astra-search-es7`（Spring `ElasticsearchTemplate`）、`astra-hr`（4 个内置代码插件 + Mock HRMS + L4 薪酬加密）、声明式 HTTP 工具执行器、Skill 加载器、`RlzyIdentityFilter` |
+| **M2：审批组、受控写操作与跨副本恢复** | 第 5–6 周 | 后台审批组/规则引擎、请假与补卡写工具、`PARKED` 挂起与跨 Pod Redis Pub/Sub 唤醒、幂等查单与人工对账 |
 | **M3：Web 工作台（含插件与版本中心）与 K8s** | 第 7–8 周 | `astra-web`（对话、审批台、带分段 Prompt Diff 的 Trace 视图、Agent/Skill/声明式工具版本发布与回滚后台）、90 天清理、Helm Chart |
 | **M4：自研 HRMS 真实接口适配与部门试点** | 第 9–10 周 | 贵方实现 `HttpHrmsGateway`（或直接用后台声明式 HTTP 工具挂载新接口）、导入正式制度文档、种子部门（员工自助 + 请假/补卡）灰度上线 |
 
@@ -831,9 +862,18 @@ spring:
   application:
     name: hrms-astra
   datasource:
-    url: jdbc:postgresql://${PG_HOST:localhost}:${PG_PORT:5432}/${PG_DB:hrms_astra}
-    username: ${PG_USER:astra}
-    password: ${PG_PASSWORD:astra_secret}
+    driver-class-name: com.huawei.gaussdb.jdbc.Driver
+    url: jdbc:gaussdb://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:hrms_astra}
+    username: ${DB_USER:astra}
+    password: ${DB_PASSWORD:Astra@2026}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DB:0}
+  elasticsearch:
+    uris: ${ES7_URIS:http://localhost:9200}
   ai:
     openai:
       base-url: ${LLM_BASE_URL:https://llm-gateway.internal.company.com}
@@ -853,6 +893,10 @@ mybatis:
 
 astra:
   pod-name: ${ASTRA_POD_NAME:${HOSTNAME:local-node-1}}
+  db:
+    init-schema: ${ASTRA_DB_INIT_SCHEMA:true}              # 本地/单测自动幂等建表，内网生产可设 false 由 DBA 执行脚本
+  redis:
+    channel-prefix: ${ASTRA_REDIS_CHANNEL_PREFIX:astra:notify}
   identity:
     header-name: X-Rlzy-Id
     param-name: rlzy_id

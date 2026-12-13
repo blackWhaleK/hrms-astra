@@ -1,7 +1,7 @@
 package com.company.hrms.astra.server.stream;
 
 import com.company.hrms.astra.protocol.Aes256Gcm;
-import com.company.hrms.astra.store.pg.notify.PgNotifications;
+import com.company.hrms.astra.store.db.notify.DbNotifications;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -21,9 +21,9 @@ public final class StreamTextNotifications {
     private static final int FRAME_HEADER_BYTES = Long.BYTES + Integer.BYTES;
 
     private final Aes256Gcm cipher;
-    private final PgNotifications notifications;
+    private final DbNotifications notifications;
 
-    public StreamTextNotifications(Aes256Gcm cipher, PgNotifications notifications) {
+    public StreamTextNotifications(Aes256Gcm cipher, DbNotifications notifications) {
         this.cipher = cipher;
         this.notifications = notifications;
     }
@@ -50,7 +50,7 @@ public final class StreamTextNotifications {
             }
         } catch (RuntimeException unavailable) {
             // 增量发生在回复落账之后，广播失败不能把已提交的回复误判成失败。
-            LOG.warn("pgTextNotificationFailure sessionKey={} rlzyId=- traceId=- failureType={}",
+            LOG.warn("dbTextNotificationFailure sessionKey={} rlzyId=- traceId=- failureType={}",
                     sessionKey, unavailable.getClass().getSimpleName());
         }
     }
@@ -63,7 +63,7 @@ public final class StreamTextNotifications {
         notifications.encryptedText(sessionKey, ciphertext);
     }
 
-    SseHub.Delta decrypt(PgNotifications.Signal message) {
+    SseHub.Delta decrypt(DbNotifications.Signal message) {
         byte[] ciphertext = Base64.getDecoder().decode(message.ciphertext());
         byte[] frame = cipher.decrypt(ciphertext, aad(message.sessionKey()));
         if (frame.length <= FRAME_HEADER_BYTES) {

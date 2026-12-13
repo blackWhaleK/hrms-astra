@@ -39,7 +39,7 @@ class Es7PolicySearchTest {
             assertThat(fields.at("/embedding/dims").asInt()).isEqualTo(2);
             assertThat(fields.at("/doc_title/analyzer").asText()).isEqualTo(first.analyzer());
             var differentDimensions = new Es7IndexSettings(index.settings.alias(), 4);
-            assertRelation(() -> new Es7VectorStore(index.client, differentDimensions));
+            assertRelation(() -> new Es7VectorStore(index.operations, differentDimensions));
         }
     }
 
@@ -62,6 +62,23 @@ class Es7PolicySearchTest {
             assertThat(hits.get(0).chunk().document().title()).isEqualTo("补卡");
             assertThat(hits.get(0).chunk().document().version()).isEqualTo("v3");
             assertThat(hits.get(0).chunk().sectionPath()).isEqualTo("考勤 / 异常处理");
+        }
+    }
+
+    @Test
+    void sendsEs7MediaTypesAndDeletesOnlyTheReplacedDocument() {
+        try (var index = new Es7TestIndex()) {
+            var service = new Es7PolicySearchService(index.open(), text -> new float[]{1, 0});
+            var first = document("first", "补卡制度", ATTENDANCE, ALL);
+            var other = document("other", "考勤", ATTENDANCE, ALL);
+            service.indexChunks(List.of(chunk(first, "旧内容"), chunk(other, "保留内容")));
+            service.replaceDocument(first.docId(), List.of(new PolicyChunk("new", first, "申请", "补卡")));
+            assertThat(service.search(query(Set.of(ATTENDANCE)))).extracting(hit -> hit.chunk().chunkId())
+                    .containsExactlyInAnyOrder("new", "other");
+            String json = "application/vnd.elasticsearch+json; compatible-with=7";
+            assertThat(index.headers).containsEntry("_bulk.accept", json).containsEntry("_bulk", "application/x-ndjson")
+                    .containsEntry("_search.accept", json).containsEntry("_search", json)
+                    .containsEntry("_delete_by_query", json);
         }
     }
 

@@ -5,11 +5,11 @@ import com.company.hrms.astra.protocol.OpState;
 import com.company.hrms.astra.server.identity.IdentityDirectory;
 import com.company.hrms.astra.spi.loop.LoopContext;
 import com.company.hrms.astra.spi.loop.StepOutcome;
-import com.company.hrms.astra.store.pg.PgWriterLeases;
-import com.company.hrms.astra.store.pg.WriterLease;
-import com.company.hrms.astra.store.pg.mapper.SessionMapper;
-import com.company.hrms.astra.store.pg.mapper.SessionMapper.Summary;
-import com.company.hrms.astra.store.pg.notify.PgNotifications;
+import com.company.hrms.astra.store.db.DbWriterLeases;
+import com.company.hrms.astra.store.db.WriterLease;
+import com.company.hrms.astra.store.db.mapper.SessionMapper;
+import com.company.hrms.astra.store.db.mapper.SessionMapper.Summary;
+import com.company.hrms.astra.store.db.notify.DbNotifications;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.MeterBinder;
 import org.slf4j.Logger;
@@ -31,7 +31,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** 有界会话调度器。PG 租约保护驱动追加，待处理信号可从账本投影恢复。 */
+/** 有界会话调度器。GaussDB 租约保护驱动追加，待处理信号可从账本投影恢复。 */
 @Component
 public final class SessionRunner implements SmartLifecycle, MeterBinder {
     private static final Logger LOG = LoggerFactory.getLogger(SessionRunner.class);
@@ -43,7 +43,7 @@ public final class SessionRunner implements SmartLifecycle, MeterBinder {
     private final SessionMapper sessions;
     private final IdentityDirectory identities;
     private final SessionRuntimeFactory runtimes;
-    private final PgWriterLeases leases;
+    private final DbWriterLeases leases;
     private final String holder;
     private final Duration ttl;
     private final Duration renewInterval;
@@ -56,7 +56,7 @@ public final class SessionRunner implements SmartLifecycle, MeterBinder {
     private volatile boolean running;
 
     public SessionRunner(SessionMapper sessions, IdentityDirectory identities, SessionRuntimeFactory runtimes,
-                         PgWriterLeases leases, Environment environment) {
+                         DbWriterLeases leases, Environment environment) {
         this.sessions = sessions;
         this.identities = identities;
         this.runtimes = runtimes;
@@ -102,8 +102,15 @@ public final class SessionRunner implements SmartLifecycle, MeterBinder {
     }
 
     @EventListener
-    void onNotification(PgNotifications.Signal signal) {
-        if (signal.kind() == PgNotifications.Kind.WAKE) {
+    void onListening(DbNotifications.Listening subscribed) {
+        if (running) {
+            timers.execute(this::recover);
+        }
+    }
+
+    @EventListener
+    void onNotification(DbNotifications.Signal signal) {
+        if (signal.kind() == DbNotifications.Kind.WAKE) {
             wake(signal.sessionKey(), "-");
         }
     }

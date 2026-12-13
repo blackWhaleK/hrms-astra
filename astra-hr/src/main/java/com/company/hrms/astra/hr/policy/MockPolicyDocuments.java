@@ -1,6 +1,6 @@
 package com.company.hrms.astra.hr.policy;
 
-import com.company.hrms.astra.store.pg.mapper.PolicyDocumentMapper.Document;
+import com.company.hrms.astra.store.db.mapper.PolicyDocumentMapper.Document;
 
 import java.util.List;
 

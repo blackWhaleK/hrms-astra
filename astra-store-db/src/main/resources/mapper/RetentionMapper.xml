@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.company.hrms.astra.store.db.mapper.RetentionMapper">
+    <insert id="insertLock">
+        INSERT INTO shedlock (name, lock_until, locked_at, locked_by)
+        SELECT #{name}, CLOCK_TIMESTAMP() + #{millis} * INTERVAL '1 millisecond', CLOCK_TIMESTAMP(), #{owner}
+        WHERE NOT EXISTS (SELECT 1 FROM shedlock WHERE name = #{name})
+    </insert>
+
+    <update id="acquireLock">
+        UPDATE shedlock SET locked_at = CLOCK_TIMESTAMP(), locked_by = #{owner},
+            lock_until = CLOCK_TIMESTAMP() + #{millis} * INTERVAL '1 millisecond'
+        WHERE name = #{name} AND lock_until &lt;= CLOCK_TIMESTAMP()
+    </update>
+
+    <update id="releaseLock">
+        UPDATE shedlock
+        SET lock_until = GREATEST(CLOCK_TIMESTAMP(), locked_at + #{millis} * INTERVAL '1 millisecond')
+        WHERE name = #{name} AND locked_by = #{owner}
+    </update>
+
+    <select id="cutoff" resultType="java.time.OffsetDateTime">
+        SELECT CURRENT_TIMESTAMP - #{days} * INTERVAL '1 day'
+    </select>
+
+    <sql id="expiredSettledSession">
+        s.last_activity_at &lt; #{cutoff}
+        AND s.run_state &lt;&gt; 'RUNNING'
+        AND NOT EXISTS (
+            SELECT 1 FROM writer_leases w
+            WHERE w.session_key = s.session_key AND w.expires_at &gt; CLOCK_TIMESTAMP()
+        )
+        AND NOT EXISTS (
+            SELECT 1 FROM registers r
+            WHERE r.session_key = s.session_key AND r.register IN ('inbox', 'x/core/uncertain-effect-fence')
+              AND r.pending
+        )
+        AND NOT EXISTS (
+            SELECT 1 FROM decisions_index d
+            WHERE d.session_key = s.session_key AND d.kind = 'UNKNOWN_OUTCOME'
+              AND d.status IN ('PENDING', 'EXPIRED')
+        )
+        AND (s.run_state &lt;&gt; 'PARKED' OR NOT EXISTS (
+            SELECT 1
+            FROM decisions_index d
+            WHERE d.session_key = s.session_key AND d.kind = 'TOOL_APPROVAL'
+              AND d.status IN ('PENDING', 'APPROVED', 'REJECTED', 'EXPIRED')
+        ))
+    </sql>
+
+    <select id="lockExpiredSessions" resultType="string" flushCache="true" useCache="false">
+        SELECT s.session_key FROM sessions s
+        WHERE <include refid="expiredSettledSession"/>
+        ORDER BY s.last_activity_at, s.session_key
+        LIMIT #{limit} FOR UPDATE NOWAIT
+    </select>
+
+    <sql id="selectedKeys">
+        <foreach collection="sessionKeys" item="key" open="(" separator="," close=")">
+            #{key}
+        </foreach>
+    </sql>
+
+    <!-- 取得行锁后以新语句快照复核，避免候选扫描期间已提交的任务被清理。 -->
+    <select id="recheck" resultType="string" flushCache="true" useCache="false">
+        SELECT s.session_key FROM sessions s
+        WHERE s.session_key IN <include refid="selectedKeys"/> AND <include refid="expiredSettledSession"/>
+    </select>
+
+    <delete id="deleteLeases">
+        DELETE FROM writer_leases WHERE session_key IN <include refid="selectedKeys"/>
+    </delete>
+
+    <delete id="deleteCommands">
+        DELETE FROM inbox_commands WHERE session_key IN <include refid="selectedKeys"/>
+    </delete>
+
+    <delete id="deleteDecisions">
+        DELETE FROM decisions_index WHERE session_key IN <include refid="selectedKeys"/>
+    </delete>
+
+    <delete id="deleteRegisters">
+        DELETE FROM registers WHERE session_key IN <include refid="selectedKeys"/>
+    </delete>
+
+    <delete id="deleteEvents">
+        DELETE FROM events WHERE session_key IN <include refid="selectedKeys"/>
+    </delete>
+
+    <delete id="deleteExpiredSessions">
+        DELETE FROM sessions WHERE session_key IN <include refid="selectedKeys"/>
+    </delete>
+
+    <!-- 摘要是固定 64 位十六进制，正文按原文包含关系保守保留，避免解析 SQL 中的 JSON。 -->
+    <delete id="deleteExpiredBlobs">
+        DELETE FROM content_blobs
+        WHERE last_seen_at &lt; #{cutoff} AND sha256_hex IN (
+            SELECT b.sha256_hex FROM content_blobs b
+            WHERE b.last_seen_at &lt; #{cutoff} AND NOT EXISTS (
+                SELECT 1 FROM events e
+                WHERE e.type = 'request/header' AND STRPOS(e.data, CAST(b.sha256_hex AS TEXT)) &gt; 0
+            )
+            ORDER BY b.last_seen_at, b.sha256_hex LIMIT #{limit} FOR UPDATE NOWAIT
+        )
+    </delete>
+
+    <delete id="deleteExpiredAudit">
+        DELETE FROM audit_logs WHERE id IN (
+            SELECT id FROM audit_logs WHERE created_at &lt; #{cutoff}
+            ORDER BY created_at, id LIMIT #{limit} FOR UPDATE NOWAIT
+        )
+    </delete>
+</mapper>

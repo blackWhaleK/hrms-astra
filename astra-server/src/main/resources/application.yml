@@ -4,9 +4,24 @@ spring:
   lifecycle:
     timeout-per-shutdown-phase: 25s
   datasource:
-    url: jdbc:postgresql://${PG_HOST:localhost}:${PG_PORT:5432}/${PG_DB:hrms_astra}
-    username: ${PG_USER:astra}
-    password: ${PG_PASSWORD:astra_secret}
+    driver-class-name: com.huawei.gaussdb.jdbc.Driver
+    url: jdbc:gaussdb://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:hrms_astra}
+    username: ${DB_USER:astra}
+    password: ${DB_PASSWORD:Astra@2026}
+  elasticsearch:
+    uris: ${astra.es7.uris}
+    socket-timeout: 10s
+  data:
+    elasticsearch:
+      repositories:
+        enabled: false
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DB:0}
+      repositories:
+        enabled: false
   ai:
     openai:
       base-url: ${LLM_BASE_URL:https://llm-gateway.internal.company.com}
@@ -60,6 +75,10 @@ management:
       access: read-only
 
 astra:
+  redis:
+    channel-prefix: ${ASTRA_REDIS_CHANNEL_PREFIX:astra:notify}
+  db:
+    init-schema: ${ASTRA_DB_INIT_SCHEMA:true}
   pod-name: ${ASTRA_POD_NAME:${HOSTNAME:local-node-1}}
   identity:
     header-name: X-Rlzy-Id

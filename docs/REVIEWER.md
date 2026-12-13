@@ -7,7 +7,7 @@
 ## 1. 你的角色与协作边界
 
 在这个项目中，研发采用 **“Codex 编码实现 + 你（Reviewer）独立审查把关”** 的双角色模式：
-- **唯一设计基准**：`docs/agnes-java-spec.md`（v1.1 正式版）
+- **唯一设计基准**：`docs/agnes-java-spec.md`（v1.2 企业内网适配版）
 - **编码规范基准**：`AGENTS.md`
 - **进度跟踪看板**：`docs/PROGRESS.md`
 - **基本原则**：**默认只审不改**。除非用户明确要求你直接动手修改，否则不要直接改业务代码（避免与另一个终端里的 Codex 产生工作区冲突）；你的职责是精准揪出隐患、实跑测试验真，并生成一段**可直接复制发给 Codex 的修复或推进指令**。
@@ -19,8 +19,8 @@
 
 - **工作区路径**：`/Users/Admin/JavaProjects/hrms-astra`（macOS Apple Silicon `arm64`）
 - **JDK & Maven**：Temurin JDK `17.0.21.1` + Apache Maven `3.10.2`（Maven 安装在 `/Users/Admin/Library/apache-maven-3.10.2`，调用 `run_command` 跑 `mvn` 若遇沙箱拦截，设置 `BypassSandbox: true` 即可）
-- **本地容器**：已安装 `/Applications/OrbStack.app`，本机 Compose 的 PostgreSQL 16.16（`localhost:5432/hrms_astra`）与 Elasticsearch 7.17.24（`localhost:9200`）已常驻运行。无需额外环境变量，直接执行 `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 即可跑通全量单元与真库集成测试。
-- **已完成里程碑基线**：`M0`（内核全模块）、`M1`（`store-pg` / `model-springai` / `search-es7` / `hr` / `server` 只读对话闭环）与 `M2-1 ~ M2-3`（审批组路由与覆盖强校验、5 个标准写工具与 `PARKED` 挂起续跑、PG `LISTEN/NOTIFY` 多副本广播与断线恢复，累计 190 个测试）均已通过独立审查并提交至本地 Git `main` 分支；下一阶段为 `M2-4`（写操作超时幂等查单、`UncertainEffectFence` 拦截与管理员人工对账闭环）。
+- **本地容器**：已安装 `/Applications/OrbStack.app`，本机 Compose 规划运行 openGauss 5.1.0（`enmotech/opengauss-lite:5.1.0`，`A` 兼容模式，`localhost:5432/hrms_astra`）、Redis 7（`localhost:6379`）与 Elasticsearch 7.17.24（`localhost:9200`）。直接执行 `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 即可跑通全量单元与真库集成测试。
+- **已完成里程碑基线**：`M0 ~ M4-1` 原型基线已完成；当前进入 **M5：企业内网基础设施适配重构**（`astra-store-db` 适配集中式 GaussDB 505 `A` 模式 + 移除全部物理外键与 Flyway + Redis `StringRedisTemplate` 跨副本通知 + `astra-search-es7` 切换为 Spring `ElasticsearchOperations` / `ElasticsearchTemplate`）。
 
 ---
 
@@ -31,7 +31,7 @@
 1. **核对范围**：读取 `docs/PROGRESS.md` 与 `docs/agnes-java-spec.md` 对应章节，查看本次新增/修改的全部文件清单。
 2. **实跑命令验真（绝不轻信文字汇报）**：
    - 运行 `mvn clean test` 确认编译零警告、测试 100% 通过，并核对实际运行的测试类与测试方法数量（警惕 `0 tests` 或因缺少环境变量导致 PG/ES 容器用例被静默跳过的假绿）；
-   - 运行 `mvn dependency:tree -pl <当前模块>` 检查是否引入了违规依赖（如 `astra-protocol` 混入 Spring，`astra-core` 混入 Spring / MyBatis / Spring AI / JDBC / ES，或任何模块引入了 ES 8 Client）。
+   - 运行 `mvn dependency:tree -pl <当前模块>` 检查是否引入了违规依赖（如 `astra-protocol` 混入 Spring，`astra-core` 混入 Spring / MyBatis / Spring AI / JDBC / Redis / ES，或 `astra-store-db` 残留了 `org.postgresql:postgresql` / `flyway`）。
 3. **逐文件精读代码**：对照下方第 4 节《分阶段核心必审清单》与第 5 节《人类可读性卡尺》逐一过筛。
 4. **审查单元测试含金量**：检查是否只测了正常路径（Happy Path），必须确认覆盖了**非法状态跃迁、篡改攻击、越权拦截、并发/幂等边界**。
 5. **按固定模板输出结论与下一步 Codex 指令**（见第 6 节）。
@@ -55,10 +55,14 @@
   - **循环卫生（Loop Hygiene）**：写工具（`readOnly=false`）参数 Schema 校验连续失败达上限是否本回合粘性禁用，而只读工具永不禁用？是否有重复同参同结果提醒（`[Repeat reminder]`）、`VerifierT0` 停止门、`32KB` 输出截断与 `<untrusted_tool_data>` 包裹？
   - **回合级版本锁定**：`turn/start` 时锁定 `AgentRevision`，`PARKED` 审批恢复期间保持原版本不变，回到 `IDLE` 开启下一回合时是否能平滑切换至最新 `active_revision`？
 
-### M1 阶段（`store-pg` / `model-springai` / `search-es7` / `hr` / `server`）
-- **MyBatis + XML 分离红线**：持久层是否统一采用官方原生 `mybatis-spring-boot-starter:3.0.4` 的 `@Mapper` 接口 + `resources/mapper/*.xml` 分离模式（生产 `.java` 文件零 SQL 字符串、零 `JdbcClient`/`JdbcTemplate` 混用、零手写 `ResultSet` 拆包，统一走 `TypeHandler` + `record` 映射）？XML 中是否 100% 使用 `#{...}` 预编译参数绑定（严禁 `${...}` 拼接）？
+### M1 & M5 基础设施层（`store-db` / `model-springai` / `search-es7` / `hr` / `server`）
+- **GaussDB 505 `A` 模式与禁外键红线**：
+  - 全库 DDL（`astra-schema.sql`、`mock-hrms-schema.sql`）是否**100% 零物理外键**（严禁任何 `REFERENCES`、`FOREIGN KEY`、`ON DELETE CASCADE`）且彻底移除了 Flyway？
+  - 是否消除了全部 PG 高版本方言（严禁 `ON CONFLICT`、`MATERIALIZED`、`SKIP LOCKED`、`PG_NOTIFY`、`LISTEN`、SQL 层 JSONB 运算符 `@>`/`->`/`->>`、数组列、`PGobject`）？
+  - 是否妥善处理了 GaussDB `A` 模式下的**空字符串 `''` 自动转 `NULL`** 与**纯日期使用 `VARCHAR(10)`（`'YYYY-MM-DD'`）规避 `DATE` 带时分秒**？
+- **MyBatis + XML 分离红线**：持久层是否统一采用官方原生 `mybatis-spring-boot-starter:3.0.4` 的 `@Mapper` 接口 + `resources/mapper/*.xml` 分离模式（生产 `.java` 文件零业务 SQL 字符串、零手写 `ResultSet` 拆包，统一走标准 `setString/getString` `TypeHandler` + `record` 映射）？XML 中是否 100% 使用 `#{...}` 预编译参数绑定（严禁 `${...}` 拼接）？
 - **Spring AI 隔离红线**：`OpenAiChatOptions` 是否强制 `internalToolExecutionEnabled(false)` 且 `streamUsage(true)`？Schema 占位 `ToolCallback.call()` 是否直接抛异常防误调？
-- **ES 7.x 兼容红线**：`astra-server` 启动类是否排除了 ES 8 自动配置？`script_score` 是否写了 `+ 1.0` 非负偏移与**零范数向量除零保护**？查询前是否按用户角色过滤了 `visibility`？
+- **ES 7.x Spring Template 红线**：`astra-search-es7` 是否统一通过 Spring Data Elasticsearch 的 `ElasticsearchOperations` / `ElasticsearchTemplate` 调用，并配置了 `compatible-with=7` 协议头与 ES 7.x `script_score`（`cosineSimilarity + 1.0` 含零范数向量除零保护）？查询前是否按用户角色过滤了 `visibility`？
 - **HR 权限与薪酬机密**：全局人员标识是否严格统一为 `rlzyId` / `rlzy_id`？越权 `target_rlzy_id` 是否在 `effect/intent` 之前被 `DataScope` 拦截？`hr_payslip` 返回给大模型的文本是否**绝对不含任何具体金额数字**？
 - **Maven 打包红线**：`spring-boot-maven-plugin` 的 `repackage` 是否**仅存在于 `astra-server/pom.xml`**？
 
@@ -70,11 +74,11 @@
   - 越权目标员工或入职/调岗目的部门（`target_dept_id`）是否在创建审批单与 `effect/intent` 前返回 `E_DATA_SCOPE`？
   - 审批作答是否在账本原子更新中同时校验“生成时冻结 `eligible_rlzy_ids` ∩ 当前启用组成员”、`expectedRevision` 乐观锁、过期时间，并对同意与驳回均执行 `forbid_self_approval`？
   - 会话进入 `PARKED` 是否立即释放 `writer_leases`，唤醒后是否严格按回合启动锁定的 `pinnedAgentRevision` 续跑？审批列表与摘要是否隐藏手机号等敏感字段？
-- **PG `LISTEN/NOTIFY` 多副本广播与唤醒（`M2-3`）**：
-  - 监听连接是否独立于普通业务事务池，且具备**断线自动退避重连**能力？
-  - 重连恢复后是否触发活跃订阅的**账本游标（`seq`）补拉**与用户待办角标重算，确保断线窗口不漏状态？
-  - `NOTIFY` 载荷是否严控在 PostgreSQL `8000` 字节上限内（持久事件以信号触发游标拉取为准，`text_delta` 超长受控），且绝不包含 L4 薪酬等敏感明文？
-  - 监听线程与活跃 SSE 流是否纳入 `SmartLifecycle` 优雅停机（不泄漏连接、不阻塞上下文退出）？PG `writer_leases` 写事件事务是否全程使用 `FOR UPDATE` 校验租约 `generation` 与有效期？
+- **Redis Pub/Sub 多副本广播与唤醒（`M2-3 / M5`）**：
+  - 是否在数据库事务 `afterCommit` 后通过 `StringRedisTemplate` 发布轻量通知，并由 `RedisMessageListenerContainer` 异步分发信号（监听回调不阻塞 Redis IO）？
+  - Redis 恢复或订阅建立后是否触发活跃订阅的**账本游标（`seq`）补拉**与用户待办角标重算，确保网络抖动窗口不漏状态？
+  - 广播载荷是否严禁包含 L4 薪酬等敏感明文？
+  - 监听容器与活跃 SSE 流是否纳入 `SmartLifecycle` 优雅停机？`writer_leases` 写事件事务是否全程使用 `FOR UPDATE` 校验租约 `generation` 与有效期？
 - **写操作超时查单与人工对账（`M2-4`）**：
   - 写工具超时或崩溃恢复时是否**只调 `findReceiptByIdempotencyKey` 按原 `effectId` 查单**，严禁再次执行写 handler 或更换幂等键重发？
   - 查单仍未确认时是否原子写入 `effect/settled(unknown)`、激活 `UncertainEffectFence` 拦截同业务目标重复写调用，并生成 `UNKNOWN_OUTCOME` 对账单？

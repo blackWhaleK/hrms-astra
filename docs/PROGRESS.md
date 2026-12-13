@@ -1,15 +1,15 @@
 # HRMS Astra 研发进度看板（PROGRESS.md）
 
 > **说明**：本文件由开发者与 Codex 共同维护。每次开始编码前请先阅读本看板，每完成一个子任务并通过 `mvn test` 验证后，请更新勾选状态与验证记录。
-> **架构规格基准**：`docs/agnes-java-spec.md`（v1.1）
+> **架构规格基准**：`docs/agnes-java-spec.md`（v1.2 企业内网适配版）
 
 ---
 
 ## 当前状态概览
 
-- **当前所处里程碑**：`M4-1 实现与本期验收已完成`
-- **下一步待办任务**：`M4-1 独立终审`
-- **基础设施状态**：JDK 17、Maven 3.10、OrbStack PostgreSQL 16.16 与 Elasticsearch 7.17.24、`docker-compose.yml`、`.env` 已就绪
+- **当前所处里程碑**：M5 企业内网基础设施全面适配重构（已完成）
+- **下一步待办任务**：M5 全量验收已通过
+- **基础设施状态**：JDK 17、Maven 3.10、OrbStack 已就绪；本地 Compose 已配置为 `enmotech/opengauss-lite:5.1.0`（`A` 模式）+ `redis:7-alpine` + `elasticsearch:7.17.24`
 
 ---
 
@@ -92,6 +92,13 @@
   - [x] 确定拒绝的内核结算与既有未知结果回归
   - [x] HTTP 适配、熔断隔离与对接自检
   - [x] 真实模型端到端验收与全量验证
+
+### M5：企业内网基础设施全面适配重构（GaussDB 505 `A` 模式 + 去外键/去 Flyway + Redis + ES Template）
+- [x] **M5-1**（容器环境与 `astra-store-db` 模块骨架）：更新 `docker-compose.yml` 与 `.env`（切换为 `enmotech/opengauss-lite:5.1.0` `A` 兼容模式 + `redis:7-alpine` + `elasticsearch:7.17.24`）；将 `astra-store-pg` 模块重命名为 `astra-store-db`（包名 `com.company.hrms.astra.store.db`），彻底移除 `org.postgresql:postgresql` 与 `flyway` 依赖，切换为参数化华为 `gaussdbjdbc` 驱动并引入 `spring-boot-starter-data-redis`
+- [x] **M5-2**（`astra-store-db` 无外键建表与 GaussDB `A` 模式 SQL 重构）：编写零物理外键（严禁 `REFERENCES` / `FOREIGN KEY` / `ON DELETE CASCADE`）的 `astra-schema.sql` 与 `mock-hrms-schema.sql` 及 `astra.db.init-schema` 幂等初始化器；将 JSON/数组列统一改为 `TEXT` 标准字符串读写（移除 `PGobject` 与 JDBC `Array`），纯日期列改为 `VARCHAR(10)`（`'YYYY-MM-DD'`），处理 `A` 模式空串 `''` 转 `NULL`；全面重写 Mapper XML 清除 `ON CONFLICT`、`MATERIALIZED`、`SKIP LOCKED` 及 SQL 层 JSON 运算符，将保留期清理等改为同一事务内按“先删子表、后删主表”显式 `DELETE`，通过 openGauss 5.1 真库单测
+- [x] **M5-3**（Redis 跨副本实时广播与唤醒）：移除原 PG `LISTEN / NOTIFY` 实现，改用 `StringRedisTemplate`（事务 `afterCommit` 发布）+ `RedisMessageListenerContainer`（含 `SmartLifecycle` 优雅停机及重连/订阅后的账本 `seq` 游标补拉与审批待办重算）驱动跨 Pod SSE 流与 `PARKED` 唤醒，通过双副本真库集成测试
+- [x] **M5-4**（`astra-search-es7` 切换至 Spring `ElasticsearchTemplate`）：引入 `spring-boot-starter-data-elasticsearch`（移除启动类对 ES 自动配置的硬排除，并在客户端底层统一注入 `compatible-with=7` 协议头兼容 ES 7.x），基于 `ElasticsearchOperations` / `ElasticsearchTemplate` 重构索引初始化、分词器探测、批量写入、按条件删除及 `StringQuery`（ES 7 `script_score` `cosineSimilarity + 1.0` + BM25）双路混合召回与 RRF 融合，通过 ES 7.17 真库测试
+- [x] **M5-5**（配置、Helm Chart 同步与全量回归验收）：同步更新 `application.yml`、`deploy/helm`（GaussDB + Redis 配置）及关联测试夹具，在本地 `openGauss 5.1 (A 模式) + Redis 7 + ES 7.17` 环境下完成前后端全量测试、单可执行 JAR 打包、Helm 严格校验及零外键/零 PG 方言残留核查
 
 ---
 
@@ -188,3 +195,17 @@
 | 2026-12-07 | M4-1 HTTP 适配与自检 | HTTP 模式自动装配可信来源与可配置路由。身份、下属及 HRBP 范围统一走 SPI。Apache HttpClient 5 显式关闭重试和重定向，Resilience4j 隔离读、写及查单。确定未落单须有明确 `effect=none` 及约定业务码 | Maven 定向通过 `HttpHrmsIntegrationTest`、`EffectRuntimeTest` 和 `PortalEntryIntegrationTest`，覆盖四角色权限、身份及幂等键、响应体超时、熔断恢复、原键查单和结果未决围栏 |
 | 2026-12-07 | M4-1 真实模型验收 | DeepSeek 官方 `deepseek-flash` 非思考模式，Embedding 使用本机夹具。外发范围限经授权的合成制度、虚构档案及申请，无完整敏感字段或薪资金额 | `DeepSeekAcceptance` 通过，真实 PG 与 ES7 验证制度引用、员工与经理行列权限、L4 固定摘要及本人解密、PARKED 审批与锁定修订续跑、Trace 快照。`cost/ledger` 与 `cost_daily` 一致，输入 26,654 Token，输出 2,210 Token。运行时精确密钥扫描通过 |
 | 2026-12-07 | M4-1 全量验收 | 交付经确认的内部 REST 契约及自检套件，真实业务端点待对接方提供。Helm 从可选 Secret 注入服务令牌，真实模型用例显式门控 | 无真实凭证时 `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 通过 206 项，零编译警告、失败、错误及跳过。前端 37 项测试与 Vite 构建通过。`-Pweb` 生成单个可执行 JAR，5 个静态文件逐字节匹配。HTTP 模式 Helm 渲染的 6 项资源通过 Kubernetes 1.33 严格校验。`git grep`、工作区、验收日志和 11 个 JAR 的密钥扫描均通过 |
+| 2026-12-13 | M5 架构规格升级（v1.2） | 经企业内网实机调研与人类负责人拍板，升级 `docs/agnes-java-spec.md` 至 v1.2 并更新 `AGENTS.md`、`docs/REVIEWER.md`：1. 关系库适配集中式 GaussDB 505（`A` 模式，本地采用 `enmotech/opengauss-lite:5.1.0` + `gaussdbjdbc`），存储模块更名为 `astra-store-db`，移除 Flyway，**全库强制禁止物理外键**，清除全部 PG 高版本方言与 `A` 模式空串/日期隐患；2. 跨副本通知切换为内网标配 Redis（`StringRedisTemplate`）；3. `astra-search-es7` 切换为官方 `spring-boot-starter-data-elasticsearch`（`ElasticsearchTemplate` + `compatible-with=7`） | 架构规范文档已就绪，待 Codex 按 `M5-1 ~ M5-5` 依次推进重构并完成真库验收 |
+| 2026-12-13 | M5-1 模块骨架 | 已移除旧 PG 容器，保留独立旧卷。按负责人确认使用 `com.huaweicloud.gaussdb:gaussdbjdbc:506.0.0.b058`，可通过 `-Dgaussdb.jdbc.groupId=com.huawei.gaussdb -Dgaussdb.jdbc.version=505.2.1.SPC0800` 覆盖。移除旧驱动强类型引用、版本迁移依赖与专用监听连接 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-testkit -am test` 133 项通过，12 个项目 `test-compile` 成功 |
+| 2026-12-13 | M5-1 | openGauss 5.1.0 arm64 镜像按官方摘要校验。容器内初始化业务库，旧数据卷保留。 | Compose 三服务 healthy。内核、模型、ES 和 testkit 共 158 项通过。DbMigrationTest 定向真库通过，检查非超管、A 模式及 currentSchema |
+| 2026-12-13 | M5-2 基线 | 按 §11 导出核心 21 表及 Mock 8 表，支持开关 | DbMigrationTest 三项真库通过，检查核心表、索引与全库无外键 |
+| 2026-12-13 | M5-2 账本 | JSON 文本与标量寄存器、会话行锁、用量增量和内容寻址 | DbEventStoreTest、DbContentBlobStoreTest 共 5 项通过 |
+| 2026-12-13 | M5-2 租约 | 会话行锁串行分配代际，写入前后重新锁定并检查有效期 | DbWriterLeasesTest、DbSessionRuntimeTest 共 4 项通过 |
+| 2026-12-13 | M5-2 配置与 Mock | 审批配置锁、目录快照、按作用域查询普通标量并在 Java 组装响应 | 审批、扩展、种子与 HR 定向 14 项通过 |
+| 2026-12-13 | M5-2 保留期 | 锁定后复核、按规定顺序显式删除，锁冲突回滚本批 | DbRetentionCleanupTest 三项通过，含主动使最后一条 DELETE 失败并检查五张子表全部回滚 |
+| 2026-12-13 | M5-2 存储与 HR 联调 | 审批冻结资格和对账围栏由 Java 解析 | mvn -pl astra-hr -am clean test 共 161 项通过 |
+| 2026-12-13 | M5-2 | ShedLock 使用 StorageBasedLockProvider 接入 MyBatis 数据库时钟。新增初始化关闭、并发用量、删除回滚及审批组级联测试。 | mvn -pl astra-store-db -am test 共 146 项通过（存储 27）。审批、管理、锁竞争定向通过。提前试跑的跨副本只读 SSE 需 M5-3 恢复广播后复验。 |
+| 2026-12-13 | M5-3 | 事务提交后通过 Redis 发布最小信号，订阅恢复后按游标补拉、重算角标并唤醒审批，按生命周期顺序停机 | Maven 定向运行 DbNotificationsTest、ServerIntegrationTest、ReconciliationIntegrationTest 共 7 项全通过，含双副本、断开真实订阅连接及回滚 |
+| 2026-12-13 | M5-4 | Boot 自动配置 Spring ElasticsearchTemplate，发送前统一 ES7 协议头，保留 NDJSON 和写别名约束。StringQuery 双路召回并在应用层按 RRF(k=60) 融合 | ES 7.17.24 真库验证协议、映射、分词、增删、权限和混合检索。Maven 定向运行 Es7*Test、PolicySynchronizationTest、HrExtensionRuntimeTest、服务只读闭环，共 13 项通过 |
+| 2026-12-13 | M5-5 配置和定向验证 | Chart 默认由 DBA 预建表，Redis 通道按命名空间和发布名隔离。修正非流式请求专用字段、审批嵌套映射的逐行分页。 | Helm 3.17.3 严格校验及两套参数渲染通过。前端 37 项通过且构建成功。模型 19 项、空队列与审批/双副本/对账 5 项定向回归通过 |
+| 2026-12-13 | M5-5 | openGauss 5.1.0 A 模式（普通账号 astra）+ Redis 7.4.12 + ES 7.17.24 通过本地验收。402 个代码与配置文件扫描无禁用依赖、外键与旧方言。内核四模块依赖方向验证通过。生产私服 505 及真实模型网关未连接 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 215 项全过，零跳过、零警告。`npm --prefix astra-web test` 37 项全过，`npm --prefix astra-web run build` 和 `helm lint --strict deploy/helm` 通过。`mvn -B -ntp -Pweb -DskipTests package` 仅生成一个可执行服务，核对全部静态文件、两份 DDL 和 16 份 Mapper，隔离启动实测 readiness UP、首页及身份接口通过，29 表、0 外键 |

@@ -70,14 +70,30 @@ spec:
                   fieldPath: metadata.name
             - name: ASTRA_DEV_SWITCHER
               value: "false"
-            - name: PG_HOST
-              value: {{ .Values.postgres.host | quote }}
-            - name: PG_PORT
-              value: {{ .Values.postgres.port | quote }}
-            - name: PG_DB
-              value: {{ .Values.postgres.database | quote }}
-            - name: PG_USER
-              value: {{ .Values.postgres.username | quote }}
+            - name: DB_HOST
+              value: {{ .Values.gaussdb.host | quote }}
+            - name: DB_PORT
+              value: {{ .Values.gaussdb.port | quote }}
+            - name: DB_NAME
+              value: {{ .Values.gaussdb.database | quote }}
+            - name: DB_USER
+              value: {{ .Values.gaussdb.username | quote }}
+            - name: ASTRA_DB_INIT_SCHEMA
+              value: {{ .Values.gaussdb.initSchema | quote }}
+            - name: REDIS_HOST
+              value: {{ .Values.redis.host | quote }}
+            - name: REDIS_PORT
+              value: {{ .Values.redis.port | quote }}
+            - name: REDIS_DB
+              value: {{ .Values.redis.database | quote }}
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret | quote }}
+                  key: REDIS_PASSWORD
+                  optional: true
+            - name: ASTRA_REDIS_CHANNEL_PREFIX
+              value: {{ default (printf "astra:%s:%s:notify" .Release.Namespace .Release.Name) .Values.redis.channelPrefix | quote }}
             - name: ES7_URIS
               value: {{ .Values.elasticsearch.uris | quote }}
             - name: LLM_BASE_URL
@@ -110,7 +126,7 @@ spec:
               value: {{ .Values.retention.cron | quote }}
             - name: ASTRA_RETENTION_ZONE
               value: {{ .Values.retention.zone | quote }}
-            {{- range $key := list "PG_PASSWORD" "LLM_API_KEY" "ASTRA_DETAILS_AES_KEY" }}
+            {{- range $key := list "DB_PASSWORD" "LLM_API_KEY" "ASTRA_DETAILS_AES_KEY" }}
             - name: {{ $key }}
               valueFrom:
                 secretKeyRef:

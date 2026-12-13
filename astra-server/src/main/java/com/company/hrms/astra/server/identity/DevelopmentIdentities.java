@@ -2,7 +2,7 @@ package com.company.hrms.astra.server.identity;
 
 import com.company.hrms.astra.hr.gateway.MockHrmsGateway;
 import com.company.hrms.astra.spi.hrms.HrmsGateway;
-import com.company.hrms.astra.store.pg.mapper.MockHrmsDataMapper;
+import com.company.hrms.astra.store.db.mapper.MockHrmsDataMapper;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;

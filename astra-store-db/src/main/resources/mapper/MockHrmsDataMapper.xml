@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.company.hrms.astra.store.db.mapper.MockHrmsDataMapper">
+    <resultMap id="receipt" type="com.company.hrms.astra.store.db.mapper.MockHrmsDataMapper$Receipt">
+        <constructor>
+            <arg column="receipt_id" javaType="string"/>
+            <arg column="status" javaType="string"/>
+            <arg column="target_rlzy_id" javaType="string"/>
+            <arg column="arguments" javaType="com.fasterxml.jackson.databind.JsonNode"
+                 typeHandler="com.company.hrms.astra.store.db.typehandler.JsonNodeJsonTextTypeHandler"/>
+        </constructor>
+    </resultMap>
+
+    <!-- 仅为预置人员创建样本，保留同一环境中额外导入的模拟员工。 -->
+    <sql id="sampleEmployees">
+        GENERATE_SERIES(1, 35) AS n
+        JOIN mock_hrms_employees e ON e.rlzy_id = 'RL' || LPAD(CAST(n AS TEXT), 6, '0')
+    </sql>
+
+    <insert id="seedLeave">
+        INSERT INTO mock_hrms_leave_balances (rlzy_id, leave_type, remaining_days)
+        SELECT e.rlzy_id, leave_type, days
+        FROM <include refid="sampleEmployees"/>
+        CROSS JOIN (VALUES ('ANNUAL', 8.5), ('SICK', 12), ('COMPENSATORY', 2)) AS balance(leave_type, days)
+        WHERE NOT EXISTS (SELECT 1 FROM mock_hrms_leave_balances t
+                          WHERE t.rlzy_id = e.rlzy_id AND t.leave_type = balance.leave_type)
+        ORDER BY e.rlzy_id, balance.leave_type
+    </insert>
+
+    <insert id="seedLeaveRecords">
+        INSERT INTO mock_hrms_leave_records (record_id, rlzy_id, leave_type, start_date, end_date, status)
+        SELECT e.rlzy_id || '-L1', e.rlzy_id, 'ANNUAL', '2026-11-19', '2026-11-20', 'APPROVED'
+        FROM <include refid="sampleEmployees"/>
+        WHERE NOT EXISTS (SELECT 1 FROM mock_hrms_leave_records t WHERE t.record_id = e.rlzy_id || '-L1')
+        ORDER BY e.rlzy_id
+    </insert>
+
+    <insert id="seedAttendance">
+        INSERT INTO mock_hrms_attendance_records (rlzy_id, work_date, clock_in, clock_out, status)
+        SELECT rlzy_id, work_date,
+               CASE WHEN status = 'MISSING_PUNCH' THEN NULL
+                    WHEN status = 'LATE' THEN TIME '09:28' ELSE TIME '08:55' END,
+               TIME '18:02', status
+        FROM (
+            SELECT e.rlzy_id, dates.work_date,
+                   CASE WHEN (n + dates.day_no) % 7 = 0 THEN 'MISSING_PUNCH'
+                        WHEN (n + dates.day_no) % 5 = 0 THEN 'LATE' ELSE 'NORMAL' END AS status
+            FROM <include refid="sampleEmployees"/>
+            CROSS JOIN (VALUES ('2026-12-01', 1), ('2026-12-02', 2), ('2026-12-03', 3)) AS dates(work_date, day_no)
+        ) a
+        WHERE NOT EXISTS (SELECT 1 FROM mock_hrms_attendance_records t
+                          WHERE t.rlzy_id = a.rlzy_id AND t.work_date = a.work_date)
+        ORDER BY rlzy_id, work_date
+    </insert>
+
+    <insert id="seedPayslips">
+        INSERT INTO mock_hrms_payslips (rlzy_id, pay_month, gross_pay, deductions, net_pay)
+        SELECT rlzy_id, pay_month, gross_pay, gross_pay * 0.14, gross_pay * 0.86
+        FROM (
+            SELECT e.rlzy_id, months.pay_month, 10000 + n * 275 AS gross_pay
+            FROM <include refid="sampleEmployees"/>
+            CROSS JOIN (VALUES ('2026-10-01'), ('2026-11-01')) AS months(pay_month)
+        ) p
+        WHERE NOT EXISTS (SELECT 1 FROM mock_hrms_payslips t
+                          WHERE t.rlzy_id = p.rlzy_id AND t.pay_month = p.pay_month)
+        ORDER BY rlzy_id, pay_month
+    </insert>
+
+    <sql id="scope">
+        <choose>
+            <when test="rlzyIds != null and !rlzyIds.isEmpty()">
+                e.rlzy_id IN
+                <foreach collection="rlzyIds" item="rlzyId" open="(" separator="," close=")">#{rlzyId}</foreach>
+            </when>
+            <otherwise>FALSE</otherwise>
+        </choose>
+    </sql>
+
+    <select id="findEmployeesInDepartments"
+            resultType="com.company.hrms.astra.store.db.mapper.MockHrmsDataMapper$DepartmentMember">
+        SELECT rlzy_id, dept_id FROM mock_hrms_employees
+        WHERE
+        <choose>
+            <when test="deptIds != null and !deptIds.isEmpty()">
+                dept_id IN
+                <foreach collection="deptIds" item="deptId" open="(" separator="," close=")">#{deptId}</foreach>
+            </when>
+            <otherwise>FALSE</otherwise>
+        </choose>
+        ORDER BY rlzy_id
+    </select>
+
+    <select id="findAllEmployeeIds" resultType="string">
+        SELECT rlzy_id FROM mock_hrms_employees ORDER BY rlzy_id
+    </select>
+
+    <select id="searchEmployees" resultType="com.company.hrms.astra.store.db.mapper.MockHrmsDataMapper$Person">
+        SELECT e.rlzy_id, e.name, e.dept_id, d.name AS dept_name, e.job_title
+        FROM mock_hrms_employees e
+        JOIN mock_hrms_departments d ON d.dept_id = e.dept_id
+        WHERE <include refid="scope"/>
+        <if test="deptId != null">AND e.dept_id = #{deptId}</if>
+        <if test="query != null">
+            AND (STRPOS(LOWER(e.name), LOWER(#{query})) &gt; 0
+                 OR STRPOS(LOWER(e.rlzy_id), LOWER(#{query})) &gt; 0)
+        </if>
+        ORDER BY e.rlzy_id
+        LIMIT #{limit}
+    </select>
+
+    <select id="headcount" resultType="com.company.hrms.astra.store.db.mapper.MockHrmsDataMapper$Headcount">
+        SELECT e.dept_id, d.name AS dept_name, COUNT(*) AS headcount
+        FROM mock_hrms_employees e
+        JOIN mock_hrms_departments d ON d.dept_id = e.dept_id
+        WHERE <include refid="scope"/>
+        <if test="deptId != null">AND e.dept_id = #{deptId}</if>
+        GROUP BY e.dept_id, d.name ORDER BY e.dept_id
+    </select>
+
+    <select id="leaveBalance" resultType="com.company.hrms.astra.store.db.mapper.MockHrmsDataMapper$Balance">
+        SELECT leave_type, remaining_days FROM mock_hrms_leave_balances
+        WHERE rlzy_id = #{rlzyId} ORDER BY leave_type
+    </select>
+
+    <select id="leaveRecords" resultType="com.company.hrms.astra.store.db.mapper.MockHrmsDataMapper$Leave">
+        SELECT record_id, rlzy_id, leave_type, start_date, end_date, status FROM mock_hrms_leave_records
+        WHERE rlzy_id = #{rlzyId} AND end_date &gt;= #{startDate} AND start_date &lt;= #{endDate}
+        ORDER BY start_date DESC, record_id
+    </select>
+
+    <select id="attendance" resultType="com.company.hrms.astra.store.db.mapper.MockHrmsDataMapper$Attendance">
+        SELECT rlzy_id, work_date, CAST(clock_in AS VARCHAR(8)) AS clock_in,
+               CAST(clock_out AS VARCHAR(8)) AS clock_out, status
+        FROM mock_hrms_attendance_records
+        WHERE rlzy_id = #{rlzyId} AND work_date BETWEEN #{startDate} AND #{endDate}
+        ORDER BY work_date DESC
+    </select>
+
+    <select id="teamOverview" resultType="com.company.hrms.astra.store.db.mapper.MockHrmsDataMapper$Overview">
+        SELECT #{workDate} AS work_date, COUNT(*) AS headcount,
+               COUNT(CASE WHEN a.status = 'NORMAL' THEN 1 END) AS normal,
+               COUNT(CASE WHEN a.status = 'LATE' THEN 1 END) AS late,
+               COUNT(CASE WHEN a.status = 'MISSING_PUNCH' THEN 1 END) AS missing_punch,
+               COUNT(CASE WHEN EXISTS (
+                   SELECT 1 FROM mock_hrms_leave_records r
+                   WHERE r.rlzy_id = e.rlzy_id AND r.status = 'APPROVED'
+                     AND #{workDate} BETWEEN r.start_date AND r.end_date
+               ) THEN 1 END) AS on_leave
+        FROM mock_hrms_employees e
+        LEFT JOIN mock_hrms_attendance_records a ON a.rlzy_id = e.rlzy_id AND a.work_date = #{workDate}
+        WHERE <include refid="scope"/>
+    </select>
+
+    <select id="payslip" resultType="com.company.hrms.astra.store.db.mapper.MockHrmsDataMapper$Payslip">
+        SELECT rlzy_id, pay_month, gross_pay, deductions, net_pay FROM mock_hrms_payslips
+        WHERE rlzy_id = #{rlzyId} AND pay_month = #{payMonth}
+    </select>
+
+    <insert id="insertReceipt">
+        INSERT INTO mock_hrms_write_receipts (effect_id, rlzy_id, target_rlzy_id, operation, arguments, receipt_id, status)
+        VALUES (#{request.effectId}, #{request.rlzyId}, #{request.targetRlzyId,jdbcType=VARCHAR}, #{request.operation},
+                #{request.arguments,typeHandler=com.company.hrms.astra.store.db.typehandler.JsonNodeJsonTextTypeHandler},
+                #{receiptId}, 'ACCEPTED')
+    </insert>
+
+    <select id="findReceipt" resultMap="receipt">
+        SELECT receipt_id, status, target_rlzy_id, arguments
+        FROM mock_hrms_write_receipts
+        WHERE effect_id = #{effectId} AND rlzy_id = #{rlzyId} AND operation = #{operation}
+    </select>
+</mapper>

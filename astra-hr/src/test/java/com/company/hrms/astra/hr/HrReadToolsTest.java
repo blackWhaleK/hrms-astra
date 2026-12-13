@@ -15,9 +15,9 @@ import com.company.hrms.astra.spi.plugin.PluginDefinition;
 import com.company.hrms.astra.spi.tool.Sensitivity;
 import com.company.hrms.astra.spi.tool.ToolInvocation;
 import com.company.hrms.astra.spi.tool.ToolResult;
-import com.company.hrms.astra.store.pg.PgMockHrmsSeed;
-import com.company.hrms.astra.store.pg.mapper.MockHrmsDataMapper;
-import com.company.hrms.astra.store.pg.mapper.MockHrmsOrganizationMapper;
+import com.company.hrms.astra.store.db.DbMockHrmsSeed;
+import com.company.hrms.astra.store.db.mapper.MockHrmsDataMapper;
+import com.company.hrms.astra.store.db.mapper.MockHrmsOrganizationMapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import org.junit.jupiter.api.Test;
@@ -38,7 +38,7 @@ class HrReadToolsTest {
     @Test
     void registersElevenReadToolsAndSeparatesL4FromTheModelResult() throws Exception {
         try (var database = new HrTestDatabase(); var context = database.open(); var index = new HrTestIndex()) {
-            context.getBean(PgMockHrmsSeed.class).initialize();
+            context.getBean(DbMockHrmsSeed.class).initialize();
             var gateway = new MockHrmsGateway(context.getBean(MockHrmsOrganizationMapper.class),
                     context.getBean(MockHrmsDataMapper.class),
                     Clock.fixed(Instant.parse("2026-12-06T12:00:00Z"), ZoneOffset.UTC));
@@ -77,7 +77,7 @@ class HrReadToolsTest {
     @Test
     void writeHandlersReturnTheSameBusinessReceiptForTheSameEffectId() throws Exception {
         try (var database = new HrTestDatabase(); var context = database.open()) {
-            context.getBean(PgMockHrmsSeed.class).initialize();
+            context.getBean(DbMockHrmsSeed.class).initialize();
             var gateway = new MockHrmsGateway(context.getBean(MockHrmsOrganizationMapper.class),
                     context.getBean(MockHrmsDataMapper.class), Clock.systemUTC());
             var actor = gateway.getIdentity("RL000007").orElseThrow().actor();

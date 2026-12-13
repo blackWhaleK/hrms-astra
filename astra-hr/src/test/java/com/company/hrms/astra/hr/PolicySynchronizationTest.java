@@ -7,7 +7,7 @@ import com.company.hrms.astra.protocol.Actor;
 import com.company.hrms.astra.search.es7.PolicyDocument;
 import com.company.hrms.astra.search.es7.PolicySearchRequest;
 import com.company.hrms.astra.spi.tool.ToolInvocation;
-import com.company.hrms.astra.store.pg.PgPolicyDocuments;
+import com.company.hrms.astra.store.db.DbPolicyDocuments;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -38,7 +38,7 @@ class PolicySynchronizationTest {
     void seedsEightDocumentsAndSearchesOnlyTheActorsAllowedVisibility() {
         try (var database = new HrTestDatabase(); var context = database.open(); var index = new HrTestIndex()) {
             var service = index.service();
-            var sync = new PolicyIndexSynchronizer(context.getBean(PgPolicyDocuments.class), service);
+            var sync = new PolicyIndexSynchronizer(context.getBean(DbPolicyDocuments.class), service);
             sync.initializeMockPolicies();
             long chunks = index.count();
             assertThat(chunks).isGreaterThanOrEqualTo(8);
@@ -48,7 +48,7 @@ class PolicySynchronizationTest {
             assertThat(jdbc.sql("SELECT COUNT(*) FROM policy_documents WHERE index_status = 'INDEXED'")
                     .query(Integer.class).single()).isEqualTo(8);
 
-            var tool = new HrPolicyPlugin(service, context.getBean(PgPolicyDocuments.class)).tools().get(0);
+            var tool = new HrPolicyPlugin(service, context.getBean(DbPolicyDocuments.class)).tools().get(0);
             var args = JsonNodeFactory.instance.objectNode().put("query", "编制报表").put("category", "organization");
             var employee = new Actor("RL000009", "员工", "D01", "部门", List.of("EMPLOYEE"));
             var hr = new Actor("RL000007", "人力资源伙伴", "D02", "部门", List.of("HRBP"));

@@ -5,7 +5,7 @@ import com.company.hrms.astra.spi.SpiChecks;
 import com.company.hrms.astra.spi.plugin.PluginDefinition;
 import com.company.hrms.astra.spi.tool.ToolMeta;
 import com.company.hrms.astra.spi.tool.ToolSchema;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog;
+import com.company.hrms.astra.store.db.DbExtensionCatalog;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.*;
@@ -19,10 +19,10 @@ import static com.company.hrms.astra.server.identity.RlzyIdentityFilter.requireI
 @RequestMapping("/api/v1/admin/plugins")
 public final class AdminPluginController {
     private final HrExtensionCatalog catalog;
-    private final PgExtensionCatalog store;
+    private final DbExtensionCatalog store;
     private final AdminCatalog admin;
 
-    public AdminPluginController(HrExtensionCatalog catalog, PgExtensionCatalog store, AdminCatalog admin) {
+    public AdminPluginController(HrExtensionCatalog catalog, DbExtensionCatalog store, AdminCatalog admin) {
         this.catalog = catalog;
         this.store = store;
         this.admin = admin;

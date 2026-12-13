@@ -4,7 +4,7 @@ import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.server.identity.RlzyIdentityFilter;
 import com.company.hrms.astra.server.admin.AdminCatalog;
-import com.company.hrms.astra.store.pg.approval.PgApprovalStore;
+import com.company.hrms.astra.store.db.approval.DbApprovalStore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -32,13 +32,13 @@ public final class ApiErrors {
     @ExceptionHandler(AstraException.class)
     public ResponseEntity<Failure> business(AstraException failure, HttpServletRequest request) {
         ErrorCode code = failure.code();
-        Object gaps = failure.detail().get(PgApprovalStore.COVERAGE_DETAIL);
+        Object gaps = failure.detail().get(DbApprovalStore.COVERAGE_DETAIL);
         if (gaps != null) {
             var report = report(request, code, "外部写工具缺少审批兜底规则");
             return ResponseEntity.status(HttpStatus.CONFLICT).body(new Failure(report.code(), report.message(),
-                    report.traceId(), Map.of(PgApprovalStore.COVERAGE_DETAIL, gaps)));
+                    report.traceId(), Map.of(DbApprovalStore.COVERAGE_DETAIL, gaps)));
         }
-        if (failure.detail().containsKey(PgApprovalStore.MISSING_RESOURCE)) {
+        if (failure.detail().containsKey(DbApprovalStore.MISSING_RESOURCE)) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(report(request, code, "审批配置不存在"));
         }
         if (failure.detail().containsKey(AdminCatalog.MISSING)) {

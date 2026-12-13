@@ -9,22 +9,22 @@ import com.company.hrms.astra.server.identity.IdentityDirectory.Identity;
 import com.company.hrms.astra.server.stream.StreamTextNotifications;
 import com.company.hrms.astra.spi.hrms.HrmsGateway;
 import com.company.hrms.astra.spi.model.ModelAdapter;
-import com.company.hrms.astra.store.pg.PgContentBlobStore;
-import com.company.hrms.astra.store.pg.PgEventStore;
-import com.company.hrms.astra.store.pg.WriterLease;
-import com.company.hrms.astra.store.pg.mapper.SessionMapper.Summary;
+import com.company.hrms.astra.store.db.DbContentBlobStore;
+import com.company.hrms.astra.store.db.DbEventStore;
+import com.company.hrms.astra.store.db.WriterLease;
+import com.company.hrms.astra.store.db.mapper.SessionMapper.Summary;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 
-/** 将 PG 账本和正文广播接入内核，同一副本的命令与驱动共享预演锁。 */
+/** 将 GaussDB 账本和正文广播接入内核，同一副本的命令与驱动共享预演锁。 */
 @Component
 public final class SessionRuntimeFactory {
     private final SessionRuntime.Services ports;
-    private final PgEventStore store;
+    private final DbEventStore store;
     private final StreamTextNotifications textNotifications;
 
-    public SessionRuntimeFactory(PgEventStore store, RevisionPinResolver versions, PgContentBlobStore blobs,
+    public SessionRuntimeFactory(DbEventStore store, RevisionPinResolver versions, DbContentBlobStore blobs,
                                  ModelAdapter model, HrmsGateway gateway, Aes256Gcm cipher, StreamTextNotifications textNotifications,
                                  ApprovalRouter approvals) {
         ports = new SessionRuntime.Services(store, versions, blobs, model, gateway,

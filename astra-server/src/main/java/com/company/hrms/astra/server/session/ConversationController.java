@@ -8,7 +8,7 @@ import com.company.hrms.astra.server.runtime.SessionRunner;
 import com.company.hrms.astra.server.runtime.SessionRuntimeFactory;
 import com.company.hrms.astra.server.stream.SseHub;
 import com.company.hrms.astra.spi.SpiChecks;
-import com.company.hrms.astra.store.pg.mapper.SessionMapper.RunState;
+import com.company.hrms.astra.store.db.mapper.SessionMapper.RunState;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;

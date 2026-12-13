@@ -1,12 +1,18 @@
 package com.company.hrms.astra.server;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.company.hrms.astra.server.ServerIntegrationTest.Infrastructure;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
+import org.springframework.boot.actuate.jdbc.DataSourceHealthIndicator;
 import org.springframework.boot.availability.AvailabilityChangeEvent;
 import org.springframework.boot.availability.ReadinessState;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
@@ -56,9 +62,31 @@ class OperationsIntegrationTest {
             AvailabilityChangeEvent.publish(app, ReadinessState.ACCEPTING_TRAFFIC);
             assertProbe(management, READINESS, 200, "UP");
 
-            app.getBean(HikariDataSource.class).close();
-            assertProbe(management, READINESS, 503, "DOWN");
-            assertProbe(management, LIVENESS, 200, "UP");
+            assertDatabaseOutage(app.getBean(HikariDataSource.class), management);
+        }
+    }
+
+    private void assertDatabaseOutage(HikariDataSource pool, int port) throws Exception {
+        // 故障注入期间单独捕获探针日志，验证只有服务端记录异常，HTTP 响应不含内部信息。
+        var logger = (Logger) LoggerFactory.getLogger(DataSourceHealthIndicator.class);
+        var events = new ListAppender<ILoggingEvent>();
+        boolean additive = logger.isAdditive();
+        events.start();
+        logger.addAppender(events);
+        logger.setAdditive(false);
+        try {
+            pool.close();
+            assertProbe(port, READINESS, 503, "DOWN");
+            assertProbe(port, LIVENESS, 200, "UP");
+            assertThat(events.list).filteredOn(event -> event.getLevel().isGreaterOrEqual(Level.WARN))
+                    .singleElement().satisfies(event -> {
+                        assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                        assertThat(event.getThrowableProxy().getClassName()).endsWith("CannotGetJdbcConnectionException");
+                    });
+        } finally {
+            logger.setAdditive(additive);
+            logger.detachAppender(events);
+            events.stop();
         }
     }
 

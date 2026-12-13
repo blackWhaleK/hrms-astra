@@ -3,15 +3,15 @@ package com.company.hrms.astra.server.admin;
 import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.spi.SpiChecks;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.ConfigType;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.Publication;
-import com.company.hrms.astra.store.pg.mapper.AdminCatalogMapper;
-import com.company.hrms.astra.store.pg.mapper.AdminCatalogMapper.DraftEdit;
-import com.company.hrms.astra.store.pg.mapper.AdminCatalogMapper.Entry;
-import com.company.hrms.astra.store.pg.mapper.AdminCatalogMapper.NewDraft;
-import com.company.hrms.astra.store.pg.mapper.AdminCatalogMapper.RevisionInfo;
-import com.company.hrms.astra.store.pg.mapper.ApprovalMapper;
+import com.company.hrms.astra.store.db.DbExtensionCatalog;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.ConfigType;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.Publication;
+import com.company.hrms.astra.store.db.mapper.AdminCatalogMapper;
+import com.company.hrms.astra.store.db.mapper.AdminCatalogMapper.DraftEdit;
+import com.company.hrms.astra.store.db.mapper.AdminCatalogMapper.Entry;
+import com.company.hrms.astra.store.db.mapper.AdminCatalogMapper.NewDraft;
+import com.company.hrms.astra.store.db.mapper.AdminCatalogMapper.RevisionInfo;
+import com.company.hrms.astra.store.db.mapper.ApprovalMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import org.springframework.stereotype.Service;
@@ -32,10 +32,10 @@ public final class AdminCatalog {
     private static final int MAX_CHANGELOG_LENGTH = 512;
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_.-]{0,63}");
     private final AdminCatalogMapper catalog;
-    private final PgExtensionCatalog store;
+    private final DbExtensionCatalog store;
     private final ApprovalMapper audit;
 
-    public AdminCatalog(AdminCatalogMapper catalog, PgExtensionCatalog store, ApprovalMapper audit) {
+    public AdminCatalog(AdminCatalogMapper catalog, DbExtensionCatalog store, ApprovalMapper audit) {
         this.catalog = catalog;
         this.store = store;
         this.audit = audit;
@@ -58,7 +58,7 @@ public final class AdminCatalog {
         SpiChecks.require(draft.id() != null && ID.matcher(draft.id()).matches(), "id");
         text(draft.name(), MAX_NAME_LENGTH, "name");
         return store.inApprovalConfigurationTransaction(() -> {
-            if (catalog.create(type, draft) != 1) {
+            if (catalog.entry(type, draft.id()) != null || catalog.create(type, draft) != 1) {
                 throw new AstraException(ErrorCode.E_VERIFICATION_REQUIRED, "目录标识已存在");
             }
             record(draft.rlzyId(), "CREATE", target(type), draft.id(), JsonNodeFactory.instance.objectNode());

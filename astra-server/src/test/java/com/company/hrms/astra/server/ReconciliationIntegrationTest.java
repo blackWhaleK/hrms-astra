@@ -8,7 +8,7 @@ import com.company.hrms.astra.protocol.Trust;
 import com.company.hrms.astra.server.ServerIntegrationTest.Api;
 import com.company.hrms.astra.server.ServerIntegrationTest.Infrastructure;
 import com.company.hrms.astra.server.ServerIntegrationTest.LiveStream;
-import com.company.hrms.astra.store.pg.PgEventStore;
+import com.company.hrms.astra.store.db.DbEventStore;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -214,7 +214,7 @@ class ReconciliationIntegrationTest {
     }
 
     private static void markExpired(ConfigurableApplicationContext context, Session session, String decisionId) {
-        var store = context.getBean(PgEventStore.class);
+        var store = context.getBean(DbEventStore.class);
         var snapshot = store.load(session.key());
         var cell = snapshot.state().registers().get(new RegisterCell.Key(DECISION_STATE, decisionId));
         var data = ((ObjectNode) cell.value()).put("status", "EXPIRED").put("revision", 2);
@@ -246,27 +246,29 @@ class ReconciliationIntegrationTest {
         assertThat(completed.path("status").asText()).isEqualTo(status);
         assertThat(completed.path("answerReason").asText()).isEqualTo(REASON);
         var audit = db.sql("""
-                SELECT detail::text FROM audit_logs WHERE actor_rlzy_id = :actor AND action = 'RECONCILE' AND target_id = :decision
+                SELECT detail FROM audit_logs WHERE actor_rlzy_id = :actor AND action = 'RECONCILE' AND target_id = :decision
                 """).param("actor", OTHER_ADMIN).param("decision", decision).query(String.class).single();
         assertThat(JSON.readTree(audit)).isEqualTo(JSON.createObjectNode().put("decisionId", decision)
                 .put("sessionKey", session.key()).put("effectId", effectId).put("outcome", outcome).put("revision", revision));
         assertThat(db.sql("""
-                SELECT value ->> 'reason' FROM registers WHERE session_key = :key
-                  AND register = 'x/core/uncertain-effect-fence' AND value ->> 'decisionId' = :decision
-                """).param("key", session.key()).param("decision", decision).query(String.class).single())
-                .isEqualTo("manual-reconciliation");
+                SELECT value FROM registers WHERE session_key = :key
+                  AND register = 'x/core/uncertain-effect-fence'
+                """).param("key", session.key()).query(String.class).list().stream()
+                .map(DatabaseJson::read).filter(row -> decision.equals(row.path("decisionId").asText()))
+                .map(row -> row.path("reason").asText())).containsExactly("manual-reconciliation");
     }
 
     private static void assertRecovered(JdbcClient db, Session session, String effectId) {
         var receipt = receipt(db, effectId);
         assertThat(effectOutcomes(db, session)).containsExactly("ok");
         var summary = db.sql("""
-                SELECT data ->> 'summaryText' FROM events WHERE session_key = :key AND type = 'tool/result'
+                SELECT data FROM events WHERE session_key = :key AND type = 'tool/result'
                 """).param("key", session.key()).query(String.class).single();
-        assertThat(summary).contains(receipt.get(0), receipt.get(1));
+        assertThat(DatabaseJson.read(summary).path("summaryText").asText()).contains(receipt.get(0), receipt.get(1));
         assertThat(db.sql("""
-                SELECT COUNT(*) FROM events WHERE session_key = :key AND type = 'effect/intent' AND data ->> 'effectId' = :effect
-                """).param("key", session.key()).param("effect", effectId).query(Integer.class).single()).isEqualTo(1);
+                SELECT data FROM events WHERE session_key = :key AND type = 'effect/intent'
+                """).param("key", session.key()).query(String.class).list().stream()
+                .map(DatabaseJson::read).filter(row -> effectId.equals(row.path("effectId").asText()))).hasSize(1);
     }
 
     private static List<String> receipt(JdbcClient db, String effectId) {
@@ -276,8 +278,9 @@ class ReconciliationIntegrationTest {
 
     private static List<String> effectOutcomes(JdbcClient db, Session session) {
         return db.sql("""
-                SELECT data ->> 'outcome' FROM events WHERE session_key = :key AND type = 'effect/settled' ORDER BY seq
-                """).param("key", session.key()).query(String.class).list();
+                SELECT data FROM events WHERE session_key = :key AND type = 'effect/settled' ORDER BY seq
+                """).param("key", session.key()).query(String.class).list().stream()
+                .map(row -> DatabaseJson.read(row).path("outcome").asText()).toList();
     }
 
     private static long head(JdbcClient db, Session session) {

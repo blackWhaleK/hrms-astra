@@ -1,11 +1,11 @@
 package com.company.hrms.astra.server.admin;
 
 import com.company.hrms.astra.spi.SpiChecks;
-import com.company.hrms.astra.store.pg.mapper.AdminReportMapper;
-import com.company.hrms.astra.store.pg.mapper.AdminReportMapper.Audit;
-import com.company.hrms.astra.store.pg.mapper.AdminReportMapper.AuditQuery;
-import com.company.hrms.astra.store.pg.mapper.AdminReportMapper.Usage;
-import com.company.hrms.astra.store.pg.mapper.AdminReportMapper.UsageQuery;
+import com.company.hrms.astra.store.db.mapper.AdminReportMapper;
+import com.company.hrms.astra.store.db.mapper.AdminReportMapper.Audit;
+import com.company.hrms.astra.store.db.mapper.AdminReportMapper.AuditQuery;
+import com.company.hrms.astra.store.db.mapper.AdminReportMapper.Usage;
+import com.company.hrms.astra.store.db.mapper.AdminReportMapper.UsageQuery;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import org.springframework.format.annotation.DateTimeFormat;

@@ -3,13 +3,13 @@ package com.company.hrms.astra.server.admin;
 import com.company.hrms.astra.spi.SpiChecks;
 import com.company.hrms.astra.spi.skill.ActivationMode;
 import com.company.hrms.astra.spi.skill.SkillDef;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.SkillVersion;
-import com.company.hrms.astra.store.pg.mapper.AdminCatalogMapper;
-import com.company.hrms.astra.store.pg.mapper.AdminCatalogMapper.DraftEdit;
-import com.company.hrms.astra.store.pg.mapper.AdminCatalogMapper.Entry;
-import com.company.hrms.astra.store.pg.mapper.AdminCatalogMapper.NewDraft;
-import com.company.hrms.astra.store.pg.mapper.AdminCatalogMapper.RevisionInfo;
+import com.company.hrms.astra.store.db.DbExtensionCatalog;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.SkillVersion;
+import com.company.hrms.astra.store.db.mapper.AdminCatalogMapper;
+import com.company.hrms.astra.store.db.mapper.AdminCatalogMapper.DraftEdit;
+import com.company.hrms.astra.store.db.mapper.AdminCatalogMapper.Entry;
+import com.company.hrms.astra.store.db.mapper.AdminCatalogMapper.NewDraft;
+import com.company.hrms.astra.store.db.mapper.AdminCatalogMapper.RevisionInfo;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -21,7 +21,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static com.company.hrms.astra.server.identity.RlzyIdentityFilter.requireIdentity;
-import static com.company.hrms.astra.store.pg.PgExtensionCatalog.ConfigType.SKILL;
+import static com.company.hrms.astra.store.db.DbExtensionCatalog.ConfigType.SKILL;
 
 /** 维护可供后续 Agent 发布绑定的版本化 Skill。 */
 @RestController
@@ -30,11 +30,11 @@ public final class AdminSkillController {
     private static final int MAX_DESCRIPTION = 1024;
     private static final int MAX_MARKDOWN = 128 * 1024;
     private final AdminCatalog admin;
-    private final PgExtensionCatalog store;
+    private final DbExtensionCatalog store;
     private final AdminCatalogMapper mapper;
     private final ObjectMapper json;
 
-    public AdminSkillController(AdminCatalog admin, PgExtensionCatalog store, AdminCatalogMapper mapper, ObjectMapper json) {
+    public AdminSkillController(AdminCatalog admin, DbExtensionCatalog store, AdminCatalogMapper mapper, ObjectMapper json) {
         this.admin = admin;
         this.store = store;
         this.mapper = mapper;

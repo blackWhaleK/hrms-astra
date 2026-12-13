@@ -3,6 +3,12 @@ package com.company.hrms.astra.search.es7;
 import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.protocol.ErrorCode;
 
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.elasticsearch.core.query.FetchSourceFilterBuilder;
+import org.springframework.data.elasticsearch.core.query.StringQuery;
+
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -15,12 +21,14 @@ import static com.company.hrms.astra.search.es7.PolicyDocument.Visibility;
 final class Es7PolicyQueries {
     private static final int RECALL_SIZE = 20;
     private static final List<String> BM25_FIELDS = List.of(DOC_TITLE + "^3", SECTION_PATH + "^2", CONTENT + "^1");
-    private static final String COSINE_SCORE = "cosineSimilarity(params.query_vector, '" + EMBEDDING + "') + 1.0";
+    private static final JsonMapper JSON = new JsonMapper();
+    private static final String COSINE_SCORE = "doc['embedding'].magnitude == 0 ? 0.0 : "
+            + "cosineSimilarity(params.query_vector, '" + EMBEDDING + "') + 1.0";
 
     private Es7PolicyQueries() {
     }
 
-    static Map<String, Object> vector(Access access, float[] vector) {
+    static StringQuery vector(Access access, float[] vector) {
         var filters = access.clauses();
         filters.add(Map.of("exists", Map.of("field", EMBEDDING)));
         var script = Map.of("source", COSINE_SCORE, "params", Map.of("query_vector", vector));
@@ -29,14 +37,20 @@ final class Es7PolicyQueries {
                 "script", script)));
     }
 
-    static Map<String, Object> keywords(Access access, String text) {
+    static StringQuery keywords(Access access, String text) {
         var match = Map.of("multi_match", Map.of("query", text, "fields", BM25_FIELDS));
         return search(Map.of("bool", Map.of("filter", access.clauses(), "must", List.of(match))));
     }
 
-    private static Map<String, Object> search(Map<String, Object> query) {
-        return Map.of("size", RECALL_SIZE, "query", query, "_source", CITATION_FIELDS,
-                "sort", List.of(Map.of("_score", "desc"), Map.of(CHUNK_ID, "asc")));
+    static StringQuery document(String id) {
+        return new StringQuery(JSON.valueToTree(Map.of("term", Map.of(DOC_ID, id))).toString());
+    }
+
+    private static StringQuery search(Map<String, Object> query) {
+        var order = Sort.by(Sort.Order.desc("_score"), Sort.Order.asc(CHUNK_ID));
+        var request = new StringQuery(JSON.valueToTree(query).toString(), PageRequest.ofSize(RECALL_SIZE), order);
+        request.addSourceFilter(new FetchSourceFilterBuilder().withIncludes(CITATION_FIELDS.toArray(String[]::new)).build());
+        return request;
     }
 
     record Access(Set<Visibility> visibility, Set<String> categories) {

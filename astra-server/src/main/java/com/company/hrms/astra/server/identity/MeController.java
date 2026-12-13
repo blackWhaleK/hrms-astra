@@ -4,8 +4,8 @@ import com.company.hrms.astra.hr.revision.HrExtensionCatalog;
 import com.company.hrms.astra.server.stream.SseHub;
 import com.company.hrms.astra.server.identity.DevelopmentIdentities.Option;
 import com.company.hrms.astra.spi.scope.DataScope;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog;
-import com.company.hrms.astra.store.pg.mapper.DecisionIndexMapper;
+import com.company.hrms.astra.store.db.DbExtensionCatalog;
+import com.company.hrms.astra.store.db.mapper.DecisionIndexMapper;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.CacheControl;
@@ -22,12 +22,12 @@ import java.util.List;
 @RestController
 public final class MeController {
     private final HrExtensionCatalog catalog;
-    private final PgExtensionCatalog versions;
+    private final DbExtensionCatalog versions;
     private final DevelopmentIdentities developmentIdentities;
     private final DecisionIndexMapper approvals;
     private final SseHub streams;
 
-    public MeController(HrExtensionCatalog catalog, PgExtensionCatalog versions, DevelopmentIdentities developmentIdentities,
+    public MeController(HrExtensionCatalog catalog, DbExtensionCatalog versions, DevelopmentIdentities developmentIdentities,
                         DecisionIndexMapper approvals, SseHub streams) {
         this.catalog = catalog;
         this.versions = versions;

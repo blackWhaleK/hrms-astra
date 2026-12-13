@@ -2,17 +2,17 @@ package com.company.hrms.astra.hr.policy;
 
 import com.company.hrms.astra.search.es7.Es7PolicySearchService;
 import com.company.hrms.astra.search.es7.PolicyDocument;
-import com.company.hrms.astra.store.pg.PgPolicyDocuments;
+import com.company.hrms.astra.store.db.DbPolicyDocuments;
 
 import java.util.Objects;
 
-/** 将 PG 制度原文同步到 ES。可共享，重复调用会跳过已确认的文档。 */
+/** 将 GaussDB 制度原文同步到 ES。可共享，重复调用会跳过已确认的文档。 */
 public final class PolicyIndexSynchronizer {
-    private final PgPolicyDocuments documents;
+    private final DbPolicyDocuments documents;
     private final Es7PolicySearchService search;
     private final PolicyChunker chunker = new PolicyChunker();
 
-    public PolicyIndexSynchronizer(PgPolicyDocuments documents, Es7PolicySearchService search) {
+    public PolicyIndexSynchronizer(DbPolicyDocuments documents, Es7PolicySearchService search) {
         this.documents = Objects.requireNonNull(documents);
         this.search = Objects.requireNonNull(search);
     }

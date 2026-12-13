@@ -11,12 +11,12 @@ import com.company.hrms.astra.spi.SpiChecks;
 import com.company.hrms.astra.spi.tool.ToolInvocation;
 import com.company.hrms.astra.spi.tool.ToolMeta;
 import com.company.hrms.astra.spi.tool.ToolSchema;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.ToolVersion;
-import com.company.hrms.astra.store.pg.mapper.AdminCatalogMapper.DraftEdit;
-import com.company.hrms.astra.store.pg.mapper.AdminCatalogMapper.Entry;
-import com.company.hrms.astra.store.pg.mapper.AdminCatalogMapper.NewDraft;
-import com.company.hrms.astra.store.pg.mapper.AdminCatalogMapper.RevisionInfo;
+import com.company.hrms.astra.store.db.DbExtensionCatalog;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.ToolVersion;
+import com.company.hrms.astra.store.db.mapper.AdminCatalogMapper.DraftEdit;
+import com.company.hrms.astra.store.db.mapper.AdminCatalogMapper.Entry;
+import com.company.hrms.astra.store.db.mapper.AdminCatalogMapper.NewDraft;
+import com.company.hrms.astra.store.db.mapper.AdminCatalogMapper.RevisionInfo;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -29,7 +29,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static com.company.hrms.astra.server.identity.RlzyIdentityFilter.requireIdentity;
-import static com.company.hrms.astra.store.pg.PgExtensionCatalog.ConfigType.TOOL;
+import static com.company.hrms.astra.store.db.DbExtensionCatalog.ConfigType.TOOL;
 
 /** 管理声明式工具草稿与版本，试调使用生产执行器的受控传输与投影。 */
 @RestController
@@ -39,11 +39,11 @@ public final class AdminToolController {
     private static final String TARGET_TYPE = "declarative_tool";
     private final AdminCatalog admin;
     private final HrExtensionCatalog catalog;
-    private final PgExtensionCatalog store;
+    private final DbExtensionCatalog store;
     private final ObjectProvider<DeclarativeHttpToolExecutor> executor;
     private final ObjectMapper json;
 
-    public AdminToolController(AdminCatalog admin, HrExtensionCatalog catalog, PgExtensionCatalog store,
+    public AdminToolController(AdminCatalog admin, HrExtensionCatalog catalog, DbExtensionCatalog store,
                                ObjectProvider<DeclarativeHttpToolExecutor> executor, ObjectMapper json) {
         this.admin = admin;
         this.catalog = catalog;

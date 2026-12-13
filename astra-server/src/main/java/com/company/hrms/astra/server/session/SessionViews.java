@@ -17,9 +17,9 @@ import com.company.hrms.astra.protocol.Origin;
 import com.company.hrms.astra.protocol.Sha256;
 import com.company.hrms.astra.protocol.Trust;
 import com.company.hrms.astra.spi.SpiChecks;
-import com.company.hrms.astra.store.pg.PgContentBlobStore;
-import com.company.hrms.astra.store.pg.PgEventStore;
-import com.company.hrms.astra.store.pg.mapper.SessionMapper;
+import com.company.hrms.astra.store.db.DbContentBlobStore;
+import com.company.hrms.astra.store.db.DbEventStore;
+import com.company.hrms.astra.store.db.mapper.SessionMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -38,12 +38,12 @@ import java.util.UUID;
 public final class SessionViews {
     public static final String TRACE_FAULT_SEQ = "faultSeq";
     private final SessionMapper sessions;
-    private final PgEventStore ledger;
-    private final PgContentBlobStore blobs;
+    private final DbEventStore ledger;
+    private final DbContentBlobStore blobs;
     private final HrExtensionCatalog agents;
     private final DetailsCrypto crypto;
 
-    public SessionViews(SessionMapper sessions, PgEventStore ledger, PgContentBlobStore blobs,
+    public SessionViews(SessionMapper sessions, DbEventStore ledger, DbContentBlobStore blobs,
                         HrExtensionCatalog agents, DetailsCrypto crypto) {
         this.sessions = sessions;
         this.ledger = ledger;

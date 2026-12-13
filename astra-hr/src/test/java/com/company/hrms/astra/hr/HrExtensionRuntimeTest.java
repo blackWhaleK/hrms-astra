@@ -23,13 +23,13 @@ import com.company.hrms.astra.spi.tool.ReplayPolicy;
 import com.company.hrms.astra.spi.tool.Sensitivity;
 import com.company.hrms.astra.spi.tool.ToolMeta;
 import com.company.hrms.astra.spi.tool.ToolSchema;
-import com.company.hrms.astra.store.pg.PgContentBlobStore;
-import com.company.hrms.astra.store.pg.PgEventStore;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog;
-import com.company.hrms.astra.store.pg.PgMockHrmsSeed;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.AgentHeader;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.ModelSettings;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.Publication;
+import com.company.hrms.astra.store.db.DbContentBlobStore;
+import com.company.hrms.astra.store.db.DbEventStore;
+import com.company.hrms.astra.store.db.DbExtensionCatalog;
+import com.company.hrms.astra.store.db.DbMockHrmsSeed;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.AgentHeader;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.ModelSettings;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.Publication;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import org.junit.jupiter.api.Test;
@@ -67,7 +67,7 @@ class HrExtensionRuntimeTest {
                 var writer = first.getBean(HrExtensionCatalog.class);
                 var reader = cold.getBean(HrExtensionCatalog.class);
                 var gateway = first.getBean(MockHrmsGateway.class);
-                var store = first.getBean(PgExtensionCatalog.class);
+                var store = first.getBean(DbExtensionCatalog.class);
                 var system = new Publication("system", "模拟上一版预置入口");
                 var self = store.enabledAgents().stream().filter(agent -> agent.agentId().equals(SELF))
                         .findFirst().orElseThrow();
@@ -104,7 +104,7 @@ class HrExtensionRuntimeTest {
                 assertThat(publishHttp(writer, "第二版", "/lookup-v2")).isEqualTo(2);
 
                 var resolver = cold.getBean(RevisionPinResolver.class);
-                var coldSnapshot = cold.getBean(PgEventStore.class).load(SESSION);
+                var coldSnapshot = cold.getBean(DbEventStore.class).load(SESSION);
                 var pinned = resolver.resolve(SELF, coldSnapshot);
                 assertThat(pinned.key().revision()).isEqualTo(1);
                 assertThat(pinned.catalog().skills().get(0).revision()).isEqualTo(1);
@@ -169,7 +169,7 @@ class HrExtensionRuntimeTest {
     void upgradesOnlyUnmodifiedReadOnlyDefaultsAndKeepsTheOriginalRevision() {
         try (var database = new HrTestDatabase(); var index = new HrTestIndex(); var context = database.open(index.service())) {
             var defaults = context.getBean(HrDefaultAgents.class);
-            var store = context.getBean(PgExtensionCatalog.class);
+            var store = context.getBean(DbExtensionCatalog.class);
             var catalog = context.getBean(HrExtensionCatalog.class);
 
             defaults.initialize("original-model", false);
@@ -179,9 +179,9 @@ class HrExtensionRuntimeTest {
             defaults.initialize("unused-model", true);
             assertThat(store.activeAgent(SELF)).contains(original);
 
-            store.saveDraft(PgExtensionCatalog.ConfigType.AGENT, MANAGER, JsonNodeFactory.instance.objectNode()
+            store.saveDraft(DbExtensionCatalog.ConfigType.AGENT, MANAGER, JsonNodeFactory.instance.objectNode()
                     .put("persona", "管理员草稿"), PUBLICATION.rlzyId());
-            context.getBean(PgMockHrmsSeed.class).initialize();
+            context.getBean(DbMockHrmsSeed.class).initialize();
             defaults.initialize("unused-model", true);
             defaults.initialize("unused-model", true);
 
@@ -222,8 +222,8 @@ class HrExtensionRuntimeTest {
         var gateway = context.getBean(MockHrmsGateway.class);
         var actor = gateway.getIdentity("RL000009").orElseThrow().actor();
         var session = new SessionRuntime.Session(SESSION, SELF, actor, gateway.scopeFor(actor.rlzyId()), ignored -> { });
-        return new SessionRuntime(session, new SessionRuntime.Services(context.getBean(PgEventStore.class),
-                context.getBean(RevisionPinResolver.class), context.getBean(PgContentBlobStore.class), model, gateway,
+        return new SessionRuntime(session, new SessionRuntime.Services(context.getBean(DbEventStore.class),
+                context.getBean(RevisionPinResolver.class), context.getBean(DbContentBlobStore.class), model, gateway,
                 request -> Optional.empty(), CIPHER, CLOCK));
     }
 

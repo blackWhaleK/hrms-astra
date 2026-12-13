@@ -5,12 +5,14 @@ import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.protocol.JcsCanonicalizer;
 import com.company.hrms.astra.spi.hrms.HrmsGateway;
 import com.company.hrms.astra.spi.scope.DataScope;
-import com.company.hrms.astra.store.pg.mapper.MockHrmsDataMapper;
-import com.company.hrms.astra.store.pg.mapper.MockHrmsDataMapper.DirectoryQuery;
-import com.company.hrms.astra.store.pg.mapper.MockHrmsDataMapper.EmployeeDates;
-import com.company.hrms.astra.store.pg.mapper.MockHrmsOrganizationMapper;
+import com.company.hrms.astra.store.db.mapper.MockHrmsDataMapper.DirectoryQuery;
+import com.company.hrms.astra.store.db.mapper.MockHrmsDataMapper.EmployeeDates;
+import com.company.hrms.astra.store.db.mapper.MockHrmsDataMapper;
+import com.company.hrms.astra.store.db.mapper.MockHrmsOrganizationMapper;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import org.springframework.dao.DuplicateKeyException;
 
 import java.time.Clock;
 import java.time.LocalDate;
@@ -27,8 +29,9 @@ import java.util.UUID;
 
 import static com.company.hrms.astra.hr.gateway.MockHrmsDirectory.denied;
 
-/** PostgreSQL 模拟 HRMS。以可信目录解析数据范围，可跨会话共享。 */
+/** GaussDB 模拟 HRMS。以可信目录解析数据范围，可跨会话共享。 */
 public final class MockHrmsGateway implements HrmsGateway {
+    private static final JsonMapper ROWS = new JsonMapper();
     private static final JsonNodeFactory JSON = JsonNodeFactory.instance;
     private static final int SEARCH_LIMIT = 35;
     private static final int MAX_DATE_RANGE_DAYS = 366;
@@ -89,15 +92,14 @@ public final class MockHrmsGateway implements HrmsGateway {
         return switch (request.operation()) {
             case MY_PROFILE, EMPLOYEE_PROFILE -> profile(target);
             case ORG_TREE -> organizationTree(access);
-            case EMPLOYEE_SEARCH -> data.searchEmployees(directoryQuery(access, arguments)).value();
-            case HEADCOUNT_REPORT -> data.headcount(directoryQuery(access, arguments)).value();
-            case LEAVE_BALANCE -> data.leaveBalance(target).value();
-            case LEAVE_RECORDS -> data.leaveRecords(employeeDates(target, arguments)).value();
-            case ATTENDANCE_RECORDS -> data.attendance(employeeDates(target, arguments)).value();
-            case TEAM_OVERVIEW -> data.teamOverview(access.rlzyIds(), date(arguments, "work_date",
-                    LocalDate.now(clock))).value();
-            case PAYSLIP -> Optional.ofNullable(data.payslip(target, payMonth(arguments)))
-                    .map(MockHrmsDataMapper.Payload::value).orElseGet(JSON::nullNode);
+            case EMPLOYEE_SEARCH -> ROWS.valueToTree(data.searchEmployees(directoryQuery(access, arguments)));
+            case HEADCOUNT_REPORT -> ROWS.valueToTree(data.headcount(directoryQuery(access, arguments)));
+            case LEAVE_BALANCE -> ROWS.valueToTree(data.leaveBalance(target));
+            case LEAVE_RECORDS -> ROWS.valueToTree(data.leaveRecords(employeeDates(target, arguments)));
+            case ATTENDANCE_RECORDS -> ROWS.valueToTree(data.attendance(employeeDates(target, arguments)));
+            case TEAM_OVERVIEW -> ROWS.valueToTree(data.teamOverview(access.rlzyIds(), date(arguments, "work_date",
+                    LocalDate.now(clock))));
+            case PAYSLIP -> ROWS.valueToTree(data.payslip(target, payMonth(arguments)));
         };
     }
 
@@ -109,7 +111,14 @@ public final class MockHrmsGateway implements HrmsGateway {
             throw denied();
         }
         // 键由外层生成，冲突后只核对原请求，禁止覆盖已确认的业务单据。
-        data.insertReceipt(request, UUID.randomUUID().toString());
+        try {
+            data.insertReceipt(request, UUID.randomUUID().toString());
+        } catch (DuplicateKeyException duplicate) {
+            // 只对同一人员、操作和原键查回已有单据，跨人冲突不能泄露回执。
+            if (data.findReceipt(new ReceiptLookup(request.rlzyId(), request.operation(), request.effectId())) == null) {
+                throw new AstraException(ErrorCode.E_RELATION, "幂等键已绑定到不同的业务请求", Map.of(), duplicate);
+            }
+        }
         var lookup = new ReceiptLookup(request.rlzyId(), request.operation(), request.effectId());
         var receipt = data.findReceipt(lookup);
         if (receipt == null || !Objects.equals(receipt.targetRlzyId(), request.targetRlzyId())
@@ -135,8 +144,8 @@ public final class MockHrmsGateway implements HrmsGateway {
 
     private JsonNode organizationTree(MockHrmsDirectory.Access access) {
         var visible = new HashSet<String>();
-        data.headcount(new DirectoryQuery(access.rlzyIds(), null, null, SEARCH_LIMIT)).value()
-                .forEach(row -> visible.add(row.path("dept_id").asText()));
+        data.headcount(new DirectoryQuery(access.rlzyIds(), null, null, SEARCH_LIMIT))
+                .forEach(row -> visible.add(row.deptId()));
         var departments = JSON.arrayNode();
         for (var department : organization.departments()) {
             if (!visible.contains(department.deptId())) {

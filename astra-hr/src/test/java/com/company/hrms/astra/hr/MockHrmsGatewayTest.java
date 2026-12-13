@@ -9,9 +9,9 @@ import com.company.hrms.astra.spi.hrms.HrmsGateway.ReceiptLookup;
 import com.company.hrms.astra.spi.hrms.HrmsGateway.WriteOperation;
 import com.company.hrms.astra.spi.hrms.HrmsGateway.WriteRequest;
 import com.company.hrms.astra.spi.scope.DataScope;
-import com.company.hrms.astra.store.pg.PgMockHrmsSeed;
-import com.company.hrms.astra.store.pg.mapper.MockHrmsDataMapper;
-import com.company.hrms.astra.store.pg.mapper.MockHrmsOrganizationMapper;
+import com.company.hrms.astra.store.db.DbMockHrmsSeed;
+import com.company.hrms.astra.store.db.mapper.MockHrmsDataMapper;
+import com.company.hrms.astra.store.db.mapper.MockHrmsOrganizationMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import org.junit.jupiter.api.Test;
 
@@ -29,7 +29,7 @@ class MockHrmsGatewayTest {
     @Test
     void clipsDirectoryAggregatesBeforeReturningRowsAndEnforcesPayslipSelf() {
         try (var database = new HrTestDatabase(); var context = database.open()) {
-            context.getBean(PgMockHrmsSeed.class).initialize();
+            context.getBean(DbMockHrmsSeed.class).initialize();
             var gateway = new MockHrmsGateway(context.getBean(MockHrmsOrganizationMapper.class),
                     context.getBean(MockHrmsDataMapper.class), CLOCK);
 
@@ -62,7 +62,7 @@ class MockHrmsGatewayTest {
     @Test
     void retrievesTheOriginalReceiptUsingTheSameActorOperationAndEffectId() {
         try (var database = new HrTestDatabase(); var context = database.open()) {
-            context.getBean(PgMockHrmsSeed.class).initialize();
+            context.getBean(DbMockHrmsSeed.class).initialize();
             var gateway = new MockHrmsGateway(context.getBean(MockHrmsOrganizationMapper.class),
                     context.getBean(MockHrmsDataMapper.class), CLOCK);
 

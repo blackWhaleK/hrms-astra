@@ -15,13 +15,13 @@ import com.company.hrms.astra.spi.plugin.PluginDefinition;
 import com.company.hrms.astra.spi.prompt.PromptSection;
 import com.company.hrms.astra.spi.tool.ToolMeta;
 import com.company.hrms.astra.spi.tool.ToolSchema;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.AgentHeader;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.AgentSpec;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.AgentVersion;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.ModelSettings;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.Publication;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.SkillVersion;
+import com.company.hrms.astra.store.db.DbExtensionCatalog;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.AgentHeader;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.AgentSpec;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.AgentVersion;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.ModelSettings;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.Publication;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.SkillVersion;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -38,15 +38,15 @@ import static com.company.hrms.astra.hr.revision.RevisionTools.hash;
 import static com.company.hrms.astra.hr.revision.RevisionTools.integrity;
 import static com.company.hrms.astra.hr.revision.RevisionTools.missing;
 
-/** 冻结和重建 PG Agent 修订。可共享，执行绑定永远使用快照指定的版本。 */
+/** 冻结和重建 GaussDB Agent 修订。可共享，执行绑定永远使用快照指定的版本。 */
 public final class HrExtensionCatalog implements AgentRevisionSource {
     private static final JsonMapper JSON = new JsonMapper();
     private static final Publication STANDARD_WRITE_UPGRADE = new Publication("system", "启用预置 HR 写工具与审批");
 
-    private final PgExtensionCatalog store;
+    private final DbExtensionCatalog store;
     private final RevisionTools tools;
 
-    public HrExtensionCatalog(PgExtensionCatalog store, List<AstraPlugin> plugins, DeclarativeHttpToolExecutor executor) {
+    public HrExtensionCatalog(DbExtensionCatalog store, List<AstraPlugin> plugins, DeclarativeHttpToolExecutor executor) {
         this.store = Objects.requireNonNull(store);
         this.tools = new RevisionTools(store, plugins, executor);
     }

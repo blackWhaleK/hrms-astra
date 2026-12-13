@@ -7,10 +7,10 @@ import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.search.es7.PolicyDocument;
 import com.company.hrms.astra.search.es7.PolicyDocument.Visibility;
 import com.company.hrms.astra.spi.SpiChecks;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog;
-import com.company.hrms.astra.store.pg.mapper.PolicyDocumentMapper;
-import com.company.hrms.astra.store.pg.mapper.PolicyDocumentMapper.Document;
-import com.company.hrms.astra.store.pg.mapper.PolicyDocumentMapper.Status;
+import com.company.hrms.astra.store.db.DbExtensionCatalog;
+import com.company.hrms.astra.store.db.mapper.PolicyDocumentMapper;
+import com.company.hrms.astra.store.db.mapper.PolicyDocumentMapper.Document;
+import com.company.hrms.astra.store.db.mapper.PolicyDocumentMapper.Status;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
 
 import static com.company.hrms.astra.server.identity.RlzyIdentityFilter.requireIdentity;
 
-/** PG 保存制度原文与审计，ES 同步由提交后的独立事务执行。 */
+/** GaussDB 保存制度原文与审计，ES 同步由提交后的独立事务执行。 */
 @RestController
 @RequestMapping("/api/v1/admin/policy-documents")
 public final class AdminPolicyController {
@@ -36,10 +36,10 @@ public final class AdminPolicyController {
     private final PolicyDocumentMapper documents;
     private final ObjectProvider<PolicyIndexSynchronizer> synchronizer;
     private final AdminCatalog admin;
-    private final PgExtensionCatalog transactions;
+    private final DbExtensionCatalog transactions;
 
     public AdminPolicyController(PolicyDocumentMapper documents, ObjectProvider<PolicyIndexSynchronizer> synchronizer,
-                                 AdminCatalog admin, PgExtensionCatalog transactions) {
+                                 AdminCatalog admin, DbExtensionCatalog transactions) {
         this.documents = documents;
         this.synchronizer = synchronizer;
         this.admin = admin;
@@ -61,7 +61,7 @@ public final class AdminPolicyController {
     public Status create(@RequestBody Edit input, HttpServletRequest request) {
         var document = input.document(input.docId());
         String rlzyId = requireIdentity(request).actor().rlzyId();
-        transactions.inTransaction(() -> {
+        transactions.inApprovalConfigurationTransaction(() -> {
             if (documents.create(document, rlzyId) != 1) {
                 throw new AstraException(ErrorCode.E_VERIFICATION_REQUIRED, "制度标识已存在");
             }

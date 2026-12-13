@@ -38,11 +38,18 @@ networkPolicy:
     app.kubernetes.io/name: astra-operations-scraper
 
 existingSecret: hrms-astra-credentials
-postgres:
-  host: postgres
+gaussdb:
+  host: gaussdb
   port: 5432
   database: hrms_astra
   username: astra
+  initSchema: false
+redis:
+  host: redis
+  port: 6379
+  database: 0
+  # 留空时按命名空间和发布名分隔，Redis 的库号不隔离订阅。
+  channelPrefix: ""
 elasticsearch:
   uris: http://elasticsearch:9200
 model:

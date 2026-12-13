@@ -4,9 +4,9 @@ import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.spi.hrms.HrmsGateway.Identity;
 import com.company.hrms.astra.spi.scope.DataScope;
-import com.company.hrms.astra.store.pg.mapper.MockHrmsDataMapper;
-import com.company.hrms.astra.store.pg.mapper.MockHrmsOrganizationMapper;
-import com.company.hrms.astra.store.pg.mapper.MockHrmsOrganizationMapper.Employee;
+import com.company.hrms.astra.store.db.mapper.MockHrmsDataMapper;
+import com.company.hrms.astra.store.db.mapper.MockHrmsOrganizationMapper;
+import com.company.hrms.astra.store.db.mapper.MockHrmsOrganizationMapper.Employee;
 
 import java.util.HashMap;
 import java.util.ArrayList;

@@ -32,7 +32,7 @@ public record PreparedAppend(LedgerState state, LedgerHead head, List<StoredEven
     }
 
     private static Event withStoragePrecision(Event event) {
-        // PostgreSQL 只保留微秒，预演与摘要须使用最终能够原样回读的事件时间。
+        // GaussDB 只保留微秒，预演与摘要须使用最终能够原样回读的事件时间。
         var at = event.at().truncatedTo(ChronoUnit.MICROS);
         if (at.equals(event.at())) {
             return event;

@@ -9,10 +9,10 @@ import com.company.hrms.astra.server.identity.RlzyIdentityFilter;
 import com.company.hrms.astra.server.runtime.SessionRunner;
 import com.company.hrms.astra.server.runtime.SessionRuntimeFactory;
 import com.company.hrms.astra.spi.SpiChecks;
-import com.company.hrms.astra.store.pg.PgEventStore;
-import com.company.hrms.astra.store.pg.mapper.DecisionIndexMapper;
-import com.company.hrms.astra.store.pg.mapper.DecisionIndexMapper.ApprovalItem;
-import com.company.hrms.astra.store.pg.mapper.SessionMapper;
+import com.company.hrms.astra.store.db.DbEventStore;
+import com.company.hrms.astra.store.db.mapper.DecisionIndexMapper;
+import com.company.hrms.astra.store.db.mapper.DecisionIndexMapper.ApprovalItem;
+import com.company.hrms.astra.store.db.mapper.SessionMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -68,7 +68,7 @@ public final class ApprovalController {
         try {
             committed = runtimes.commands(session, owner).answer(command);
         } catch (AstraException failure) {
-            if (failure.detail().containsKey(PgEventStore.HEAD_MOVED)) {
+            if (failure.detail().containsKey(DbEventStore.HEAD_MOVED)) {
                 throw new AstraException(ErrorCode.E_VERIFICATION_REQUIRED, "审批会话已变化，请刷新后作答", Map.of(), failure);
             }
             throw failure;

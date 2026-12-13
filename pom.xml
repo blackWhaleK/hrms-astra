@@ -25,13 +25,15 @@
         <module>astra-model-springai</module>
         <module>astra-search-es7</module>
         <module>astra-hr</module>
-        <module>astra-store-pg</module>
+        <module>astra-store-db</module>
         <module>astra-server</module>
         <module>astra-testkit</module>
     </modules>
 
     <properties>
         <java.version>17</java.version>
+        <gaussdb.jdbc.groupId>com.huaweicloud.gaussdb</gaussdb.jdbc.groupId>
+        <gaussdb.jdbc.version>506.0.0.b058</gaussdb.jdbc.version>
         <spring-ai.version>1.1.2</spring-ai.version>
         <mybatis-spring-boot.version>3.0.4</mybatis-spring-boot.version>
         <json-schema-validator.version>1.5.6</json-schema-validator.version>
@@ -41,6 +43,11 @@
 
     <dependencyManagement>
         <dependencies>
+            <dependency>
+                <groupId>${gaussdb.jdbc.groupId}</groupId>
+                <artifactId>gaussdbjdbc</artifactId>
+                <version>${gaussdb.jdbc.version}</version>
+            </dependency>
             <dependency>
                 <groupId>org.mybatis.spring.boot</groupId>
                 <artifactId>mybatis-spring-boot-starter</artifactId>
@@ -88,7 +95,7 @@
             </dependency>
             <dependency>
                 <groupId>${project.groupId}</groupId>
-                <artifactId>astra-store-pg</artifactId>
+                <artifactId>astra-store-db</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -116,11 +123,6 @@
             <dependency>
                 <groupId>net.javacrumbs.shedlock</groupId>
                 <artifactId>shedlock-spring</artifactId>
-                <version>${shedlock.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>net.javacrumbs.shedlock</groupId>
-                <artifactId>shedlock-provider-jdbc-template</artifactId>
                 <version>${shedlock.version}</version>
             </dependency>
             <dependency>

@@ -252,8 +252,8 @@ class HttpHrmsIntegrationTest {
     }
 
     private static String settled(JdbcClient db, String path) {
-        return db.sql("SELECT data ->> 'outcome' FROM events WHERE session_key = :key AND type = 'effect/settled'")
-                .param("key", path.substring(path.lastIndexOf('/') + 1)).query(String.class).single();
+        return DatabaseJson.read(db.sql("SELECT data FROM events WHERE session_key = :key AND type = 'effect/settled'")
+                .param("key", path.substring(path.lastIndexOf('/') + 1)).query(String.class).single()).path("outcome").asText();
     }
 
     private static boolean write(LoopbackHrms.Request request) { return request.path().endsWith("/write"); }

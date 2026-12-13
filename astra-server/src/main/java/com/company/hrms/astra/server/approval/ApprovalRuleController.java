@@ -1,8 +1,8 @@
 package com.company.hrms.astra.server.approval;
 
 import com.company.hrms.astra.spi.SpiChecks;
-import com.company.hrms.astra.store.pg.approval.ApprovalRule;
-import com.company.hrms.astra.store.pg.approval.PgApprovalStore;
+import com.company.hrms.astra.store.db.approval.ApprovalRule;
+import com.company.hrms.astra.store.db.approval.DbApprovalStore;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -19,13 +19,13 @@ import java.util.List;
 
 import static com.company.hrms.astra.server.identity.RlzyIdentityFilter.requireIdentity;
 
-/** 由身份过滤器保护的审批规则管理接口，变更与审计在同一 PG 事务内提交。 */
+/** 由身份过滤器保护的审批规则管理接口，变更与审计在同一 GaussDB 事务内提交。 */
 @RestController
 @RequestMapping("/api/v1/admin/approval-rules")
 public final class ApprovalRuleController {
-    private final PgApprovalStore approvals;
+    private final DbApprovalStore approvals;
 
-    public ApprovalRuleController(PgApprovalStore approvals) {
+    public ApprovalRuleController(DbApprovalStore approvals) {
         this.approvals = approvals;
     }
 

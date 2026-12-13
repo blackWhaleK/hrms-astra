@@ -5,7 +5,7 @@ import com.company.hrms.astra.ledger.TimelineProjector;
 import com.company.hrms.astra.ledger.Trace;
 import com.company.hrms.astra.protocol.Actor;
 import com.company.hrms.astra.server.identity.RlzyIdentityFilter;
-import com.company.hrms.astra.store.pg.mapper.SessionMapper;
+import com.company.hrms.astra.store.db.mapper.SessionMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.CacheControl;

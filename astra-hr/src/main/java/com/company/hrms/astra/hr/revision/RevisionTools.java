@@ -15,10 +15,10 @@ import com.company.hrms.astra.spi.prompt.PromptSection;
 import com.company.hrms.astra.spi.tool.ToolDef;
 import com.company.hrms.astra.spi.tool.ToolMeta;
 import com.company.hrms.astra.spi.tool.ToolSchema;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.Publication;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.ToolSpec;
-import com.company.hrms.astra.store.pg.PgExtensionCatalog.ToolVersion;
+import com.company.hrms.astra.store.db.DbExtensionCatalog;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.Publication;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.ToolSpec;
+import com.company.hrms.astra.store.db.DbExtensionCatalog.ToolVersion;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -40,12 +40,12 @@ final class RevisionTools {
     private static final Map<String, WriteOperation> STANDARD_WRITES = Arrays.stream(WriteOperation.values())
             .collect(Collectors.toUnmodifiableMap(WriteOperation::toolName, Function.identity()));
 
-    private final PgExtensionCatalog store;
+    private final DbExtensionCatalog store;
     private final DeclarativeHttpToolExecutor executor;
     private final Map<String, Binding> code = new LinkedHashMap<>();
     private final Map<String, PluginDefinition> plugins = new LinkedHashMap<>();
 
-    RevisionTools(PgExtensionCatalog store, List<AstraPlugin> registrations, DeclarativeHttpToolExecutor executor) {
+    RevisionTools(DbExtensionCatalog store, List<AstraPlugin> registrations, DeclarativeHttpToolExecutor executor) {
         this.store = store;
         this.executor = executor;
         for (AstraPlugin registration : registrations) {

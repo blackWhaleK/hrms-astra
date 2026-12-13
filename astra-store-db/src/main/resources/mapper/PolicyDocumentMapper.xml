@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.company.hrms.astra.store.db.mapper.PolicyDocumentMapper">
+    <update id="lockSeed">
+        LOCK TABLE policy_documents IN SHARE ROW EXCLUSIVE MODE
+    </update>
+
+    <insert id="insertIfAbsent">
+        INSERT INTO policy_documents (doc_id, title, category, visibility, version, raw_content, uploaded_by)
+        SELECT #{docId}, #{title}, #{category}, #{visibility}, #{version}, #{rawContent}, 'system'
+        WHERE NOT EXISTS (SELECT 1 FROM policy_documents WHERE doc_id = #{docId})
+    </insert>
+
+    <select id="pendingIds" resultType="string">
+        SELECT doc_id FROM policy_documents WHERE index_status IN ('PENDING', 'FAILED') ORDER BY doc_id
+    </select>
+
+    <select id="lockPending" resultType="com.company.hrms.astra.store.db.mapper.PolicyDocumentMapper$Document"
+            flushCache="true" useCache="false">
+        SELECT doc_id, title, category, visibility, version, raw_content
+        FROM policy_documents
+        WHERE doc_id = #{docId} AND index_status IN ('PENDING', 'FAILED')
+        FOR UPDATE
+    </select>
+
+    <update id="markIndexed">
+        UPDATE policy_documents SET index_status = 'INDEXED', chunk_count = #{chunkCount},
+            error_message = NULL, updated_at = NOW()
+        WHERE doc_id = #{docId}
+    </update>
+
+    <update id="markFailed">
+        UPDATE policy_documents SET index_status = 'FAILED', chunk_count = 0,
+            error_message = '制度索引同步失败', updated_at = NOW()
+        WHERE doc_id = #{docId}
+    </update>
+    <sql id="statusColumns">
+        doc_id, title, category, visibility, version, index_status, chunk_count, updated_at
+    </sql>
+
+    <select id="documents" resultType="com.company.hrms.astra.store.db.mapper.PolicyDocumentMapper$Status">
+        SELECT <include refid="statusColumns"/> FROM policy_documents ORDER BY updated_at DESC, doc_id
+    </select>
+
+    <select id="status" resultType="com.company.hrms.astra.store.db.mapper.PolicyDocumentMapper$Status">
+        SELECT <include refid="statusColumns"/> FROM policy_documents WHERE doc_id = #{docId}
+    </select>
+
+    <select id="document" resultType="com.company.hrms.astra.store.db.mapper.PolicyDocumentMapper$Document">
+        SELECT doc_id, title, category, visibility, version, raw_content FROM policy_documents WHERE doc_id = #{docId}
+    </select>
+
+    <insert id="create">
+        INSERT INTO policy_documents (doc_id, title, category, visibility, version, raw_content, uploaded_by)
+        SELECT #{document.docId}, #{document.title}, #{document.category}, #{document.visibility},
+                #{document.version}, #{document.rawContent}, #{rlzyId}
+        WHERE NOT EXISTS (SELECT 1 FROM policy_documents WHERE doc_id = #{document.docId})
+    </insert>
+
+    <update id="update">
+        UPDATE policy_documents SET title = #{document.title}, category = #{document.category},
+            visibility = #{document.visibility}, version = #{document.version}, raw_content = #{document.rawContent},
+            index_status = 'PENDING', chunk_count = 0, error_message = NULL, updated_at = CLOCK_TIMESTAMP()
+        WHERE doc_id = #{document.docId} AND version = #{expectedVersion}
+    </update>
+
+    <update id="queue">
+        UPDATE policy_documents SET index_status = 'PENDING', chunk_count = 0, error_message = NULL,
+            updated_at = CLOCK_TIMESTAMP()
+        WHERE doc_id = #{docId}
+    </update>
+
+    <select id="indexedVersions" resultType="com.company.hrms.astra.store.db.mapper.PolicyDocumentMapper$IndexedVersion">
+        SELECT doc_id, version, visibility FROM policy_documents WHERE index_status = 'INDEXED'
+        AND doc_id IN <foreach item="id" collection="ids" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+</mapper>

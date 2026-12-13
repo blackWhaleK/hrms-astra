@@ -24,13 +24,12 @@ final class Es7ChunkSource {
         return source;
     }
 
-    static PolicyChunk read(JsonNode hit, Es7PolicyQueries.Access access) {
-        var source = hit.path("_source");
+    static PolicyChunk read(String id, JsonNode source, Es7PolicyQueries.Access access) {
         String category = text(source, CATEGORY);
         String visibility = text(source, VISIBILITY);
         access.requireVisible(visibility, category);
         String chunkId = text(source, CHUNK_ID);
-        Es7Requests.require(chunkId.equals(text(hit, "_id")), "ES7 制度切块标识不匹配");
+        Es7Requests.require(chunkId.equals(id), "ES7 制度切块标识不匹配");
         var document = new PolicyDocument(text(source, DOC_ID), text(source, DOC_TITLE), category,
                 PolicyDocument.Visibility.valueOf(visibility), text(source, VERSION));
         return new PolicyChunk(chunkId, document, text(source, SECTION_PATH), text(source, CONTENT));

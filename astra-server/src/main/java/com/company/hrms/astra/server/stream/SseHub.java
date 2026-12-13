@@ -4,8 +4,8 @@ import com.company.hrms.astra.protocol.Actor;
 import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.server.session.SessionViews;
 import com.company.hrms.astra.spi.SpiChecks;
-import com.company.hrms.astra.store.pg.mapper.DecisionIndexMapper;
-import com.company.hrms.astra.store.pg.notify.PgNotifications;
+import com.company.hrms.astra.store.db.mapper.DecisionIndexMapper;
+import com.company.hrms.astra.store.db.notify.DbNotifications;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.MeterBinder;
@@ -98,7 +98,7 @@ public final class SseHub implements SmartLifecycle, MeterBinder {
     }
 
     @EventListener
-    void onNotification(PgNotifications.Signal signal) {
+    void onNotification(DbNotifications.Signal signal) {
         if (!running) {
             return;
         }
@@ -111,7 +111,7 @@ public final class SseHub implements SmartLifecycle, MeterBinder {
     }
 
     @EventListener
-    void onListening(PgNotifications.Listening ignored) {
+    void onListening(DbNotifications.Listening ignored) {
         sessions.values().forEach(subscribers -> subscribers.forEach(client -> client.refresh(Refresh.FORCE)));
         approvers.forEach(client -> client.refresh(Refresh.FORCE));
     }
@@ -239,7 +239,7 @@ public final class SseHub implements SmartLifecycle, MeterBinder {
     private final class SessionClient extends Client {
         private final String key;
         private final Actor actor;
-        private final ArrayBlockingQueue<PgNotifications.Signal> deltas = new ArrayBlockingQueue<>(QUEUE_SIZE);
+        private final ArrayBlockingQueue<DbNotifications.Signal> deltas = new ArrayBlockingQueue<>(QUEUE_SIZE);
         private long cursor;
 
         SessionClient(String key, Actor actor, long after, String traceId) {
@@ -249,7 +249,7 @@ public final class SseHub implements SmartLifecycle, MeterBinder {
             cursor = after;
         }
 
-        void offer(PgNotifications.Signal delta) {
+        void offer(DbNotifications.Signal delta) {
             if (isClosed()) {
                 return;
             }
