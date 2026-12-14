@@ -41,7 +41,8 @@ public record Trace(String sessionKey, IntegrityStatus integrityStatus, Long fau
     /** 推理请求哈希、可见工具和可选内容快照。 */
     public record RequestHeader(String agentId, int agentRevision, Hashes hashes, List<PromptPart> promptSections,
                                 List<String> disclosedTools, List<LoadedSkill> loadedSkills,
-                                List<ToolSchemaView> toolSchemas, String model, Usage usage, MessageContext messages) {
+                                List<ToolSchemaView> toolSchemas, String model, String modelProvider,
+                                Boolean streamingEnabled, Usage usage, MessageContext messages) {
         public RequestHeader {
             promptSections = List.copyOf(promptSections);
             disclosedTools = List.copyOf(disclosedTools);

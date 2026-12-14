@@ -35,8 +35,11 @@ final class DailyUsage {
         if (turn && "approval-resume".equals(data.path("trigger").asText())) {
             return;
         }
-        String model = turn ? mapper.primaryModel(session.agentId(), data.path("agentRevision").asInt())
-                : data.path("model").textValue();
+        // 与 cost/ledger 使用同一锁定模型。仅旧回合没有快照时才回查 Agent 修订。
+        String model = data.path("model").textValue();
+        if (turn && (model == null || model.isBlank())) {
+            model = mapper.primaryModel(session.agentId(), data.path("agentRevision").asInt());
+        }
         var delta = new Usage(event.at().atZone(SHANGHAI).toLocalDate(), key(session.deptId()), session.agentId(),
                 key(model), turn ? 1 : 0, turn ? 0 : Math.max(0, data.path("inputTokens").asLong()),
                 turn ? 0 : Math.max(0, data.path("outputTokens").asLong()));

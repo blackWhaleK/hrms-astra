@@ -903,6 +903,13 @@ class ServerIntegrationTest {
                     "--spring.datasource.url=" + dbUrl + separator + "currentSchema=" + id,
                     "--spring.datasource.username=" + dbUsername, "--spring.datasource.password=" + dbPassword,
                     "--spring.datasource.driver-class-name=com.huawei.gaussdb.jdbc.Driver",
+                    // 两种 Profile 下都将旧 Spring AI 夹具绑定到默认档位，避免访问真实模型。
+                    "--astra.llm.default-provider=deepseek", "--astra.llm.providers.deepseek.enabled=true",
+                    "--astra.llm.providers.deepseek.base-url=${spring.ai.openai.base-url}",
+                    "--astra.llm.providers.deepseek.api-key=fixture",
+                    "--astra.llm.providers.deepseek.completions-path=/v1/chat/completions",
+                    "--astra.llm.providers.deepseek.model=${spring.ai.openai.chat.options.model}",
+                    "--astra.llm.providers.intranet.enabled=false",
                     "--spring.ai.openai.base-url=" + gateway, "--spring.ai.openai.api-key=fixture",
                     "--spring.ai.openai.chat.options.model=fixture-model", "--astra.es7.uris=" + esUrl,
                     "--astra.es7.index-alias=" + id, "--astra.es7.embedding-dims=2",

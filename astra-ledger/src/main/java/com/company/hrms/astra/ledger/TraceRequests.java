@@ -25,7 +25,8 @@ final class TraceRequests {
         return new Trace.RequestHeader(text(data, "agentId"), data.path(LedgerFields.AGENT_REVISION).intValue(),
                 hashes, promptParts(promptBlob == null ? data.path("promptSections") : promptBlob),
                 toolNames(data.path("disclosedTools")), skills(data.path("loadedSkills")), schemas(toolsBlob),
-                text(data, "model"), usage, messages);
+                text(data, "model"), text(data, "modelProvider"),
+                data.has("streamingEnabled") ? data.path("streamingEnabled").booleanValue() : null, usage, messages);
     }
 
     private static JsonNode blob(long seq, String reference, ContentBlob.Kind kind, Map<String, ContentBlob> blobs) {

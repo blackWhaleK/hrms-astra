@@ -39,6 +39,12 @@ public final class OpStateVerifier {
         OpState op = decode(value, cell.seq());
         require(op.turn() == turn.number() && op.step() == turn.lastStep()
                 && op.pinnedAgentRevision() == turn.agentRevision(), "程序计数器回合、步骤或锁定版本错位");
+        // 直接核对原始节点，阻止 Jackson 将缺失、字符串或数值开关强制转换后误判相等。
+        if (turn.modelPin() != null) {
+            require(turn.modelPin().fields().equals(value.path("modelPin")), "程序计数器与回合锁定模型错位");
+        } else {
+            require(op.modelPin() == null, "旧回合不能中途切换模型");
+        }
         require(op.taint() == ledger.taint(), "程序计数器 taint 与账本不一致");
         verifyBatch(ledger, op);
     }

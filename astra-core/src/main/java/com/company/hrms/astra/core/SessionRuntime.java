@@ -14,6 +14,7 @@ import com.company.hrms.astra.spi.hrms.HrmsGateway;
 import com.company.hrms.astra.spi.loop.LoopContext;
 import com.company.hrms.astra.spi.loop.StepOutcome;
 import com.company.hrms.astra.spi.model.ModelAdapter;
+import com.company.hrms.astra.spi.model.ModelProviderCatalog;
 import com.company.hrms.astra.spi.scope.DataScope;
 
 import java.time.Clock;
@@ -27,6 +28,7 @@ public final class SessionRuntime implements LoopContext {
     private final SessionJournal journal;
     private final RevisionPinResolver revisions;
     private final InboxManager inbox;
+    private final ModelProviderCatalog providers;
     private final DecisionService decisions;
     private final ModelStep model;
     private final ToolBatchRunner tools;
@@ -41,6 +43,7 @@ public final class SessionRuntime implements LoopContext {
                 new SessionJournal.Identity(settings.sessionKey(), settings.agentId(), settings.actor()), services.clock());
         revisions = services.revisions();
         inbox = new InboxManager(journal);
+        providers = services.model() instanceof ModelProviderCatalog catalog ? catalog : null;
         decisions = new DecisionService(journal, services.approvals(), services.clock());
         var prompts = new PromptComposer(services.clock());
         var effects = new EffectRuntime(journal, services.hrms(), decisions);
@@ -53,7 +56,21 @@ public final class SessionRuntime implements LoopContext {
     }
 
     public boolean enqueue(InboxManager.Command command) {
+        // 在写入持久化队列前拒绝未知档位，防止无效命令反复阻塞后续回合。
+        if (command.modelProvider() != null) {
+            selectProvider(command.modelProvider());
+        }
         return inbox.enqueue(command);
+    }
+
+    private ModelProviderCatalog.Provider selectProvider(String requested) {
+        if (providers != null) {
+            return providers.resolve(requested);
+        }
+        if (requested != null) {
+            throw new AstraException(ErrorCode.E_SEAM_MISSING, "未配置模型档位目录");
+        }
+        return null;
     }
 
     public void answer(String decisionId, Actor approver, boolean approve) {
@@ -159,11 +176,13 @@ public final class SessionRuntime implements LoopContext {
     @Override
     public boolean claimInput(InputBoundary boundary) {
         return journal.update(batch -> {
-            if (!InboxManager.claim(batch, boundary)) {
+            var claimed = InboxManager.claim(batch, boundary);
+            if (claimed.isEmpty()) {
                 return false;
             }
             if (boundary == InputBoundary.NEXT_TURN) {
-                revisions.start(journal.identity().agentId(), batch);
+                // 按实际认领的命令锁定。STEER 只补充当前上下文，不能覆盖回合快照。
+                revisions.start(journal.identity().agentId(), batch, selectProvider(claimed.get().modelProvider()));
                 ProgramCounter.mark(batch, OpState.PhaseKind.CHECKPOINT);
             }
             return true;

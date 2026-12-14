@@ -44,7 +44,9 @@ final class TurnLifecycle {
         if (!answered) {
             return ParkedResume.WAITING;
         }
-        batch.add(TURN_START, CoreJson.object().put("turn", parked.number()).put("trigger", "approval-resume")
+        // 从已验证的账本恢复，挂起期间的 FOLLOW_UP 和当前目录都不能重选本回合模型。
+        var start = parked.modelPin() == null ? CoreJson.object() : parked.modelPin().fields();
+        batch.add(TURN_START, start.put("turn", parked.number()).put("trigger", "approval-resume")
                 .put("agentRevision", parked.agentRevision()));
         batch.add(STEP_START, CoreJson.object().put("step", parked.lastStep()));
         ProgramCounter.mark(batch, OpState.PhaseKind.TOOLS);

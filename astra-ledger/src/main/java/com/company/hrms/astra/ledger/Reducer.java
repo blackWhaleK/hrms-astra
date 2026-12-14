@@ -48,8 +48,12 @@ public final class Reducer {
             case OP_MARK -> writeOpCell(state, event);
             case USER_MESSAGE, REQUEST_HEADER, REQUEST_SENT, ASSISTANT_MESSAGE -> message(state, event, data);
             case DECISION_STATE -> applyDecision(state, event);
+            case COST_LEDGER -> {
+                TurnReducer.verifyModel(state.openTurn(), data);
+                yield writeRegister(state, event);
+            }
             case INBOX, BUDGET_STATE, UNCERTAIN_EFFECT_FENCE, TOOL_ARGUMENT_RECOVERY,
-                    COST_LEDGER, COMPACTION_SUMMARY -> writeRegister(state, event);
+                    COMPACTION_SUMMARY -> writeRegister(state, event);
             case SESSION_START -> state;
             default -> unknown(state, event);
         };
@@ -68,6 +72,7 @@ public final class Reducer {
                     "工具批次未闭合，不能插入消息或发起模型请求");
         }
         if (REQUEST_HEADER.equals(event.type())) {
+            TurnReducer.verifyModel(turn, data);
             require(positiveInt(data, AGENT_REVISION) == turn.agentRevision(), "推理请求版本与回合锁定版本不一致");
         }
         return state;

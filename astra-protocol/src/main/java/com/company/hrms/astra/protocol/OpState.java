@@ -8,7 +8,12 @@ import java.util.List;
 import java.util.Set;
 
 /** op.state 寄存器的不可变快照，供回合恢复时读取锁定版本与调用进度。 */
-public record OpState(int turn, int step, int pinnedAgentRevision, Control control, boolean taint, Phase phase) {
+public record OpState(int turn, int step, int pinnedAgentRevision, Control control, boolean taint, Phase phase,
+                      @JsonInclude(JsonInclude.Include.NON_NULL) ModelPin modelPin) {
+
+    public OpState(int turn, int step, int pinnedAgentRevision, Control control, boolean taint, Phase phase) {
+        this(turn, step, pinnedAgentRevision, control, taint, phase, null);
+    }
 
     public static final String REGISTER = "op.state";
     public static final String REGISTER_KEY = Event.MAIN_LANE;

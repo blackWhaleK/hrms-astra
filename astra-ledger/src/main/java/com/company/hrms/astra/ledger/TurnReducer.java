@@ -2,10 +2,12 @@ package com.company.hrms.astra.ledger;
 
 import com.company.hrms.astra.ledger.LedgerState.Step;
 import com.company.hrms.astra.ledger.LedgerState.Turn;
+import com.company.hrms.astra.protocol.ModelPin;
 import com.company.hrms.astra.protocol.OpState;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import static com.company.hrms.astra.ledger.LedgerFields.*;
@@ -29,13 +31,30 @@ final class TurnReducer {
             // 恢复沿用旧回合编号和版本，即使当前发布版本已变化。
             require(parked != null && parked.number() == number && parked.agentRevision() == revision,
                     "审批恢复必须使用挂起回合及锁定版本");
+            require(Objects.equals(parked.modelPin(), modelPin(data)), "审批恢复必须使用挂起回合的模型");
             require(parked.suspendedStep().calls().entrySet().stream()
                     .anyMatch(entry -> !entry.getValue().completed() && answeredApproval(state, parked, entry.getKey())),
                     "挂起回合尚无可处理的审批答复");
             return state.turn(state.lastTurn(), parked.forResume(), null);
         }
         require(parked == null && (long) number == (long) state.lastTurn() + 1, "新回合编号无效或仍有挂起回合");
-        return state.turn(number, new Turn(number, revision, 0, null, null, Set.of(), false), null);
+        return state.turn(number, new Turn(number, revision, 0, null, null, Set.of(), false, modelPin(data)), null);
+    }
+
+    private static ModelPin modelPin(JsonNode data) {
+        // 兼容升级前没有档位字段的回合。新快照必须完整，禁止缺失流式开关被静默解释为 false。
+        if (!data.has("model") && !data.has("modelProvider") && !data.has("streamingEnabled")) {
+            return null;
+        }
+        require(data.path("streamingEnabled").isBoolean(), "回合缺少流式开关");
+        return new ModelPin(optionalText(data, "modelProvider"), text(data, "model"),
+                data.path("streamingEnabled").booleanValue());
+    }
+
+    static void verifyModel(Turn turn, JsonNode data) {
+        if (turn != null && turn.modelPin() != null) {
+            require(turn.modelPin().equals(modelPin(data)), "推理或用量与回合锁定模型不一致");
+        }
     }
 
     static LedgerState end(LedgerState state, JsonNode data) {

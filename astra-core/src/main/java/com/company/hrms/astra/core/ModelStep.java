@@ -61,8 +61,7 @@ final class ModelStep {
         if (compact) {
             var compactHistory = new ArrayList<>(history);
             compactHistory.add(new ModelMessage.User("请只用简短正文概括已完成的对话和已确认结果。"));
-            var request = new ModelRequest(plan.request().model(), plan.request().promptSections(), compactHistory,
-                    List.of(), false);
+            var request = plan.request().forCompaction(compactHistory);
             plan = new PromptComposer.Plan(request, java.util.Map.of(), java.util.Map.of());
         }
         return new PlannedRequest(plan.request(), PromptComposer.record(batch, revision, plan, ports.blobs()));
@@ -72,7 +71,7 @@ final class ModelStep {
         if (usage == null) {
             return;
         }
-        var data = CoreJson.object().put("requestSeq", plan.seq()).put("model", plan.request().model())
+        var data = plan.request().pin().fields().put("requestSeq", plan.seq())
                 .put("inputTokens", usage.inputTokens()).put("outputTokens", usage.outputTokens());
         batch.add(COST_LEDGER, data, List.of(plan.seq()));
     }

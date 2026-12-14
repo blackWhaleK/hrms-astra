@@ -37,7 +37,6 @@ astra:
     index-alias: astra_policy_chunks
     retrieval-mode: ${ASTRA_ES7_RETRIEVAL_MODE:bm25}  # hybrid 需要向量服务，切换后请重索引已有制度
     embedding-dims: ${LLM_EMBEDDING_DIMS:1024}
-  # M6-1 仅预置档位，运行时仍使用公共配置中的 Spring AI 接口。
   llm:
     default-provider: ${ASTRA_LLM_DEFAULT_PROVIDER:intranet}
     providers:

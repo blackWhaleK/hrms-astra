@@ -209,7 +209,7 @@ hrms-astra (parent pom)
 6. **回合级模型锁定与模型名优先级规则（Turn-Level Model Pinning）**：
    - 用户在 Web 页面点击模型切换按钮后，所选 `modelProvider` 随消息入队 `inbox`；
    - **模型档位优先覆盖规则**：在 `NEXT_TURN` 开启新回合（`turn/start`）时，内核按所选 `modelProvider`（未显式指定时取服务端 `default-provider`）解析对应的模型档位配置，**直接使用该模型档位配置文件中声明的 `model` 与 `streamingEnabled` 覆盖 `AgentRevision.primaryModel`**（无需管理员到后台逐个修改并重新发布预置 Agent 版本；仅在纯内存单测未配置多模型档位注册表时回退使用 `AgentRevision` 自带的 `model`）；
-   - **同一回合的多步工具循环及 `PARKED` 审批挂起恢复（`approval-resume`）期间严格沿用本回合锁定的 `{modelProvider, model}`**，回合完结回到 `IDLE` 后下一回合即可平滑切换至新选模型；`request/header`、`cost/ledger` 与 `cost_daily` 均记录真实调用的 `modelProvider` 与 `model`。
+   - **同一回合的多步工具循环及 `PARKED` 审批挂起恢复（`approval-resume`）期间严格沿用本回合锁定的 `{modelProvider, model}`**，回合完结回到 `IDLE` 后下一回合即可平滑切换至新选模型；`request/header` 与 `cost/ledger` 记录真实调用的 `modelProvider` 与 `model`，`cost_daily` 按真实调用的 `model` 汇总。
 
 ---
 

@@ -32,7 +32,7 @@ final class ProgramCounter {
         var turn = Objects.requireNonNull(state.openTurn());
         var tools = phase == OpState.PhaseKind.TOOLS ? tools(state) : null;
         var op = new OpState(turn.number(), turn.lastStep(), turn.agentRevision(), new OpState.Control(status),
-                state.taint(), new OpState.Phase(phase, tools));
+                state.taint(), new OpState.Phase(phase, tools), turn.modelPin());
         batch.register(OP_MARK, CELL, CoreJson.JSON.valueToTree(op));
     }
 

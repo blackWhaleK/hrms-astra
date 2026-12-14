@@ -3,6 +3,7 @@ package com.company.hrms.astra.core;
 import com.company.hrms.astra.ledger.ContentBlob;
 import com.company.hrms.astra.ledger.LedgerSnapshot;
 import com.company.hrms.astra.protocol.Actor;
+import com.company.hrms.astra.protocol.ModelPin;
 import com.company.hrms.astra.protocol.Sha256;
 import com.company.hrms.astra.spi.model.ModelMessage;
 import com.company.hrms.astra.spi.model.ModelRequest;
@@ -63,7 +64,14 @@ public final class PromptComposer {
                 .append(skill.definition().description()));
         String version = Integer.toString(revision.key().revision());
         sections.add(new PromptSection(PromptSection.Layer.RUNTIME_CONTEXT, "runtime", version, hints.toString()));
-        var request = new ModelRequest(revision.model().name(), sections, history, exposed, revision.model().streaming());
+        var turn = snapshot.state().openTurn();
+        var pin = turn == null ? null : turn.modelPin();
+        if (pin == null) {
+            // 管理端静态预览与升级前的旧回合没有模型快照。
+            pin = new ModelPin(null, revision.model().name(), revision.model().streaming());
+        }
+        var request = new ModelRequest(pin.model(), sections, history, exposed, pin.streamingEnabled(),
+                actor.rlzyId(), pin.modelProvider());
         return new Plan(request, Map.copyOf(deferred), Map.copyOf(onDemand));
     }
 
@@ -118,8 +126,8 @@ public final class PromptComposer {
         }
         var tools = new ContentBlob(ContentBlob.Kind.TOOL_SCHEMAS, CoreJson.JSON.valueToTree(plan.request().tools()));
         var prompts = new ContentBlob(ContentBlob.Kind.PROMPT_SECTIONS, sections);
-        var header = CoreJson.object().put("agentId", revision.key().agentId()).put("agentRevision", revision.key().revision())
-                .put("model", plan.request().model())
+        var header = plan.request().pin().fields().put("agentId", revision.key().agentId())
+                .put("agentRevision", revision.key().revision())
                 .put("promptPrefixHash", promptHash(plan, true)).put("fullPromptHash", promptHash(plan, false))
                 .put("toolSchemaHash", tools.sha256()).put("promptSectionsBlobHash", blobs.put(prompts))
                 .put("toolSchemasBlobHash", blobs.put(tools));

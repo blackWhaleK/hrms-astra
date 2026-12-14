@@ -8,8 +8,8 @@
 ## 当前状态概览
 
 - **当前所处里程碑**：M6 内网双配置切换、Redis `6.2.20`、无 Embedding 制度检索与双模型网关热切（进行中）
-- **下一步待办任务**：**M6-3**（行内智能网关协议适配与回合级模型锁定，待 M6-2 独立审查后推进）
-- **基础设施状态**：JDK 17、Maven 3.10、OrbStack 已就绪。M6-2 验收时 openGauss 5.1.0（A 模式）、Redis 6.2.20、Elasticsearch 7.17.24 均为 `healthy`。
+- **下一步待办任务**：**M6-4**（页面模型切换、接口与 Helm 同步，待 M6-3 独立审查后推进）
+- **基础设施状态**：JDK 17、Maven 3.10、OrbStack 已就绪。M6-3 验收时 openGauss 5.1.0（A 模式）、Redis 6.2.20、Elasticsearch 7.17.24 均为 `healthy`。
 
 ---
 
@@ -103,7 +103,10 @@
 ### M6：内网双配置切换、Redis `6.2.20`、无 Embedding 制度检索与双模型网关热切
 - [x] **M6-1**（Redis `6.2.20` 升级与 `local` / `intranet` 双环境配置文件切换）：将 `docker-compose.yml` 缓存镜像切换为 `redis:6.2.20-alpine`；按规格 §17.1 建立 `application.yml`（默认激活 `${SPRING_PROFILES_ACTIVE:local}`）+ `application-local.yml`（本地 OrbStack 调试配置）+ `application-intranet.yml`（预置公司内网 GaussDB `128.1.1.86:8000/hrmsdb` 用户 `cib`、ES `128.0.28.103:9200` 用户 `elastic` Basic Auth、Redis `128.0.29.44:6379` `database: 11` 及环境变量覆盖占位）；补齐 ES `username` / `password` 认证透传与 `compatible-with=7` 头共存测试、Redis `6.2.20` 指定 `database: 11` + 密码认证 Pub/Sub 测试及 `gaussdbjdbc` 带参 URL 兼容校验
 - [x] **M6-2**（`astra-search-es7` 无 Embedding 原生增强 `BM25` 检索模式）：新增 `astra.es7.retrieval-mode: bm25 | hybrid`（`intranet` 与无向量网关时默认 `bm25`）；在 `bm25` 模式下彻底解耦对 `EmbeddingAdapter` / 远程 `/v1/embeddings` 的强依赖（无需假向量凑数），支持无向量字段写入制度切块、后台编辑重索引，检索采用角色 `visibility` 与 `category` 前置过滤 + 多字段加权 BM25（`doc_title^3, section_path^2, content^1`）叠加 `match_phrase` 连续短语加权；保留 `hybrid` 模式 100% 兼容原有双路 RRF，通过 ES 7.17 真库双模式测试
-- [ ] **M6-3**（行内智能网关 `XzGatewayModelAdapter` 协议适配与多模型回合级路由锁定）：按 `docs/内网模型接口协议.md` 与规格 §4.2 实现 `XzGatewayModelAdapter`（`POST /xzgateway/api/v1/chat`、**仅限该适配器私有 `HttpClient` 实例**的 `ssl-skip-verify` 自签证书跳过、15 个行内公共请求头——其中 **`userId` 固定直接传当前调用员工的 `rlzyId`** + 上海时区当日唯一流水号、响应头 `rspCode` 校验与日志脱敏、剔除 `"n"` 字段与 `temperature in (0, 1.0]` 保护、流式/非流式 `stream_options` 精细控制、同时兼容 `tool_calls` 与旧版 `function_call` 及 `finish_reason=normal|safe`/`flag=1` 安全提示兜底、`tool-message-mode: openai_tool | user_envelope` 奇偶消息规整开关）；实现 `astra.llm` 多模型注册表（`deepseek` + `intranet`）与内核回合级模型锁定（**所选模型档位配置的 `model` 直接优先覆盖 `AgentRevision.primaryModel`**；运行中及 `PARKED` 续跑保持锁定模型，`IDLE` 开启下一回合平滑切换，Trace `request/header` 与 `cost/ledger` / `cost_daily` 精确记录真实模型），使用本地自签证书 HTTPS 模拟网关完成完备单测
+- [x] **M6-3**（行内智能网关 `XzGatewayModelAdapter` 协议适配与多模型回合级路由锁定）：按 `docs/内网模型接口协议.md` 与规格 §4.2 实现 `XzGatewayModelAdapter`（`POST /xzgateway/api/v1/chat`、**仅限该适配器私有 `HttpClient` 实例**的 `ssl-skip-verify` 自签证书跳过、15 个行内公共请求头——其中 **`userId` 固定直接传当前调用员工的 `rlzyId`** + 上海时区当日唯一流水号、响应头 `rspCode` 校验与日志脱敏、剔除 `"n"` 字段与 `temperature in (0, 1.0]` 保护、流式/非流式 `stream_options` 精细控制、同时兼容 `tool_calls` 与旧版 `function_call` 及 `finish_reason=normal|safe`/`flag=1` 安全提示兜底、`tool-message-mode: openai_tool | user_envelope` 奇偶消息规整开关）；实现 `astra.llm` 多模型注册表（`deepseek` + `intranet`）与内核回合级模型锁定（**所选模型档位配置的 `model` 直接优先覆盖 `AgentRevision.primaryModel`**；运行中及 `PARKED` 续跑保持锁定模型，`IDLE` 开启下一回合平滑切换，Trace `request/header` 与 `cost/ledger` 记录档位和真实模型，`cost_daily` 按真实模型汇总），使用本地自签证书 HTTPS 模拟网关完成完备单测
+  - [x] 行内协议、档位注册与 OpenAI 本机回环兼容
+  - [x] 自签 HTTPS 隔离、冷恢复与双档位真库记账
+  - [x] 全量 clean test
 - [ ] **M6-4**（`astra-web` 页面模型切换按钮、Helm 同步与全链路回归验收）：扩展 `GET /api/v1/me` 下发已启用的模型档位列表 `modelProviders` 与 `defaultModelProvider`，扩展 `POST /api/v1/sessions/{id}/messages` 接收可选 `modelProvider`；在 Vue 3 工作台（零新增重型依赖）面向所有用户在**独立门户顶部栏**与 **`?embed=1` 嵌入模式对话头部**均提供模型切换按钮（当仅启用 `<= 1` 个模型时自动隐藏切换按钮），支持回合间丝滑切换与运行中锁定提示；同步更新 `.env`、`deploy/helm` 配置项，完成前后端全量测试、可执行单 JAR 打包与双 Profile 配置装载核验
 
 ---
@@ -224,3 +227,6 @@
 | 2026-12-14 | M6-2 HR 装配 | 强类型 Es7RetrievalMode 默认 BM25，只有 hybrid 才通过 ObjectProvider 解析向量端口。纯数据库测试隔离默认索引。 | Maven 定向运行 PolicySearchConfigurationTest、PolicySynchronizationTest、HrExtensionRuntimeTest 共 8 项通过，覆盖非法模式与 hybrid 缺少适配器的启动拒绝、BM25 不初始化延迟向量端口、原有混合检索和 HR 回归。 |
 | 2026-12-14 | M6-2 服务集成 | BM25 下在 Boot 导入阶段排除 OpenAiEmbeddingAutoConfiguration，聊天配置保持原样。默认 HTTP 夹具不提供向量端点，混合检索及 DeepSeekAcceptance 单独启用 hybrid 与本机向量夹具。 | ServerIntegrationTest 与 AdminCatalogIntegrationTest 共 7 项通过。无向量 Bean 时验证 8 篇制度自动索引、管理端新建/更新/重索引、hr_policy_search 问答与 Timeline 引用。显式 hybrid 验证初始化和查询实际调用向量端口。 |
 | 2026-12-14 | M6-2 全量验收 | local / intranet 默认 bm25。配置可用向量服务并将 ASTRA_ES7_RETRIEVAL_MODE 切为 hybrid 后需重启并在后台重索引，向量维度须与现有映射一致。重索引前无向量的旧切块仍可通过关键词召回。未调用真实模型或公司内网。 | openGauss 5.1.0、Redis 6.2.20、ES 7.17.24 均 healthy。`mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 耗时 4 分 09 秒，Maven 与 Surefire XML 均为 227 项通过（较基线新增 8 项，ES 11、HR 15、服务 18），零编译警告、失败、错误和跳过。额外覆盖返回侧越权拒绝与无效向量替换不清理旧切块。DeepSeekAcceptance 仅编译，真实模型验收未启用。 |
+| 2026-12-14 | M6-3 协议与档位注册 | 通过纯 Java 目录查询启用档位，OpenAI 继续关闭框架工具执行。行内客户端独立配置 TLS，按调用身份生成公共头，兼容同步、SSE、旧版函数与两种工具消息模式。既有服务测试将 Spring AI 夹具显式绑定到 deepseek 档位。 | Maven 定向运行 XzGatewayModelAdapterTest、RoutingModelAdapterTest、ServerIntegrationTest 只读闭环及 ConversationRuntimeTest、DisclosureRuntimeTest 共 22 项通过，包含回环工具分片、安全拦截、异常流、档位拒绝和原有压缩恢复。 |
+| 2026-12-14 | M6-3 自签 HTTPS 与真库回合锁定 | 仅在 NEXT_TURN 选档，锁定 modelProvider、model、streamingEnabled，审批和压缩沿用账本。按负责人确认对齐规格 §4.2，保留 §11.2 的 DDL，DailyUsage 仅在旧事件没有 model 时查 Agent 修订。 | XzGatewayHttpsTest 与 ModelRoutingIntegrationTest 共 3 项通过。自签且主机名不匹配的 HTTPS、15 个头、12 次并发流水、错误脱敏通过。openGauss 中 PARKED 后排入 intranet 追问，重启并更改默认档位和 deepseek 配置，续跑仍使用原模型。Trace 完整性 VERIFIED，日报 openai-model 1 回合 22/8 Token，xz-model 1 回合 17/6 Token。 |
+| 2026-12-15 | M6-3 全量验收 | 增加压缩期间更换目录、STEER 不改档、程序计数器及请求和用量快照错位拒绝测试。未增加依赖，未变更 DDL、Vue、Helm、.env 或 /me 和 /messages 接口。仅使用本机模型夹具，DeepSeekAcceptance 仅编译。 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 耗时 3 分 51 秒，12 个项目成功。Maven 与 61 份 Surefire XML 均为 248 项通过，较 7155de5 增加 21 项（模型 +16、服务 +3、账本 +1、testkit +1）。编译警告、失败、错误、跳过均为 0。额外使用 `-DargLine=-Duser.timezone=UTC -Dtest=XzGatewayHttpsTest` 复验 2 项通过，确认 JVM 为 UTC，公共头仍按上海时间生成。 |

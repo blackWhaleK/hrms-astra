@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 import java.util.Comparator;
 import java.util.Map;
+import java.util.Optional;
 
 import static com.company.hrms.astra.protocol.EventTypes.INBOX;
 import static com.company.hrms.astra.protocol.EventTypes.USER_MESSAGE;
@@ -25,12 +26,17 @@ public final class InboxManager {
     }
 
     /** 客户端输入及其稳定去重键。 */
-    public record Command(String clientId, String commandId, Kind kind, String text) {
+    public record Command(String clientId, String commandId, Kind kind, String text, String modelProvider) {
+        public Command(String clientId, String commandId, Kind kind, String text) {
+            this(clientId, commandId, kind, text, null);
+        }
+
         public Command {
             SpiChecks.text(clientId, "clientId");
             SpiChecks.text(commandId, "commandId");
             SpiChecks.require(kind != null, "kind");
             SpiChecks.text(text, "text");
+            modelProvider = SpiChecks.hasText(modelProvider) ? modelProvider.strip() : null;
         }
     }
 
@@ -49,32 +55,33 @@ public final class InboxManager {
             }
             var data = CoreJson.object().put("clientId", command.clientId()).put("commandId", command.commandId())
                     .put("kind", command.kind().name()).put("text", command.text()).put("pending", true);
+            if (command.modelProvider() != null) {
+                data.put("modelProvider", command.modelProvider());
+            }
             batch.register(INBOX, new SessionJournal.Register(INBOX, key), data);
             return true;
         });
     }
 
-    static boolean claim(SessionJournal.Batch batch, InputBoundary boundary) {
+    static Optional<Command> claim(SessionJournal.Batch batch, InputBoundary boundary) {
         if (!safe(batch.state(), boundary)) {
-            return false;
+            return Optional.empty();
         }
-        var candidate = batch.state().registers().entrySet().stream()
+        return batch.state().registers().entrySet().stream()
                 .filter(entry -> INBOX.equals(entry.getKey().register()) && eligible(entry.getValue().value(), boundary))
-                .min(Comparator.comparingLong(entry -> entry.getValue().seq())).orElse(null);
-        if (candidate == null) {
-            return false;
-        }
-        claim(batch, candidate);
-        return true;
+                .min(Comparator.comparingLong(entry -> entry.getValue().seq()))
+                .map(entry -> claim(batch, entry));
     }
 
-    private static void claim(SessionJournal.Batch batch, Map.Entry<RegisterCell.Key, RegisterCell> entry) {
+    private static Command claim(SessionJournal.Batch batch, Map.Entry<RegisterCell.Key, RegisterCell> entry) {
         var data = entry.getValue().value();
         var register = new SessionJournal.Register(INBOX, entry.getKey().registerKey());
         batch.register(INBOX, register, CoreJson.object().put("pending", false));
         var message = CoreJson.object().put("text", data.path("text").textValue())
                 .put("kind", data.path("kind").textValue()).put("commandId", data.path("commandId").textValue());
         batch.add(new SessionJournal.Body(USER_MESSAGE, message, Origin.PRINCIPAL, Trust.TRUSTED), null, null, null);
+        return new Command(data.path("clientId").textValue(), data.path("commandId").textValue(),
+                Kind.valueOf(data.path("kind").asText()), data.path("text").textValue(), data.path("modelProvider").textValue());
     }
 
     private static boolean safe(LedgerState state, InputBoundary boundary) {

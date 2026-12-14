@@ -4,7 +4,10 @@ import com.company.hrms.astra.core.AgentRevision;
 import com.company.hrms.astra.core.InboxManager;
 import com.company.hrms.astra.spi.hrms.HrmsGateway;
 import com.company.hrms.astra.spi.loop.StepOutcome;
+import com.company.hrms.astra.spi.model.ModelAdapter;
 import com.company.hrms.astra.spi.model.ModelMessage;
+import com.company.hrms.astra.spi.model.ModelProviderCatalog;
+import com.company.hrms.astra.spi.model.ModelRequest;
 import com.company.hrms.astra.spi.model.ModelResponse;
 import com.company.hrms.astra.spi.prompt.PromptSection;
 import com.company.hrms.astra.spi.skill.ActivationMode;
@@ -14,7 +17,9 @@ import com.company.hrms.astra.spi.tool.Sensitivity;
 import com.company.hrms.astra.spi.tool.ToolSchema;
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
 import static com.company.hrms.astra.protocol.EventTypes.COMPACTION_SUMMARY;
@@ -51,6 +56,45 @@ class DisclosureRuntimeTest {
         assertThat(fixture.payloads(TOOL_RESULT).get(0).path("errorCode").asText()).isEqualTo("E_FORBIDDEN");
         assertThat(trace(fixture).entries()).anyMatch(entry -> entry.request() != null
                 && entry.request().loadedSkills().stream().anyMatch(skill -> skill.skillId().equals("leave")));
+    }
+
+    @Test
+    void explicitProviderSurvivesCompactionAndSteeringAcrossChangedCatalogs() {
+        var fixture = new RuntimeFixture(false);
+        fixture.coldRestart(Clock.systemUTC(), new Catalog(fixture.model, "locked", true));
+        fixture.runtime.enqueue(new InboxManager.Command("web", "1", InboxManager.Kind.PROMPT, "查询", "intranet"));
+        fixture.driver.advance();
+        assertThat(fixture.runtime.requestCompaction()).isTrue();
+        fixture.coldRestart(Clock.systemUTC(), new Catalog(fixture.model, "changed", false));
+        fixture.runtime.enqueue(new InboxManager.Command("web", "2", InboxManager.Kind.STEER, "只看本月", "deepseek"));
+        fixture.model.then(says("先前查询"));
+        fixture.model.then(says("已处理"));
+        assertThat(fixture.run()).isEqualTo(StepOutcome.TURN_ENDED);
+        assertThat(fixture.model.requests()).hasSize(2).allSatisfy(request -> {
+            assertThat(request.rlzyId()).isEqualTo(EMPLOYEE.rlzyId());
+            assertThat(request.modelProvider()).isEqualTo("intranet");
+            assertThat(request.model()).isEqualTo("locked");
+            assertThat(request.streamingEnabled()).isTrue();
+        });
+        assertThat(fixture.model.requests().get(1).messages()).last().isEqualTo(new ModelMessage.User("只看本月"));
+        fixture.enqueue("3", InboxManager.Kind.FOLLOW_UP, "下一问");
+        fixture.model.then(says("新回合"));
+        assertThat(fixture.run()).isEqualTo(StepOutcome.TURN_ENDED);
+        assertThat(fixture.model.requests().get(2).modelProvider()).isEqualTo("deepseek");
+        assertThat(fixture.model.requests().get(2).streamingEnabled()).isFalse();
+    }
+
+    private record Catalog(ModelAdapter delegate, String model, boolean streaming) implements ModelAdapter, ModelProviderCatalog {
+        @Override public String defaultProvider() { return "deepseek"; }
+
+        @Override public List<Provider> providers() {
+            return List.of(new Provider("deepseek", "外部", "external", false),
+                    new Provider("intranet", "内部", model, streaming));
+        }
+
+        @Override public ModelResponse respond(ModelRequest request, Consumer<String> onTextDelta) {
+            return delegate.respond(request, onTextDelta);
+        }
     }
 
     @Test

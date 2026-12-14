@@ -3,7 +3,9 @@ package com.company.hrms.astra.core;
 import com.company.hrms.astra.ledger.LedgerSnapshot;
 import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.protocol.ErrorCode;
+import com.company.hrms.astra.protocol.ModelPin;
 import com.company.hrms.astra.spi.SpiChecks;
+import com.company.hrms.astra.spi.model.ModelProviderCatalog;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -42,7 +44,11 @@ public final class RevisionPinResolver {
                 .orElseThrow(RevisionPinResolver::missing);
     }
 
-    AgentRevision start(String agentId, SessionJournal.Batch batch) {
+    void start(String agentId, SessionJournal.Batch batch) {
+        start(agentId, batch, null);
+    }
+
+    void start(String agentId, SessionJournal.Batch batch, ModelProviderCatalog.Provider selected) {
         var revision = resolve(agentId, batch.prior());
         int turn = batch.state().lastTurn() + 1;
         int version = revision.key().revision();
@@ -58,10 +64,13 @@ public final class RevisionPinResolver {
                 break;
             }
         }
-        batch.add(TURN_START, CoreJson.object().put("turn", turn).put("agentRevision", version)
+        // 只在新回合解析一次档位，保留 Agent 原有工具、预算与发布快照。
+        var model = selected == null
+                ? new ModelPin(null, revision.model().name(), revision.model().streaming())
+                : new ModelPin(selected.providerId(), selected.model(), selected.streamingEnabled());
+        batch.add(TURN_START, model.fields().put("turn", turn).put("agentRevision", version)
                 .put("trigger", "user-prompt"));
         batch.add(TURN_REVISION_PIN, pin);
-        return revision;
     }
 
     private InMemoryRevisions inMemory() {

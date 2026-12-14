@@ -12,7 +12,7 @@ spring:
     redis:
       repositories:
         enabled: false
-  # 保留现有 Chat 和 Embedding 网关，避免在模型路由接入前把请求转发到外网。
+  # 保留独立向量网关和旧版 Spring AI 配置，回合推理按 astra.llm 档位路由。
   ai:
     openai:
       base-url: ${LLM_BASE_URL:https://llm-gateway.internal.company.com}

@@ -32,6 +32,23 @@ class OpStateVerifierTest {
     }
 
     @Test
+    void rejectsProviderModelOrStreamingChangesBeforeAppend() {
+        var pin = json().put("modelProvider", "deepseek").put("model", "locked").put("streamingEnabled", true);
+        var turn = pin.deepCopy().put("turn", 1).put("agentRevision", 3);
+        var active = fold(start(), event(2, TURN_START, turn), step());
+        var op = op("model", 1);
+        op.set("modelPin", pin);
+        assertThatCode(() -> OpStateVerifier.verifyOpCells(active, cell(3, op))).doesNotThrowAnyException();
+        for (var invalid : java.util.List.of(pin.deepCopy().put("modelProvider", "other"),
+                pin.deepCopy().put("model", "other"), pin.deepCopy().put("streamingEnabled", false))) {
+            op.set("modelPin", invalid);
+            assertRelation(() -> OpStateVerifier.verifyOpCells(active, cell(3, op)));
+            assertRelation(() -> Reducer.reduce(active, event(4, REQUEST_HEADER, invalid.put("agentRevision", 3))));
+            assertRelation(() -> Reducer.reduce(active, event(4, COST_LEDGER, invalid)));
+        }
+    }
+
+    @Test
     void checksAwaitingApprovalOrderedBatchAndCompletedCalls() {
         var state = fold(start(), turn(), step(), call(4), decision(5, 1, "PENDING"));
         var pending = tools("awaiting_approval", "dec_1");

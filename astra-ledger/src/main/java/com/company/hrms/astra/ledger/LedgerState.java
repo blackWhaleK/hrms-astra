@@ -1,6 +1,7 @@
 package com.company.hrms.astra.ledger;
 
 import com.company.hrms.astra.protocol.Event;
+import com.company.hrms.astra.protocol.ModelPin;
 import com.company.hrms.astra.protocol.Trust;
 
 import java.util.Collections;
@@ -77,24 +78,24 @@ public record LedgerState(
 
     /** 锁定当前回合版本，并在审批挂起时保存待恢复步骤。 */
     public record Turn(int number, int agentRevision, int lastStep, Step openStep, Step suspendedStep,
-                       Set<String> toolUseIds, boolean resuming) {
+                       Set<String> toolUseIds, boolean resuming, ModelPin modelPin) {
         public Turn {
             toolUseIds = Set.copyOf(toolUseIds);
         }
 
         Turn withStep(Step open, Step suspended) {
             int number = open == null ? lastStep : open.number();
-            return new Turn(this.number, agentRevision, number, open, suspended, toolUseIds, false);
+            return new Turn(this.number, agentRevision, number, open, suspended, toolUseIds, false, modelPin);
         }
 
         Turn forResume() {
-            return new Turn(number, agentRevision, lastStep, null, suspendedStep, toolUseIds, true);
+            return new Turn(number, agentRevision, lastStep, null, suspendedStep, toolUseIds, true, modelPin);
         }
 
         Turn withCall(String toolUseId, Call call) {
             var updated = new HashSet<>(toolUseIds);
             updated.add(toolUseId);
-            return new Turn(number, agentRevision, lastStep, openStep.withCall(toolUseId, call), null, updated, false);
+            return new Turn(number, agentRevision, lastStep, openStep.withCall(toolUseId, call), null, updated, false, modelPin);
         }
     }
 

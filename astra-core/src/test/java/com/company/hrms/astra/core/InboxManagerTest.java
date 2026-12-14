@@ -22,21 +22,21 @@ class InboxManagerTest {
         var revisions = new RevisionPinResolver();
         revisions.publish(RevisionPinResolverTest.revision(3));
         journal.update(batch -> {
-            assertThat(InboxManager.claim(batch, NEXT_TURN)).isTrue();
+            assertThat(InboxManager.claim(batch, NEXT_TURN)).contains(prompt);
             revisions.start("hr", batch);
             batch.add(STEP_START, CoreJson.object().put("step", 1));
-            assertThat(InboxManager.claim(batch, NEXT_STEP)).isFalse();
+            assertThat(InboxManager.claim(batch, NEXT_STEP)).isEmpty();
             batch.add(TOOL_CALL, CoreJson.object().put("toolUseId", "call").put("toolName", "query"));
             ProgramCounter.mark(batch, OpState.PhaseKind.TOOLS);
             return null;
         });
-        assertThat(journal.update(batch -> Boolean.valueOf(InboxManager.claim(batch, NEXT_STEP))).booleanValue()).isFalse();
+        assertThat(journal.update(batch -> InboxManager.claim(batch, NEXT_STEP).isPresent()).booleanValue()).isFalse();
         assertThat(inbox.enqueue(prompt)).isFalse();
         journal.update(batch -> {
             batch.add(TOOL_RESULT, CoreJson.object().put("toolUseId", "call"));
             batch.add(STEP_END, CoreJson.object().put("step", 1));
-            assertThat(InboxManager.claim(batch, NEXT_STEP)).isTrue();
-            assertThat(InboxManager.claim(batch, NEXT_STEP)).isFalse();
+            assertThat(InboxManager.claim(batch, NEXT_STEP)).contains(steer);
+            assertThat(InboxManager.claim(batch, NEXT_STEP)).isEmpty();
             ProgramCounter.mark(batch, OpState.PhaseKind.CHECKPOINT);
             return null;
         });
