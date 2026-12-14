@@ -45,10 +45,10 @@ public final class RevisionPinResolver {
     }
 
     void start(String agentId, SessionJournal.Batch batch) {
-        start(agentId, batch, null);
+        start(agentId, batch, null, null);
     }
 
-    void start(String agentId, SessionJournal.Batch batch, ModelProviderCatalog.Provider selected) {
+    void start(String agentId, SessionJournal.Batch batch, ModelProviderCatalog.Provider selected, String requested) {
         var revision = resolve(agentId, batch.prior());
         int turn = batch.state().lastTurn() + 1;
         int version = revision.key().revision();
@@ -68,8 +68,11 @@ public final class RevisionPinResolver {
         var model = selected == null
                 ? new ModelPin(null, revision.model().name(), revision.model().streaming())
                 : new ModelPin(selected.providerId(), selected.model(), selected.streamingEnabled());
-        batch.add(TURN_START, model.fields().put("turn", turn).put("agentRevision", version)
-                .put("trigger", "user-prompt"));
+        var start = model.fields().put("turn", turn).put("agentRevision", version).put("trigger", "user-prompt");
+        if (requested != null && !requested.equals(model.modelProvider())) {
+            start.put("requestedModelProvider", requested).put("modelFallback", true);
+        }
+        batch.add(TURN_START, start);
         batch.add(TURN_REVISION_PIN, pin);
     }
 

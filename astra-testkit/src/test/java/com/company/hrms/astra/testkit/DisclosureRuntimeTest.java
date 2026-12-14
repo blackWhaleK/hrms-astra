@@ -4,10 +4,8 @@ import com.company.hrms.astra.core.AgentRevision;
 import com.company.hrms.astra.core.InboxManager;
 import com.company.hrms.astra.spi.hrms.HrmsGateway;
 import com.company.hrms.astra.spi.loop.StepOutcome;
-import com.company.hrms.astra.spi.model.ModelAdapter;
 import com.company.hrms.astra.spi.model.ModelMessage;
 import com.company.hrms.astra.spi.model.ModelProviderCatalog;
-import com.company.hrms.astra.spi.model.ModelRequest;
 import com.company.hrms.astra.spi.model.ModelResponse;
 import com.company.hrms.astra.spi.prompt.PromptSection;
 import com.company.hrms.astra.spi.skill.ActivationMode;
@@ -19,7 +17,6 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
 import java.util.List;
-import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
 import static com.company.hrms.astra.protocol.EventTypes.COMPACTION_SUMMARY;
@@ -61,11 +58,11 @@ class DisclosureRuntimeTest {
     @Test
     void explicitProviderSurvivesCompactionAndSteeringAcrossChangedCatalogs() {
         var fixture = new RuntimeFixture(false);
-        fixture.coldRestart(Clock.systemUTC(), new Catalog(fixture.model, "locked", true));
+        fixture.coldRestart(Clock.systemUTC(), new Catalog("locked", true));
         fixture.runtime.enqueue(new InboxManager.Command("web", "1", InboxManager.Kind.PROMPT, "查询", "intranet"));
         fixture.driver.advance();
         assertThat(fixture.runtime.requestCompaction()).isTrue();
-        fixture.coldRestart(Clock.systemUTC(), new Catalog(fixture.model, "changed", false));
+        fixture.coldRestart(Clock.systemUTC(), new Catalog("changed", false));
         fixture.runtime.enqueue(new InboxManager.Command("web", "2", InboxManager.Kind.STEER, "只看本月", "deepseek"));
         fixture.model.then(says("先前查询"));
         fixture.model.then(says("已处理"));
@@ -84,16 +81,12 @@ class DisclosureRuntimeTest {
         assertThat(fixture.model.requests().get(2).streamingEnabled()).isFalse();
     }
 
-    private record Catalog(ModelAdapter delegate, String model, boolean streaming) implements ModelAdapter, ModelProviderCatalog {
+    private record Catalog(String model, boolean streaming) implements ModelProviderCatalog {
         @Override public String defaultProvider() { return "deepseek"; }
 
         @Override public List<Provider> providers() {
             return List.of(new Provider("deepseek", "外部", "external", false),
                     new Provider("intranet", "内部", model, streaming));
-        }
-
-        @Override public ModelResponse respond(ModelRequest request, Consumer<String> onTextDelta) {
-            return delegate.respond(request, onTextDelta);
         }
     }
 

@@ -1,5 +1,6 @@
 package com.company.hrms.astra.server.web;
 
+import com.company.hrms.astra.core.SessionRuntime;
 import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.server.identity.RlzyIdentityFilter;
@@ -32,6 +33,9 @@ public final class ApiErrors {
     @ExceptionHandler(AstraException.class)
     public ResponseEntity<Failure> business(AstraException failure, HttpServletRequest request) {
         ErrorCode code = failure.code();
+        if (code == ErrorCode.E_RELATION && failure.detail().containsKey(SessionRuntime.INVALID_MODEL_PROVIDER)) {
+            return ResponseEntity.badRequest().body(report(request, code, "模型档位不存在或未启用"));
+        }
         Object gaps = failure.detail().get(DbApprovalStore.COVERAGE_DETAIL);
         if (gaps != null) {
             var report = report(request, code, "外部写工具缺少审批兜底规则");

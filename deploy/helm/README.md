@@ -13,7 +13,13 @@ docker build -t hrms-astra:0.1.0-SNAPSHOT .
 
 使用 A 模式数据库和普通业务账号。Chart 默认 `gaussdb.initSchema: false`，上线前请在同一业务 schema 依次执行 [核心建表脚本](../../astra-store-db/src/main/resources/schema/astra-schema.sql) 和 [Mock 建表脚本](../../astra-store-db/src/main/resources/schema/mock-hrms-schema.sql)。有建表权限的开发环境可设为 `true` 在启动时幂等执行。Redis 启用密码时在同一 Secret 中提供 `REDIS_PASSWORD`。通道默认按命名空间和发布名隔离，共享账本的所有副本须使用相同的 `redis.channelPrefix`。
 
-部署时在站点 values 中设置镜像仓库与标签、GaussDB、Redis 7、ES7、模型网关、HRMS 和入口域名。`existingSecret` 指向同命名空间中的 Secret，包含 `DB_PASSWORD`、`LLM_API_KEY` 和 `ASTRA_DETAILS_AES_KEY`。所有副本共享同一个 Base64 编码的 32 字节 AES 密钥。默认使用 mock HRMS。`hrms.mode=http` 启用[标准 REST 适配契约](../../docs/hrms-http-integration.md)，需要服务鉴权时在同一 Secret 添加 `HRMS_SERVICE_TOKEN`。身份由可信 HRMS 接入层提供，生产 Ingress 应位于该信任边界内。
+部署时在站点 values 中设置镜像仓库与标签、GaussDB、Redis 6.2.20、ES7、模型网关、HRMS 和入口域名。`existingSecret` 指向同命名空间中的 Secret，包含 `DB_PASSWORD` 和 `ASTRA_DETAILS_AES_KEY`。所有副本共享同一个 Base64 编码的 32 字节 AES 密钥。默认使用 mock HRMS。`hrms.mode=http` 启用[标准 REST 适配契约](../../docs/hrms-http-integration.md)，需要服务鉴权时在同一 Secret 添加 `HRMS_SERVICE_TOKEN`。身份由可信 HRMS 接入层提供，生产 Ingress 应位于该信任边界内。
+
+### 模型档位
+
+默认启用 DeepSeek。双档位部署需设置 `llm.providers.intranet.enabled=true`，填写站点的 `baseUrl`、`model` 和 `headers`。纯内网环境还需设置 `llm.defaultProvider=intranet`、`llm.providers.deepseek.enabled=false`。默认校验证书，`sslSkipVerify` 仅影响行内网关的独立客户端。调用身份、流水号和时间由运行时生成。
+
+在同一 Secret 按需提供 `DEEPSEEK_API_KEY`、`XZ_LLM_ACCESS_CODE` 和独立向量网关的 `LLM_API_KEY`。这些键均为可选引用，启用对应服务时需提供有效凭据。不要将凭据写进 values 或命令行参数。更新后滚动重启，确保各副本使用相同的档位目录。
 
 ```sh
 helm lint --strict deploy/helm

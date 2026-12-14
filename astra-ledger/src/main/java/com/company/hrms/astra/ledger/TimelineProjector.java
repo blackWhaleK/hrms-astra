@@ -60,6 +60,18 @@ public final class TimelineProjector {
         var position = row.position();
         var data = event.data();
         switch (event.type()) {
+            case TURN_START -> {
+                if (data.path("modelFallback").booleanValue()) {
+                    entries.add(new Timeline.ModelNotice(position, "所选模型档位 " + data.path("requestedModelProvider").asText()
+                            + " 已停用，本回合已切换至默认档位 " + data.path("modelProvider").asText()
+                            + "（" + data.path("model").asText() + "）"));
+                }
+            }
+            case INBOX -> {
+                if (data.path("rejected").booleanValue()) {
+                    entries.add(new Timeline.ModelNotice(position, "模型档位不可用，本条消息未执行，请重新选择模型后发送"));
+                }
+            }
             case USER_MESSAGE, ASSISTANT_MESSAGE -> {
                 Timeline.Role role = USER_MESSAGE.equals(event.type()) ? Timeline.Role.USER : Timeline.Role.ASSISTANT;
                 if (data.path("text").isTextual()) {

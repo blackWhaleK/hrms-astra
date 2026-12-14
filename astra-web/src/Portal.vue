@@ -1,5 +1,7 @@
 <script setup>
-import { computed, defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, provide } from 'vue'
+import ModelSwitcher from './components/ModelSwitcher.vue'
+import { modelProviderKey, useModelProvider } from './composables/useModelProvider.js'
 import ChatView from './components/ChatView.vue'
 import ApprovalsView from './components/ApprovalsView.vue'
 import IdentitySelect from './components/IdentitySelect.vue'
@@ -15,6 +17,7 @@ const {
   refreshPendingApprovals,
 } = usePortalIdentity()
 const { views, activeView, selection, traceSessionKey, adminPage, clearSessionSelection } = usePortalNavigation(embedded, profile)
+provide(modelProviderKey, useModelProvider(profile))
 const clientId = newCommandId()
 
 function switchIdentity(rlzyId) {
@@ -68,6 +71,7 @@ const streamLabel = computed(() => ({
           <span>工作台</span><span aria-hidden="true">/</span><strong>{{ activeView.label }}</strong>
         </div>
         <div v-if="profile" class="topbar-tools">
+          <ModelSwitcher />
           <span class="stream-status" :data-status="streamStatus" role="status">{{ streamLabel }}</span>
           <IdentitySelect
             v-if="switcherVisible"
@@ -99,7 +103,7 @@ const streamLabel = computed(() => ({
             :rlzy-id="profile.rlzy_id"
             :client-id="clientId"
             :selection="selection"
-            :show-trace="!embedded"
+            :embedded="embedded"
           />
           <ApprovalsView
             v-else-if="activeView.key === 'approvals'"

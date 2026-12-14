@@ -7,9 +7,9 @@
 
 ## 当前状态概览
 
-- **当前所处里程碑**：M6 内网双配置切换、Redis `6.2.20`、无 Embedding 制度检索与双模型网关热切（进行中）
-- **下一步待办任务**：**M6-4**（页面模型切换、接口与 Helm 同步，待 M6-3 独立审查后推进）
-- **基础设施状态**：JDK 17、Maven 3.10、OrbStack 已就绪。M6-3 验收时 openGauss 5.1.0（A 模式）、Redis 6.2.20、Elasticsearch 7.17.24 均为 `healthy`。
+- **当前所处里程碑**：M6 内网双配置切换、Redis `6.2.20`、无 Embedding 制度检索与双模型网关热切（已完成，待独立审查）
+- **下一步待办任务**：等待 Reviewer 独立审查 M6-4，尚未提交。
+- **基础设施状态**：JDK 17、Maven 3.10、OrbStack 已就绪。M6-4 验收时 openGauss 5.1.0（A 模式）、Redis 6.2.20、Elasticsearch 7.17.24 均为 `healthy`。
 
 ---
 
@@ -107,7 +107,11 @@
   - [x] 行内协议、档位注册与 OpenAI 本机回环兼容
   - [x] 自签 HTTPS 隔离、冷恢复与双档位真库记账
   - [x] 全量 clean test
-- [ ] **M6-4**（`astra-web` 页面模型切换按钮、Helm 同步与全链路回归验收）：扩展 `GET /api/v1/me` 下发已启用的模型档位列表 `modelProviders` 与 `defaultModelProvider`，扩展 `POST /api/v1/sessions/{id}/messages` 接收可选 `modelProvider`；在 Vue 3 工作台（零新增重型依赖）面向所有用户在**独立门户顶部栏**与 **`?embed=1` 嵌入模式对话头部**均提供模型切换按钮（当仅启用 `<= 1` 个模型时自动隐藏切换按钮），支持回合间丝滑切换与运行中锁定提示；同步更新 `.env`、`deploy/helm` 配置项，完成前后端全量测试、可执行单 JAR 打包与双 Profile 配置装载核验
+- [x] **M6-4**（`astra-web` 页面模型切换按钮、Helm 同步与全链路回归验收）：扩展 `GET /api/v1/me` 下发已启用的模型档位列表 `modelProviders` 与 `defaultModelProvider`，扩展 `POST /api/v1/sessions/{id}/messages` 接收可选 `modelProvider`；在 Vue 3 工作台（零新增重型依赖）面向所有用户在**独立门户顶部栏**与 **`?embed=1` 嵌入模式对话头部**均提供模型切换按钮（当仅启用 `<= 1` 个模型时自动隐藏切换按钮），支持回合间丝滑切换与运行中锁定提示；同步更新 `.env`、`deploy/helm` 配置项，完成前后端全量测试、可执行单 JAR 打包与双 Profile 配置装载核验
+  - [x] M6-4-0 审查遗留修复
+  - [x] M6-4-1 后端接口
+  - [x] M6-4-2 Vue 工作台模型切换
+  - [x] M6-4-3 配置同步与全链路验收
 
 ---
 
@@ -230,3 +234,9 @@
 | 2026-12-14 | M6-3 协议与档位注册 | 通过纯 Java 目录查询启用档位，OpenAI 继续关闭框架工具执行。行内客户端独立配置 TLS，按调用身份生成公共头，兼容同步、SSE、旧版函数与两种工具消息模式。既有服务测试将 Spring AI 夹具显式绑定到 deepseek 档位。 | Maven 定向运行 XzGatewayModelAdapterTest、RoutingModelAdapterTest、ServerIntegrationTest 只读闭环及 ConversationRuntimeTest、DisclosureRuntimeTest 共 22 项通过，包含回环工具分片、安全拦截、异常流、档位拒绝和原有压缩恢复。 |
 | 2026-12-14 | M6-3 自签 HTTPS 与真库回合锁定 | 仅在 NEXT_TURN 选档，锁定 modelProvider、model、streamingEnabled，审批和压缩沿用账本。按负责人确认对齐规格 §4.2，保留 §11.2 的 DDL，DailyUsage 仅在旧事件没有 model 时查 Agent 修订。 | XzGatewayHttpsTest 与 ModelRoutingIntegrationTest 共 3 项通过。自签且主机名不匹配的 HTTPS、15 个头、12 次并发流水、错误脱敏通过。openGauss 中 PARKED 后排入 intranet 追问，重启并更改默认档位和 deepseek 配置，续跑仍使用原模型。Trace 完整性 VERIFIED，日报 openai-model 1 回合 22/8 Token，xz-model 1 回合 17/6 Token。 |
 | 2026-12-15 | M6-3 全量验收 | 增加压缩期间更换目录、STEER 不改档、程序计数器及请求和用量快照错位拒绝测试。未增加依赖，未变更 DDL、Vue、Helm、.env 或 /me 和 /messages 接口。仅使用本机模型夹具，DeepSeekAcceptance 仅编译。 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 耗时 3 分 51 秒，12 个项目成功。Maven 与 61 份 Surefire XML 均为 248 项通过，较 7155de5 增加 21 项（模型 +16、服务 +3、账本 +1、testkit +1）。编译警告、失败、错误、跳过均为 0。额外使用 `-DargLine=-Duser.timezone=UTC -Dtest=XzGatewayHttpsTest` 复验 2 项通过，确认 JVM 为 UTC，公共头仍按上海时间生成。 |
+| 2026-12-15 | M6-4-0 审查修复 | 显式注入可选目录。NEXT_TURN 先选档再写消息，失效时记录 requestedModelProvider 和 modelFallback。默认档位也失效时以 pending=false、rejected=true 结束命令，继续认领，不污染模型上下文。Reducer、Trace、Timeline 同步。补安全拦截注释，网关行为待行内确认。 | Maven 开启 failOnWarning 定向运行 ReducerTest、InboxManagerTest、ConversationRuntimeTest、DisclosureRuntimeTest、RoutingModelAdapterTest、XzGatewayModelAdapterTest、ModelRoutingIntegrationTest 共 33 项通过，零跳过。覆盖挂起冷恢复后回退、连续拒绝后正常出队和真库审批。 |
+| 2026-12-15 | M6-4-1 后端接口 | /me 按 providerId 稳定排序，白名单仅含 providerId、label、model。无目录返回空列表与 null。消息档位随命令入队，非法选档以 E_RELATION 返回 400，网关故障仍为 503。 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-server -am -Dtest=ModelRoutingIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test` 2 项通过，零跳过。覆盖 HTTP 脱敏、无目录、默认选档、禁用与未知档位不改变链头、PARKED 追问与重复命令、重启后审批续跑及下一回合记账。 |
+| 2026-12-15 | M6-4-2 Vue 工作台 | 门户工具栏与嵌入会话头共享原生按钮组，随身份重置内存选择，只有 PROMPT / FOLLOW_UP 携带档位，重试保留原命令。显示锁定、回退与拒绝提示，Trace 展示实际档位和模型。 | `npm --prefix astra-web test` 42 项通过（新增 5 项），`npm --prefix astra-web run build` 成功。Maven 开启 failOnWarning 定向运行 ConversationRuntimeTest、DisclosureRuntimeTest 共 9 项通过，零跳过。 |
+| 2026-12-15 | M6-4-3 配置同步 | 同步本地 `.env` 和受版本控制的 `.env.example`，模型凭据留空。两个 Profile 均支持 DeepSeek 流式和温度覆盖。Helm 默认只启用 DeepSeek，默认校验证书，凭据仅取 existingSecret 的可选键。 | Helm 3.17.3 `helm lint --strict deploy/helm` 通过。`helm template astra deploy/helm` 分别渲染默认、双档和纯内网，逐组解析 62 个唯一环境变量及 Secret 引用。未知默认、停用默认、明文 apiKey 与 accessCode 四组负例均被拒绝。 |
+| 2026-12-15 | M6-4-3 全量回归与打包 | 基线 bb5ca8e 新增 6 项 Java 测试、5 项 Node 测试。未改 DDL 或依赖。 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 耗时 4 分 51 秒，12 个项目成功。Maven 与 61 份 Surefire XML 均为 254 项通过，失败、错误、跳过、编译警告均为 0，含存储 31、ES 11、服务 23 项。`npm --prefix astra-web test && npm --prefix astra-web run build` 42 项全过并构建成功。`mvn -B -ntp -Pweb -DskipTests package` 成功，11 个模块 JAR 仅 astra-server 有 Main-Class，5 个静态文件与 dist、3 个 YAML 与源码逐字节一致。 |
+| 2026-12-15 | M6-4-3 双环境启动与密钥扫描 | `SPRING_PROFILES_ACTIVE=local` 与 `SPRING_PROFILES_ACTIVE=intranet` 分别启动打包 JAR。数据库、Redis、ES 和模型均定向本机，独立 schema、频道与索引。首次提前建会话收到 403，改为等待 readiness UP，并补齐本机夹具的分块请求读取后重跑。 | 两组首页、`GET /api/v1/me` 白名单与双档顺序均通过。各发两回合并核对夹具及 Trace，local 从 deepseek 切到 intranet，intranet 从 intranet 切到 deepseek，均为 VERIFIED。临时 schema 和索引已清理。`git grep`、未跟踪文件、JAR（含嵌套库）与验收日志扫描未发现真实模型密钥，随机注入的测试凭据未出现在响应和日志。未连接真实内网或外部模型，DeepSeekAcceptance 仅编译。 |

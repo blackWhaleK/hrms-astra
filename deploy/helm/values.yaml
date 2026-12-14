@@ -52,6 +52,42 @@ redis:
   channelPrefix: ""
 elasticsearch:
   uris: http://elasticsearch:9200
+# 模型凭据只读取 existingSecret 的可选键。默认仅启用 DeepSeek。
+llm:
+  defaultProvider: deepseek
+  providers:
+    deepseek:
+      enabled: true
+      label: DeepSeek
+      model: deepseek-chat
+      streamingEnabled: true
+      baseUrl: https://api.deepseek.com
+      chatPath: /chat/completions
+      temperature: 0.2
+    intranet:
+      enabled: false
+      label: 内网智能网关
+      model: DeepSeek_32B_Dense_SFT_A100
+      streamingEnabled: true
+      baseUrl: https://xz-gateway.example.invalid
+      chatPath: /xzgateway/api/v1/chat
+      sslSkipVerify: false
+      timeoutMs: 55000
+      temperature: 0.7
+      maxCompletionTokens: 2048
+      includeStreamUsage: true
+      toolMessageMode: openai_tool
+      headers:
+        reqSysId: Z00375
+        sourSysId: Z00375
+        servId: "1001"
+        subServId: ""  # 未指定时使用 model
+        bizScenario: BIZ_SCENARIO_PLACEHOLDER
+        branchId: ""
+        userIdType: "1"
+        info: ""
+        enableThinking: false
+# 独立向量网关与旧版 Spring AI 配置
 model:
   baseUrl: https://llm-gateway.example.invalid
   primary: qwen2.5-72b-instruct

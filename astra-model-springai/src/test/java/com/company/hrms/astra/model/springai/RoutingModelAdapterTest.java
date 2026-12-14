@@ -16,6 +16,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class RoutingModelAdapterTest {
     @Test
+    void disabledDefaultDoesNotPreventQueueRecoveryAtStartup() {
+        var env = new StandardEnvironment();
+        env.getPropertySources().addFirst(new MapPropertySource("local", Map.of(
+                "astra.llm.default-provider", "off", "astra.llm.providers.off.enabled", "false")));
+        var adapter = new RoutingModelAdapter(env);
+        assertThat(adapter.find(null)).isEmpty();
+        assertThatThrownBy(() -> adapter.resolve(null)).isInstanceOf(AstraException.class);
+    }
+
+    @Test
     void routesOnlyEnabledProvidersWithoutReplacingTheLockedModel() throws Exception {
         var reply = OpenAiTestServer.Reply.json("""
                 {"id":"reply","model":"locked","choices":[{"index":0,"finish_reason":"stop",

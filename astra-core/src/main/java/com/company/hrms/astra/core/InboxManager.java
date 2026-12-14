@@ -2,6 +2,7 @@ package com.company.hrms.astra.core;
 
 import com.company.hrms.astra.ledger.LedgerState;
 import com.company.hrms.astra.ledger.RegisterCell;
+import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.protocol.JcsCanonicalizer;
 import com.company.hrms.astra.protocol.Origin;
 import com.company.hrms.astra.protocol.Sha256;
@@ -11,7 +12,6 @@ import com.company.hrms.astra.spi.loop.LoopContext.InputBoundary;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.util.Comparator;
-import java.util.Map;
 import java.util.Optional;
 
 import static com.company.hrms.astra.protocol.EventTypes.INBOX;
@@ -64,22 +64,38 @@ public final class InboxManager {
     }
 
     static Optional<Command> claim(SessionJournal.Batch batch, InputBoundary boundary) {
+        var command = next(batch, boundary);
+        command.ifPresent(input -> accept(batch, input));
+        return command;
+    }
+
+    static Optional<Command> next(SessionJournal.Batch batch, InputBoundary boundary) {
         if (!safe(batch.state(), boundary)) {
             return Optional.empty();
         }
         return batch.state().registers().entrySet().stream()
                 .filter(entry -> INBOX.equals(entry.getKey().register()) && eligible(entry.getValue().value(), boundary))
                 .min(Comparator.comparingLong(entry -> entry.getValue().seq()))
-                .map(entry -> claim(batch, entry));
+                .map(entry -> command(entry.getValue().value()));
     }
 
-    private static Command claim(SessionJournal.Batch batch, Map.Entry<RegisterCell.Key, RegisterCell> entry) {
-        var data = entry.getValue().value();
-        var register = new SessionJournal.Register(INBOX, entry.getKey().registerKey());
-        batch.register(INBOX, register, CoreJson.object().put("pending", false));
-        var message = CoreJson.object().put("text", data.path("text").textValue())
-                .put("kind", data.path("kind").textValue()).put("commandId", data.path("commandId").textValue());
+    static void accept(SessionJournal.Batch batch, Command command) {
+        batch.register(INBOX, new SessionJournal.Register(INBOX, key(command)), CoreJson.object().put("pending", false));
+        var message = CoreJson.object().put("text", command.text())
+                .put("kind", command.kind().name()).put("commandId", command.commandId());
         batch.add(new SessionJournal.Body(USER_MESSAGE, message, Origin.PRINCIPAL, Trust.TRUSTED), null, null, null);
+    }
+
+    static void reject(SessionJournal.Batch batch, Command command) {
+        var data = CoreJson.object().put("pending", false).put("rejected", true)
+                .put("errorCode", ErrorCode.E_SEAM_MISSING.name()).put("commandId", command.commandId());
+        if (command.modelProvider() != null) {
+            data.put("requestedModelProvider", command.modelProvider());
+        }
+        batch.register(INBOX, new SessionJournal.Register(INBOX, key(command)), data);
+    }
+
+    private static Command command(JsonNode data) {
         return new Command(data.path("clientId").textValue(), data.path("commandId").textValue(),
                 Kind.valueOf(data.path("kind").asText()), data.path("text").textValue(), data.path("modelProvider").textValue());
     }

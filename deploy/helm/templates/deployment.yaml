@@ -96,6 +96,7 @@ spec:
               value: {{ default (printf "astra:%s:%s:notify" .Release.Namespace .Release.Name) .Values.redis.channelPrefix | quote }}
             - name: ES7_URIS
               value: {{ .Values.elasticsearch.uris | quote }}
+            {{- include "astra.llmEnv" . | nindent 12 }}
             - name: LLM_BASE_URL
               value: {{ .Values.model.baseUrl | quote }}
             - name: LLM_PRIMARY_MODEL
@@ -126,7 +127,7 @@ spec:
               value: {{ .Values.retention.cron | quote }}
             - name: ASTRA_RETENTION_ZONE
               value: {{ .Values.retention.zone | quote }}
-            {{- range $key := list "DB_PASSWORD" "LLM_API_KEY" "ASTRA_DETAILS_AES_KEY" }}
+            {{- range $key := list "DB_PASSWORD" "ASTRA_DETAILS_AES_KEY" }}
             - name: {{ $key }}
               valueFrom:
                 secretKeyRef:

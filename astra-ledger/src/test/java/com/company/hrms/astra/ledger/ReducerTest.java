@@ -61,6 +61,19 @@ class ReducerTest {
     }
 
     @Test
+    void rejectsIncompleteOrContradictoryFallbackAuditFields() {
+        var state = fold(start());
+        var data = json().put("turn", 1).put("agentRevision", 1).put("trigger", "user-prompt")
+                .put("model", "chat").put("modelProvider", "deepseek").put("streamingEnabled", true)
+                .put("modelFallback", true);
+        assertRelation(() -> Reducer.reduce(state, event(2, TURN_START, data)));
+        data.put("requestedModelProvider", "deepseek");
+        assertRelation(() -> Reducer.reduce(state, event(2, TURN_START, data)));
+        data.put("requestedModelProvider", "intranet").put("modelFallback", "true");
+        assertRelation(() -> Reducer.reduce(state, event(2, TURN_START, data)));
+    }
+
+    @Test
     void requiresIntentBeforeSettlementAndToolResultAndRejectsWrongCause() {
         var opened = fold(start(), turn(), step(), call(4));
         var payload = json().put("effectId", "effect_1").put("toolUseId", "call_1");

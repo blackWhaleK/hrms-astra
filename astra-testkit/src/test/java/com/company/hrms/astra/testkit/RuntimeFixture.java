@@ -9,7 +9,7 @@ import com.company.hrms.astra.protocol.Trust;
 import com.company.hrms.astra.spi.hrms.HrmsGateway;
 import com.company.hrms.astra.spi.loop.LoopDriver;
 import com.company.hrms.astra.spi.loop.StepOutcome;
-import com.company.hrms.astra.spi.model.ModelAdapter;
+import com.company.hrms.astra.spi.model.ModelProviderCatalog;
 import com.company.hrms.astra.spi.model.ModelMessage;
 import com.company.hrms.astra.spi.model.ModelResponse;
 import com.company.hrms.astra.spi.model.ModelToolCall;
@@ -69,15 +69,15 @@ final class RuntimeFixture {
     }
 
     void coldRestart(Clock clock) {
-        coldRestart(clock, model);
+        coldRestart(clock, null);
     }
 
-    void coldRestart(Clock clock, ModelAdapter adapter) {
+    void coldRestart(Clock clock, ModelProviderCatalog providers) {
         ApprovalRouter router = request -> Optional.of(new ApprovalRouter.Route("group", Set.of(APPROVER.rlzyId()),
                 Duration.ofHours(1), true));
         runtime = new SessionRuntime(new SessionRuntime.Session("session", "hr", EMPLOYEE,
                 new DataScope.Self(EMPLOYEE.rlzyId()), streamed::add), new SessionRuntime.Services(
-                store, revisions, blobs, adapter, gateway, router, cipher, clock));
+                store, revisions, blobs, model, providers, gateway, router, cipher, clock));
         driver = new DefaultLoopFactory().create(runtime);
     }
 

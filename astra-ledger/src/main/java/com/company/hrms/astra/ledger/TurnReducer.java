@@ -27,6 +27,11 @@ final class TurnReducer {
         int number = positiveInt(data, TURN);
         int revision = positiveInt(data, AGENT_REVISION);
         Turn parked = state.parkedTurn();
+        if (data.has("requestedModelProvider") || data.has("modelFallback")) {
+            // 只有新输入能触发回退，恢复事件不得伪造第二次选档。
+            require("user-prompt".equals(optionalText(data, TRIGGER)) && data.path("modelFallback").booleanValue()
+                    && !text(data, "requestedModelProvider").equals(text(data, "modelProvider")), "回合模型回退记录无效");
+        }
         if (APPROVAL_RESUME.equals(optionalText(data, TRIGGER))) {
             // 恢复沿用旧回合编号和版本，即使当前发布版本已变化。
             require(parked != null && parked.number() == number && parked.agentRevision() == revision,

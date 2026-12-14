@@ -7,6 +7,7 @@ import com.company.hrms.astra.protocol.OpState;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.util.Map;
+import java.util.Objects;
 
 import static com.company.hrms.astra.ledger.LedgerFields.*;
 import static com.company.hrms.astra.protocol.EventTypes.*;
@@ -52,7 +53,20 @@ public final class Reducer {
                 TurnReducer.verifyModel(state.openTurn(), data);
                 yield writeRegister(state, event);
             }
-            case INBOX, BUDGET_STATE, UNCERTAIN_EFFECT_FENCE, TOOL_ARGUMENT_RECOVERY,
+            case INBOX -> {
+                if (data.path("rejected").booleanValue()) {
+                    // 拒绝只能消费同一条待认领命令，防止伪造审计记录或留下可重复调度的输入。
+                    var cell = state.registers().get(new RegisterCell.Key(INBOX, event.registerKey()));
+                    require(cell != null && cell.value().path("pending").booleanValue()
+                            && data.path("pending").isBoolean() && !data.path("pending").booleanValue()
+                            && text(data, "commandId").equals(text(cell.value(), "commandId"))
+                            && Objects.equals(optionalText(data, "requestedModelProvider"),
+                                    optionalText(cell.value(), "modelProvider"))
+                            && ErrorCode.E_SEAM_MISSING.name().equals(text(data, "errorCode")), "档位拒绝记录无效");
+                }
+                yield writeRegister(state, event);
+            }
+            case BUDGET_STATE, UNCERTAIN_EFFECT_FENCE, TOOL_ARGUMENT_RECOVERY,
                     COMPACTION_SUMMARY -> writeRegister(state, event);
             case SESSION_START -> state;
             default -> unknown(state, event);

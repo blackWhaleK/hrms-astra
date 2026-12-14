@@ -44,8 +44,8 @@ public final class RoutingModelAdapter implements ModelAdapter, ModelProviderCat
             }
         });
         routes = Map.copyOf(adapters);
+        // 默认档位也可能在重启时被停用。由认领边界拒绝无法执行的命令，保留其他启用档位的服务能力。
         providers = List.copyOf(enabled);
-        resolve(defaultProvider);
     }
 
     @Override public String defaultProvider() { return defaultProvider; }

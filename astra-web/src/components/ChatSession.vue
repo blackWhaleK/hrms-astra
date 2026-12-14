@@ -1,7 +1,9 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 import { useConversation } from '../composables/useConversation.js'
 import { traceHref } from '../sessionRoutes.js'
+import { modelProviderKey, useModelLockNotice } from '../composables/useModelProvider.js'
+import ModelSwitcher from './ModelSwitcher.vue'
 import ChatTimeline from './ChatTimeline.vue'
 import MessageComposer from './MessageComposer.vue'
 
@@ -11,10 +13,11 @@ const props = defineProps({
   rlzyId: { type: String, required: true },
   clientId: { type: String, required: true },
   agentNames: { type: Map, required: true },
-  showTrace: { type: Boolean, default: false },
+  embedded: { type: Boolean, default: false },
 })
 const { summary, timeline, previews, runState, status, error, forbidden, loading, load, send, cancel } =
   useConversation(props.rlzyId, props.sessionKey)
+const modelNotice = useModelLockNotice(inject(modelProviderKey).selected, runState)
 const states = { IDLE: '空闲', RUNNING: '运行中', PARKED: '等待审批' }
 const connections = { connecting: '正在建立会话连接', reconnecting: '正在恢复会话连接' }
 const agent = computed(() => props.agentNames.get(summary.value?.agentId) ?? summary.value?.agentId)
@@ -28,10 +31,12 @@ const agent = computed(() => props.agentNames.get(summary.value?.agentId) ?? sum
         <p v-if="agent" class="section-note">{{ agent }}</p>
       </div>
       <div class="inline-controls">
+        <ModelSwitcher v-if="embedded" />
         <span class="state-pill" :data-state="runState" role="status">{{ states[runState] }}</span>
-        <a v-if="showTrace" class="context-link" :href="traceHref(sessionKey)">查看 Trace</a>
+        <a v-if="!embedded" class="context-link" :href="traceHref(sessionKey)">查看 Trace</a>
       </div>
     </header>
+    <p v-if="modelNotice" class="chat-connection section-note" role="status">{{ modelNotice }}</p>
     <p v-if="connections[status]" class="chat-connection section-note" role="status">{{ connections[status] }}</p>
     <p v-if="error" class="chat-connection form-error" role="alert">{{ error }}</p>
     <ChatTimeline :timeline="timeline" :previews="previews" :rlzy-id="rlzyId" :decision-id="decisionId" />

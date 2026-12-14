@@ -76,6 +76,24 @@ class ApplicationProfilesTest {
         }
     }
 
+    @Test
+    void bothProfilesAcceptModelEnvironmentOverrides() {
+        for (String profile : new String[]{"local", "intranet"}) {
+            var env = load(Map.of("SPRING_PROFILES_ACTIVE", profile, "ASTRA_LLM_DEFAULT_PROVIDER", "intranet",
+                    "DEEPSEEK_STREAMING_ENABLED", "false", "DEEPSEEK_TEMPERATURE", "0.4",
+                    "XZ_LLM_SSL_SKIP_VERIFY", "false", "XZ_LLM_SUB_SERV_ID", "test-service",
+                    "ASTRA_LLM_INTRANET_LABEL", "内部", "XZ_LLM_STREAMING_ENABLED", "false"));
+            assertThat(env.getProperty("astra.llm.default-provider")).isEqualTo("intranet");
+            var root = "astra.llm.providers.";
+            assertThat(env.getProperty(root + "deepseek.streaming-enabled")).isEqualTo("false");
+            assertThat(env.getProperty(root + "deepseek.temperature")).isEqualTo("0.4");
+            assertThat(env.getProperty(root + "intranet.label")).isEqualTo("内部");
+            assertThat(env.getProperty(root + "intranet.streaming-enabled")).isEqualTo("false");
+            assertThat(env.getProperty(root + "intranet.ssl-skip-verify")).isEqualTo("false");
+            assertThat(env.getProperty(root + "intranet.headers.sub-serv-id")).isEqualTo("test-service");
+        }
+    }
+
     static ConfigurableEnvironment load(Map<String, Object> overrides) {
         // 仅装载打包资源，隔离开发机上的环境变量，避免向内网发起连接。
         var env = new StandardEnvironment();

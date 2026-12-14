@@ -35,7 +35,12 @@ public record Trace(String sessionKey, IntegrityStatus integrityStatus, Long fau
     /** 事件发生时的锁定回合、步骤及关联工具或审批。 */
     public record Context(Integer turn, Integer step, Integer agentRevision, boolean taint, String toolUseId,
                           String decisionId, String toolName, String trigger, String endReason,
-                          DecisionSnapshot.Status decisionStatus, Integer fromRevision) {
+                          DecisionSnapshot.Status decisionStatus, Integer fromRevision, ModelSelection modelSelection) {
+    }
+
+    /** 新回合实际选档或收件箱拒绝原因，不含原消息与连接参数。 */
+    public record ModelSelection(String requestedModelProvider, String modelProvider, String model,
+                                 boolean modelFallback, String errorCode, String commandId) {
     }
 
     /** 推理请求哈希、可见工具和可选内容快照。 */

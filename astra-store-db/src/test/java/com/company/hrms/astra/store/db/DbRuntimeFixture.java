@@ -50,7 +50,7 @@ final class DbRuntimeFixture {
         ApprovalRouter approvals = request -> Optional.of(new ApprovalRouter.Route("group", Set.of(APPROVER.rlzyId()),
                 Duration.ofHours(1), true));
         var settings = new SessionRuntime.Session(SESSION, "hr", OWNER, new DataScope.Self(OWNER.rlzyId()), ignored -> { });
-        return new SessionRuntime(settings, new SessionRuntime.Services(store, versions, blobs, model, gateway,
+        return new SessionRuntime(settings, new SessionRuntime.Services(store, versions, blobs, model, null, gateway,
                 approvals, cipher, Clock.systemUTC()));
     }
 

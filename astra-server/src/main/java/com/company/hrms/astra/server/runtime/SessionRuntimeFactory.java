@@ -9,10 +9,12 @@ import com.company.hrms.astra.server.identity.IdentityDirectory.Identity;
 import com.company.hrms.astra.server.stream.StreamTextNotifications;
 import com.company.hrms.astra.spi.hrms.HrmsGateway;
 import com.company.hrms.astra.spi.model.ModelAdapter;
+import com.company.hrms.astra.spi.model.ModelProviderCatalog;
 import com.company.hrms.astra.store.db.DbContentBlobStore;
 import com.company.hrms.astra.store.db.DbEventStore;
 import com.company.hrms.astra.store.db.WriterLease;
 import com.company.hrms.astra.store.db.mapper.SessionMapper.Summary;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
@@ -26,8 +28,8 @@ public final class SessionRuntimeFactory {
 
     public SessionRuntimeFactory(DbEventStore store, RevisionPinResolver versions, DbContentBlobStore blobs,
                                  ModelAdapter model, HrmsGateway gateway, Aes256Gcm cipher, StreamTextNotifications textNotifications,
-                                 ApprovalRouter approvals) {
-        ports = new SessionRuntime.Services(store, versions, blobs, model, gateway,
+                                 ApprovalRouter approvals, ObjectProvider<ModelProviderCatalog> providers) {
+        ports = new SessionRuntime.Services(store, versions, blobs, model, providers.getIfAvailable(), gateway,
                 approvals, cipher, Clock.systemUTC());
         this.store = store;
         this.textNotifications = textNotifications;
@@ -45,7 +47,7 @@ public final class SessionRuntimeFactory {
         var sessionKey = session.sessionKey();
         var settings = new SessionRuntime.Session(sessionKey, session.agentId(), identity.actor(), identity.scope());
         return new SessionRuntime(settings, new SessionRuntime.Services(store, ports.revisions(),
-                ports.blobs(), ports.model(), ports.hrms(), ports.approvals(), ports.cipher(), ports.clock()),
+                ports.blobs(), ports.model(), ports.providers(), ports.hrms(), ports.approvals(), ports.cipher(), ports.clock()),
                 (seq, chunks) -> textNotifications.publish(sessionKey, seq, chunks));
     }
 

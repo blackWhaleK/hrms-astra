@@ -19,12 +19,15 @@ import com.company.hrms.astra.spi.scope.DataScope;
 
 import java.time.Clock;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /** 会话的账本驱动运行时。一个驱动拥有推进权，消息、取消及审批可经账本并发提交。 */
 public final class SessionRuntime implements LoopContext {
+    public static final String INVALID_MODEL_PROVIDER = "invalidModelProvider";
+
     private final SessionJournal journal;
     private final RevisionPinResolver revisions;
     private final InboxManager inbox;
@@ -43,7 +46,7 @@ public final class SessionRuntime implements LoopContext {
                 new SessionJournal.Identity(settings.sessionKey(), settings.agentId(), settings.actor()), services.clock());
         revisions = services.revisions();
         inbox = new InboxManager(journal);
-        providers = services.model() instanceof ModelProviderCatalog catalog ? catalog : null;
+        providers = services.providers();
         decisions = new DecisionService(journal, services.approvals(), services.clock());
         var prompts = new PromptComposer(services.clock());
         var effects = new EffectRuntime(journal, services.hrms(), decisions);
@@ -57,20 +60,10 @@ public final class SessionRuntime implements LoopContext {
 
     public boolean enqueue(InboxManager.Command command) {
         // 在写入持久化队列前拒绝未知档位，防止无效命令反复阻塞后续回合。
-        if (command.modelProvider() != null) {
-            selectProvider(command.modelProvider());
+        if (command.modelProvider() != null && (providers == null || providers.find(command.modelProvider()).isEmpty())) {
+            throw new AstraException(ErrorCode.E_RELATION, "模型档位不存在或未启用", Map.of(INVALID_MODEL_PROVIDER, true));
         }
         return inbox.enqueue(command);
-    }
-
-    private ModelProviderCatalog.Provider selectProvider(String requested) {
-        if (providers != null) {
-            return providers.resolve(requested);
-        }
-        if (requested != null) {
-            throw new AstraException(ErrorCode.E_SEAM_MISSING, "未配置模型档位目录");
-        }
-        return null;
     }
 
     public void answer(String decisionId, Actor approver, boolean approve) {
@@ -175,18 +168,42 @@ public final class SessionRuntime implements LoopContext {
 
     @Override
     public boolean claimInput(InputBoundary boundary) {
-        return journal.update(batch -> {
-            var claimed = InboxManager.claim(batch, boundary);
-            if (claimed.isEmpty()) {
-                return false;
+        if (boundary == InputBoundary.NEXT_STEP) {
+            // STEER 只补充当前上下文，不能覆盖回合快照。
+            return journal.update(batch -> InboxManager.claim(batch, boundary).isPresent());
+        }
+        return journal.update(this::startNextTurn);
+    }
+
+    private boolean startNextTurn(SessionJournal.Batch batch) {
+        // 目录可能在排队期间变更。拒绝和出队同批落账，未获选的输入不能进入模型上下文。
+        var pending = InboxManager.next(batch, InputBoundary.NEXT_TURN);
+        while (pending.isPresent()) {
+            var command = pending.get();
+            String requested = command.modelProvider();
+            var selected = selectForTurn(requested);
+            if (selected == null && (providers != null || requested != null)) {
+                InboxManager.reject(batch, command);
+                pending = InboxManager.next(batch, InputBoundary.NEXT_TURN);
+                continue;
             }
-            if (boundary == InputBoundary.NEXT_TURN) {
-                // 按实际认领的命令锁定。STEER 只补充当前上下文，不能覆盖回合快照。
-                revisions.start(journal.identity().agentId(), batch, selectProvider(claimed.get().modelProvider()));
-                ProgramCounter.mark(batch, OpState.PhaseKind.CHECKPOINT);
-            }
+            InboxManager.accept(batch, command);
+            revisions.start(journal.identity().agentId(), batch, selected, requested);
+            ProgramCounter.mark(batch, OpState.PhaseKind.CHECKPOINT);
             return true;
-        });
+        }
+        return false;
+    }
+
+    private ModelProviderCatalog.Provider selectForTurn(String requested) {
+        if (providers == null) {
+            return null;
+        }
+        var selected = providers.find(requested);
+        if (requested != null && selected.isEmpty()) {
+            return providers.find(null).orElse(null);
+        }
+        return selected.orElse(null);
     }
 
     @Override
@@ -250,7 +267,7 @@ public final class SessionRuntime implements LoopContext {
 
     /** 内核运行端口，可在冷恢复时复用账本和版本目录并更换驱动实例。 */
     public record Services(EventStore store, RevisionPinResolver revisions, ContentBlobStore blobs, ModelAdapter model,
-                           HrmsGateway hrms, ApprovalRouter approvals, Aes256Gcm cipher, Clock clock) {
+                           ModelProviderCatalog providers, HrmsGateway hrms, ApprovalRouter approvals, Aes256Gcm cipher, Clock clock) {
         public Services {
             SpiChecks.require(store != null && revisions != null && blobs != null && model != null
                     && hrms != null && approvals != null && cipher != null && clock != null, "runtime.services");

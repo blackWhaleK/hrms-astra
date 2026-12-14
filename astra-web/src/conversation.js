@@ -1,5 +1,5 @@
 const TIMELINE_EVENTS = new Set([
-  'turn/start', 'turn/end', 'user/message', 'assistant/message', 'tool/call', 'tool/result',
+  'inbox', 'turn/start', 'turn/end', 'user/message', 'assistant/message', 'tool/call', 'tool/result',
   'decision/state', 'x/core/turn-revision-pin',
 ])
 

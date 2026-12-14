@@ -1,16 +1,12 @@
 package com.company.hrms.astra.server;
 
-import com.company.hrms.astra.core.InboxManager;
 import com.company.hrms.astra.ledger.Trace;
-import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.server.ServerIntegrationTest.Infrastructure;
 import com.company.hrms.astra.server.ServerIntegrationTest.LiveStream;
 import com.company.hrms.astra.server.identity.IdentityDirectory;
-import com.company.hrms.astra.server.runtime.SessionRuntimeFactory;
 import com.company.hrms.astra.server.session.SessionViews;
 import com.company.hrms.astra.spi.model.ModelProviderCatalog;
 import com.company.hrms.astra.store.db.DbEventStore;
-import com.company.hrms.astra.store.db.mapper.SessionMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import org.junit.jupiter.api.Test;
@@ -27,7 +23,6 @@ import java.util.Objects;
 import static com.company.hrms.astra.protocol.EventTypes.*;
 import static com.company.hrms.astra.server.ServerIntegrationTest.api;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ModelRoutingIntegrationTest {
     private static final String EMPLOYEE = "RL000009";
@@ -42,6 +37,17 @@ class ModelRoutingIntegrationTest {
              var openAi = new MockOpenAiGateway(ModelRoutingIntegrationTest::leave)) {
             String key;
             try (var first = launch(resources, xz, openAi, false)) {
+                var profile = api(first).get("/api/v1/me", EMPLOYEE, 200);
+                assertThat(profile.path("defaultModelProvider").asText()).isEqualTo("deepseek");
+                assertThat(profile.path("modelProviders")).hasSize(2).allSatisfy(item -> assertThat(item.size()).isEqualTo(3));
+                assertThat(profile.path("modelProviders")).extracting(item -> item.path("providerId").asText())
+                        .containsExactly("deepseek", "intranet");
+                assertThat(profile.at("/modelProviders/0/label").asText()).isEqualTo("DeepSeek");
+                assertThat(profile.at("/modelProviders/1/label").asText()).isEqualTo("内网智能网关");
+                assertThat(profile.at("/modelProviders/0/model").asText()).isEqualTo("openai-model");
+                assertThat(profile.at("/modelProviders/1/model").asText()).isEqualTo("xz-model");
+                assertThat(profile.toString()).doesNotContain("accessCode", "apiKey", "baseUrl", "headers",
+                        "access-code", "api-key", "base-url", "fixture", xz.url(), openAi.url());
                 key = parkAndEnqueue(first);
                 assertThat(xz.requests).isEmpty();
                 assertThat(openAi.chat).hasSize(1);
@@ -79,6 +85,23 @@ class ModelRoutingIntegrationTest {
         }
     }
 
+    @Test
+    @Timeout(80)
+    void missingCatalogReturnsEmptyOptionsAndNullDefault() throws Exception {
+        try (var resources = new Infrastructure(); var openAi = new MockOpenAiGateway(ModelRoutingIntegrationTest::leave)) {
+            var args = new ArrayList<>(List.of(resources.arguments(openAi.url())));
+            args.removeIf(arg -> arg.startsWith("--astra.llm.default-provider="));
+            args.add("--astra.llm.default-provider=false");
+            try (var app = SpringApplication.run(AstraServerApplication.class, args.toArray(String[]::new))) {
+                assertThat(app.getBeansOfType(ModelProviderCatalog.class)).isEmpty();
+                var me = api(app).get("/api/v1/me", EMPLOYEE, 200);
+                assertThat(me.path("modelProviders").isArray()).isTrue();
+                assertThat(me.path("modelProviders")).isEmpty();
+                assertThat(me.path("defaultModelProvider").isNull()).isTrue();
+            }
+        }
+    }
+
     private static String parkAndEnqueue(ConfigurableApplicationContext app) throws Exception {
         var client = api(app);
         String key = client.post(SESSIONS, EMPLOYEE, "{\"agentId\":\"hr-self-service\"}", 201).path("sessionKey").asText();
@@ -90,15 +113,28 @@ class ModelRoutingIntegrationTest {
             stream.await("ledger", data -> TURN_END.equals(data.path("type").asText())
                     && "parked".equals(data.at("/data/reason").asText()));
         }
-        var identity = app.getBean(IdentityDirectory.class).find(EMPLOYEE).orElseThrow();
-        var session = app.getBean(SessionViews.class).owned(key, identity.actor());
-        assertThat(session.runState()).isEqualTo(SessionMapper.RunState.PARKED);
-        var runtime = app.getBean(SessionRuntimeFactory.class).commands(session, identity);
-        var kind = InboxManager.Kind.FOLLOW_UP;
-        assertThatThrownBy(() -> runtime.enqueue(new InboxManager.Command("web", "follow", kind, "无效", "disabled")))
-                .isInstanceOf(AstraException.class);
-        assertThat(runtime.enqueue(new InboxManager.Command("web", "follow", kind, "第二问", "intranet"))).isTrue();
-        assertThat(runtime.enqueue(new InboxManager.Command("web", "follow", kind, "重复", "deepseek"))).isFalse();
+        assertThat(client.get(path, EMPLOYEE, 200).path("runState").asText()).isEqualTo("PARKED");
+        var store = app.getBean(DbEventStore.class);
+        var head = store.load(key).head();
+        for (String provider : List.of("disabled", "unknown")) {
+            var error = client.post(path + "/messages", EMPLOYEE, """
+                    {"clientId":"web","commandId":"follow","text":"无效","modelProvider":"%s"}
+                    """.formatted(provider), 400);
+            assertThat(error.path("code").asText()).isEqualTo("E_RELATION");
+            assertThat(error.path("message").asText()).contains("模型档位");
+            assertThat(store.load(key).head()).isEqualTo(head);
+        }
+        var follow = client.post(path + "/messages", EMPLOYEE, """
+                {"clientId":"web","commandId":"follow","text":"第二问","kind":"FOLLOW_UP","modelProvider":"intranet"}
+                """, 202);
+        assertThat(follow.path("accepted").asBoolean()).isTrue();
+        assertThat(client.post(path + "/messages", EMPLOYEE, """
+                {"clientId":"web","commandId":"follow","text":"重复","modelProvider":"deepseek"}
+                """, 202).path("accepted").asBoolean()).isFalse();
+        assertThat(store.load(key).events()).last().satisfies(row -> {
+            assertThat(row.event().type()).isEqualTo(INBOX);
+            assertThat(row.event().data().path("modelProvider").asText()).isEqualTo("intranet");
+        });
         return key;
     }
 

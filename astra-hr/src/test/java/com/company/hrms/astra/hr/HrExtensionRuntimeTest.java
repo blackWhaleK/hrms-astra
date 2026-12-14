@@ -223,7 +223,7 @@ class HrExtensionRuntimeTest {
         var actor = gateway.getIdentity("RL000009").orElseThrow().actor();
         var session = new SessionRuntime.Session(SESSION, SELF, actor, gateway.scopeFor(actor.rlzyId()), ignored -> { });
         return new SessionRuntime(session, new SessionRuntime.Services(context.getBean(DbEventStore.class),
-                context.getBean(RevisionPinResolver.class), context.getBean(DbContentBlobStore.class), model, gateway,
+                context.getBean(RevisionPinResolver.class), context.getBean(DbContentBlobStore.class), model, null, gateway,
                 request -> Optional.empty(), CIPHER, CLOCK));
     }
 

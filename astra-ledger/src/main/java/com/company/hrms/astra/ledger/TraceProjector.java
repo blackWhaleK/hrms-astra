@@ -74,7 +74,25 @@ public final class TraceProjector {
         var from = data.path("fromRevision");
         Integer fromRevision = TURN_REVISION_PIN.equals(event.type()) && from.isIntegralNumber() ? from.intValue() : null;
         return new Trace.Context(turnNo, stepNo, revision, state.taint(), toolUseId, decisionId, toolName, trigger,
-                reason, decision == null ? null : decision.status(), fromRevision);
+                reason, decision == null ? null : decision.status(), fromRevision, modelSelection(row));
+    }
+
+    private static Trace.ModelSelection modelSelection(StoredEvent row) {
+        if (row.hasEncryptedDetails()) {
+            return null;
+        }
+        var event = row.event();
+        var data = event.data();
+        if (TURN_START.equals(event.type()) && data.has("model")) {
+            return new Trace.ModelSelection(data.path("requestedModelProvider").textValue(),
+                    data.path("modelProvider").textValue(), data.path("model").textValue(),
+                    data.path("modelFallback").booleanValue(), null, null);
+        }
+        if (INBOX.equals(event.type()) && data.path("rejected").booleanValue()) {
+            return new Trace.ModelSelection(data.path("requestedModelProvider").textValue(), null, null,
+                    false, data.path("errorCode").textValue(), data.path("commandId").textValue());
+        }
+        return null;
     }
 
     private static String toolName(LedgerState.Turn turn, String id) {

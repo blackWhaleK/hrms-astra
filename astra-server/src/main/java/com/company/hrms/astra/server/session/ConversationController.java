@@ -52,7 +52,7 @@ public final class ConversationController {
         }
         SpiChecks.require(body.clientId() != null && body.clientId().length() <= 64, "clientId");
         SpiChecks.require(body.commandId() != null && body.commandId().length() <= 64, "commandId");
-        var command = new InboxManager.Command(body.clientId(), body.commandId(), kind, body.text());
+        var command = new InboxManager.Command(body.clientId(), body.commandId(), kind, body.text(), body.modelProvider());
         boolean accepted = runtimes.commands(session, identity).enqueue(command);
         runner.wake(session.sessionKey(), trace(request));
         return ResponseEntity.accepted().body(new Accepted(accepted));
@@ -96,7 +96,7 @@ public final class ConversationController {
     }
 
     /** 只读对话输入及客户端幂等键。 */
-    public record Message(String text, InboxManager.Kind kind, String clientId, String commandId) {
+    public record Message(String text, InboxManager.Kind kind, String clientId, String commandId, String modelProvider) {
     }
 
     /** 标识 inbox 是否接收了一条新命令。 */

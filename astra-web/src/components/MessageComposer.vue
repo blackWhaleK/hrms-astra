@@ -1,5 +1,6 @@
 <script setup>
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { modelProviderKey } from '../composables/useModelProvider.js'
 import { newCommandId } from '../commandId.js'
 import { messageKinds } from '../conversation.js'
 
@@ -9,6 +10,7 @@ const props = defineProps({
   send: { type: Function, required: true },
   cancel: { type: Function, required: true },
 })
+const { withProvider } = inject(modelProviderKey)
 const labels = {
   PROMPT: '发送',
   STEER: '补充说明',
@@ -34,9 +36,9 @@ watch(() => props.runState, () => { kind.value = '' })
 
 async function sendMessage() {
   if (sending.value || (!pending.value && (!selectedKind.value || !draft.value.trim()))) return
-  const command = pending.value ?? {
+  const command = pending.value ?? withProvider({
     text: draft.value.trim(), kind: selectedKind.value, clientId: props.clientId, commandId: newCommandId(),
-  }
+  })
   sending.value = true
   feedback.value = ''
   error.value = ''

@@ -53,6 +53,7 @@ watch([rows, viewport, () => props.decisionId], () => {
         <h3>{{ row.role === 'USER' ? '你' : '助手' }}</h3>
         <p class="plain-text">{{ row.text }}</p>
       </article>
+      <p v-else-if="row.kind === 'modelNotice'" class="revision-notice" role="status">{{ row.text }}</p>
       <p v-else-if="row.kind === 'revisionChange'" class="revision-notice">
         已自动切换至助手配置 v{{ row.toRevision }}
       </p>

@@ -17,12 +17,13 @@ public record Timeline(String sessionKey, List<Entry> entries, long headSeq, Run
     /** 时间轴项目共享事件位置，利用类型区分渲染方式。 */
     @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
     @JsonSubTypes({
+        @JsonSubTypes.Type(value = ModelNotice.class, name = "modelNotice"),
         @JsonSubTypes.Type(value = Message.class, name = "message"),
         @JsonSubTypes.Type(value = ToolProgress.class, name = "toolProgress"),
         @JsonSubTypes.Type(value = ApprovalCard.class, name = "approval"),
         @JsonSubTypes.Type(value = SecureCard.class, name = "secureCard")
     })
-    public sealed interface Entry permits Message, ToolProgress, ApprovalCard, SecureCard {
+    public sealed interface Entry permits ModelNotice, Message, ToolProgress, ApprovalCard, SecureCard {
         Position position();
     }
 
@@ -37,6 +38,10 @@ public record Timeline(String sessionKey, List<Entry> entries, long headSeq, Run
 
     /** 仅记录新回合采用不同助手修订的位置。 */
     public record RevisionChange(Position position, int fromRevision, int toRevision) {
+    }
+
+    /** 仅供界面显示的选档提示，不参与模型上下文。 */
+    public record ModelNotice(Position position, String text) implements Entry {
     }
 
     /** 用户或助手的可见正文。 */

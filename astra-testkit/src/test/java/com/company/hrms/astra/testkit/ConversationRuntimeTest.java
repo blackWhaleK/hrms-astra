@@ -12,11 +12,14 @@ import com.company.hrms.astra.protocol.OpState;
 import com.company.hrms.astra.protocol.Sha256;
 import com.company.hrms.astra.spi.loop.StepOutcome;
 import com.company.hrms.astra.spi.model.ModelMessage;
+import com.company.hrms.astra.spi.model.ModelProviderCatalog;
+import com.company.hrms.astra.spi.model.ModelProviderCatalog.Provider;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.HashMap;
+import java.util.List;
 
 import static com.company.hrms.astra.protocol.EventTypes.*;
 import static com.company.hrms.astra.testkit.RuntimeFixture.*;
@@ -93,6 +96,61 @@ class ConversationRuntimeTest {
         var timeline = TimelineProjector.project(fixture.runtime.snapshot());
         assertThat(timeline.revisionChanges()).extracting(Timeline.RevisionChange::fromRevision).containsExactly(3, 4);
         assertThat(timeline.revisionChanges()).extracting(Timeline.RevisionChange::toRevision).containsExactly(4, 3);
+    }
+
+    private record Catalog(String defaultProvider, List<Provider> providers) implements ModelProviderCatalog {
+    }
+
+    private static RuntimeFixture withProviders() {
+        var fixture = new RuntimeFixture(true);
+        fixture.coldRestart(Clock.systemUTC(), new Catalog("deepseek", List.of(
+                new Provider("deepseek", "外部", "original", true),
+                new Provider("intranet", "内部", "internal", false))));
+        return fixture;
+    }
+
+    @Test
+    void disabledFollowUpFallsBackOnlyAfterPinnedApprovalResume() {
+        var fixture = withProviders();
+        fixture.enqueue("1", InboxManager.Kind.PROMPT, "请假");
+        fixture.model.then(calls(call("write", WRITE, NODES.objectNode().put("days", 1).toString())));
+        assertThat(fixture.run()).isEqualTo(StepOutcome.PARKED);
+        fixture.runtime.enqueue(new InboxManager.Command("web", "2", InboxManager.Kind.FOLLOW_UP, "追问", "intranet"));
+        fixture.coldRestart(Clock.systemUTC(), new Catalog("deepseek",
+                List.of(new Provider("deepseek", "外部", "updated", false))));
+        var decision = fixture.runtime.snapshot().state().decisions().values().iterator().next();
+        fixture.runtime.answer(decision.request().decisionId(), APPROVER, true);
+        fixture.model.then(says("已申请"));
+        fixture.model.then(says("已处理"));
+        assertThat(fixture.run()).isEqualTo(StepOutcome.TURN_ENDED);
+        assertThat(fixture.run()).isEqualTo(StepOutcome.TURN_ENDED);
+        assertThat(fixture.model.requests()).extracting(request -> request.model())
+                .containsExactly("original", "original", "updated");
+        assertThat(fixture.payloads(TURN_START)).extracting(data -> data.path("modelFallback").asBoolean())
+                .containsExactly(false, false, true);
+        assertThat(trace(fixture).entries()).extracting(entry -> entry.context().modelSelection())
+                .contains(new Trace.ModelSelection("intranet", "deepseek", "updated", true, null, null));
+        assertThat(TimelineProjector.project(fixture.runtime.snapshot()).entries())
+                .anyMatch(entry -> entry instanceof Timeline.ModelNotice notice && notice.text().contains("deepseek"));
+    }
+
+    @Test
+    void missingDefaultRejectsOnlyUnavailableInputsWithoutAddingThemToContext() {
+        var fixture = withProviders();
+        var kind = InboxManager.Kind.FOLLOW_UP;
+        fixture.runtime.enqueue(new InboxManager.Command("web", "1", kind, "不可执行", "intranet"));
+        fixture.enqueue("2", kind, "默认不可用");
+        fixture.runtime.enqueue(new InboxManager.Command("web", "3", kind, "继续", "deepseek"));
+        fixture.coldRestart(Clock.systemUTC(), new Catalog("missing",
+                List.of(new Provider("deepseek", "外部", "enabled", true))));
+        fixture.model.then(says("完成"));
+        assertThat(fixture.run()).isEqualTo(StepOutcome.TURN_ENDED);
+        assertThat(fixture.run()).isEqualTo(StepOutcome.IDLE);
+        assertThat(fixture.payloads(USER_MESSAGE)).extracting(data -> data.path("text").asText()).containsExactly("继续");
+        assertThat(fixture.payloads(INBOX)).filteredOn(data -> data.path("rejected").asBoolean())
+                .hasSize(2).allSatisfy(data -> assertThat(data.path("pending").booleanValue()).isFalse());
+        assertThat(trace(fixture).entries()).extracting(entry -> entry.context().modelSelection())
+                .contains(new Trace.ModelSelection("intranet", null, null, false, "E_SEAM_MISSING", "1"));
     }
 
     @Test
