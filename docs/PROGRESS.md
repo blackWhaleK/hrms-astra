@@ -1,15 +1,15 @@
 # HRMS Astra 研发进度看板（PROGRESS.md）
 
 > **说明**：本文件由开发者与 Codex 共同维护。每次开始编码前请先阅读本看板，每完成一个子任务并通过 `mvn test` 验证后，请更新勾选状态与验证记录。
-> **架构规格基准**：`docs/agnes-java-spec.md`（v1.2 企业内网适配版）
+> **架构规格基准**：`docs/agnes-java-spec.md`（v1.3 企业内网实机联调与双模型热切版） & `docs/内网模型接口协议.md`（行内智能平台网关 V1.6）
 
 ---
 
 ## 当前状态概览
 
-- **当前所处里程碑**：M5 企业内网基础设施全面适配重构（已完成）
-- **下一步待办任务**：M5 全量验收已通过
-- **基础设施状态**：JDK 17、Maven 3.10、OrbStack 已就绪；本地 Compose 已配置为 `enmotech/opengauss-lite:5.1.0`（`A` 模式）+ `redis:7-alpine` + `elasticsearch:7.17.24`
+- **当前所处里程碑**：M6 内网双配置切换、Redis `6.2.20`、无 Embedding 制度检索与双模型网关热切（进行中）
+- **下一步待办任务**：**M6-2**（ES 7.x 无 Embedding 原生增强 BM25 检索模式，待 M6-1 独立审查后推进）
+- **基础设施状态**：JDK 17、Maven 3.10、OrbStack 已就绪。M6-1 验收时 openGauss 5.1.0（A 模式）、Redis 6.2.20、Elasticsearch 7.17.24 均为 `healthy`。
 
 ---
 
@@ -99,6 +99,12 @@
 - [x] **M5-3**（Redis 跨副本实时广播与唤醒）：移除原 PG `LISTEN / NOTIFY` 实现，改用 `StringRedisTemplate`（事务 `afterCommit` 发布）+ `RedisMessageListenerContainer`（含 `SmartLifecycle` 优雅停机及重连/订阅后的账本 `seq` 游标补拉与审批待办重算）驱动跨 Pod SSE 流与 `PARKED` 唤醒，通过双副本真库集成测试
 - [x] **M5-4**（`astra-search-es7` 切换至 Spring `ElasticsearchTemplate`）：引入 `spring-boot-starter-data-elasticsearch`（移除启动类对 ES 自动配置的硬排除，并在客户端底层统一注入 `compatible-with=7` 协议头兼容 ES 7.x），基于 `ElasticsearchOperations` / `ElasticsearchTemplate` 重构索引初始化、分词器探测、批量写入、按条件删除及 `StringQuery`（ES 7 `script_score` `cosineSimilarity + 1.0` + BM25）双路混合召回与 RRF 融合，通过 ES 7.17 真库测试
 - [x] **M5-5**（配置、Helm Chart 同步与全量回归验收）：同步更新 `application.yml`、`deploy/helm`（GaussDB + Redis 配置）及关联测试夹具，在本地 `openGauss 5.1 (A 模式) + Redis 7 + ES 7.17` 环境下完成前后端全量测试、单可执行 JAR 打包、Helm 严格校验及零外键/零 PG 方言残留核查
+
+### M6：内网双配置切换、Redis `6.2.20`、无 Embedding 制度检索与双模型网关热切
+- [x] **M6-1**（Redis `6.2.20` 升级与 `local` / `intranet` 双环境配置文件切换）：将 `docker-compose.yml` 缓存镜像切换为 `redis:6.2.20-alpine`；按规格 §17.1 建立 `application.yml`（默认激活 `${SPRING_PROFILES_ACTIVE:local}`）+ `application-local.yml`（本地 OrbStack 调试配置）+ `application-intranet.yml`（预置公司内网 GaussDB `128.1.1.86:8000/hrmsdb` 用户 `cib`、ES `128.0.28.103:9200` 用户 `elastic` Basic Auth、Redis `128.0.29.44:6379` `database: 11` 及环境变量覆盖占位）；补齐 ES `username` / `password` 认证透传与 `compatible-with=7` 头共存测试、Redis `6.2.20` 指定 `database: 11` + 密码认证 Pub/Sub 测试及 `gaussdbjdbc` 带参 URL 兼容校验
+- [ ] **M6-2**（`astra-search-es7` 无 Embedding 原生增强 `BM25` 检索模式）：新增 `astra.es7.retrieval-mode: bm25 | hybrid`（`intranet` 与无向量网关时默认 `bm25`）；在 `bm25` 模式下彻底解耦对 `EmbeddingAdapter` / 远程 `/v1/embeddings` 的强依赖（无需假向量凑数），支持无向量字段写入制度切块、后台编辑重索引，检索采用角色 `visibility` 与 `category` 前置过滤 + 多字段加权 BM25（`doc_title^3, section_path^2, content^1`）叠加 `match_phrase` 连续短语加权；保留 `hybrid` 模式 100% 兼容原有双路 RRF，通过 ES 7.17 真库双模式测试
+- [ ] **M6-3**（行内智能网关 `XzGatewayModelAdapter` 协议适配与多模型回合级路由锁定）：按 `docs/内网模型接口协议.md` 与规格 §4.2 实现 `XzGatewayModelAdapter`（`POST /xzgateway/api/v1/chat`、**仅限该适配器私有 `HttpClient` 实例**的 `ssl-skip-verify` 自签证书跳过、15 个行内公共请求头——其中 **`userId` 固定直接传当前调用员工的 `rlzyId`** + 上海时区当日唯一流水号、响应头 `rspCode` 校验与日志脱敏、剔除 `"n"` 字段与 `temperature in (0, 1.0]` 保护、流式/非流式 `stream_options` 精细控制、同时兼容 `tool_calls` 与旧版 `function_call` 及 `finish_reason=normal|safe`/`flag=1` 安全提示兜底、`tool-message-mode: openai_tool | user_envelope` 奇偶消息规整开关）；实现 `astra.llm` 多模型注册表（`deepseek` + `intranet`）与内核回合级模型锁定（**所选模型档位配置的 `model` 直接优先覆盖 `AgentRevision.primaryModel`**；运行中及 `PARKED` 续跑保持锁定模型，`IDLE` 开启下一回合平滑切换，Trace `request/header` 与 `cost/ledger` / `cost_daily` 精确记录真实模型），使用本地自签证书 HTTPS 模拟网关完成完备单测
+- [ ] **M6-4**（`astra-web` 页面模型切换按钮、Helm 同步与全链路回归验收）：扩展 `GET /api/v1/me` 下发已启用的模型档位列表 `modelProviders` 与 `defaultModelProvider`，扩展 `POST /api/v1/sessions/{id}/messages` 接收可选 `modelProvider`；在 Vue 3 工作台（零新增重型依赖）面向所有用户在**独立门户顶部栏**与 **`?embed=1` 嵌入模式对话头部**均提供模型切换按钮（当仅启用 `<= 1` 个模型时自动隐藏切换按钮），支持回合间丝滑切换与运行中锁定提示；同步更新 `.env`、`deploy/helm` 配置项，完成前后端全量测试、可执行单 JAR 打包与双 Profile 配置装载核验
 
 ---
 
@@ -209,3 +215,8 @@
 | 2026-12-13 | M5-4 | Boot 自动配置 Spring ElasticsearchTemplate，发送前统一 ES7 协议头，保留 NDJSON 和写别名约束。StringQuery 双路召回并在应用层按 RRF(k=60) 融合 | ES 7.17.24 真库验证协议、映射、分词、增删、权限和混合检索。Maven 定向运行 Es7*Test、PolicySynchronizationTest、HrExtensionRuntimeTest、服务只读闭环，共 13 项通过 |
 | 2026-12-13 | M5-5 配置和定向验证 | Chart 默认由 DBA 预建表，Redis 通道按命名空间和发布名隔离。修正非流式请求专用字段、审批嵌套映射的逐行分页。 | Helm 3.17.3 严格校验及两套参数渲染通过。前端 37 项通过且构建成功。模型 19 项、空队列与审批/双副本/对账 5 项定向回归通过 |
 | 2026-12-13 | M5-5 | openGauss 5.1.0 A 模式（普通账号 astra）+ Redis 7.4.12 + ES 7.17.24 通过本地验收。402 个代码与配置文件扫描无禁用依赖、外键与旧方言。内核四模块依赖方向验证通过。生产私服 505 及真实模型网关未连接 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 215 项全过，零跳过、零警告。`npm --prefix astra-web test` 37 项全过，`npm --prefix astra-web run build` 和 `helm lint --strict deploy/helm` 通过。`mvn -B -ntp -Pweb -DskipTests package` 仅生成一个可执行服务，核对全部静态文件、两份 DDL 和 16 份 Mapper，隔离启动实测 readiness UP、首页及身份接口通过，29 表、0 外键 |
+| 2026-12-14 | M6 架构规格升级（v1.3） | 经负责人确认内网实机中间件参数与《智能平台大模型应用服务接入手册 V1.6》（`docs/内网模型接口协议.md`），升级 `docs/agnes-java-spec.md` 至 v1.3 并同步 `AGENTS.md`、`docs/REVIEWER.md`：1. 缓存统一对齐 Redis `6.2.20`，建立 `local` / `intranet` 双 Profile 配置文件一键切换（含 ES Basic Auth 与 Redis `database: 11`）；2. 针对内网暂无 Embedding 接口，新增 `astra.es7.retrieval-mode=bm25 \| hybrid` 双模式，默认以“大模型检索词改写 + ES7 权限前置过滤 + 多字段加权 BM25 与短语加权”实现零外部向量接口依赖的制度检索；3. 设计 `XzGatewayModelAdapter`（`/xzgateway/api/v1/chat` + 15 项行内公共头 + 独立客户端级 SSL 证书跳过）与 DeepSeek 双模型共管，支持 Web 页面一键切换与回合级锁定 | 文档修订就绪，待 Codex 从 `M6-1` 开始按切片推进并经 Reviewer 逐轮验收提交 |
+| 2026-12-14 | M6-1 双环境与连接配置 | 依 §17.1 分离 local / intranet，公共层保留生产配置与原有 Spring AI 映射。检索模式、模型档位仅作配置预置。ES 认证复用 Boot，未新增依赖。 | Maven 定向运行 ApplicationProfilesTest 和 ElasticsearchAuthenticationTest，4 项通过。回环 HTTP 核验 Basic Auth 与 ES7 JSON、批量 NDJSON 头共存。gaussdbjdbc 506.0.0.b058 离线 acceptsURL 为 true，parseURL 保留全部 4 个参数；仅 characterEncoding 属于这 4 项中的原生属性，useSSL 未转换为 ssl 或 sslmode。可通过 DB_URL 覆盖完整连接串。未连接内网。 |
+| 2026-12-14 | M6-1 Redis 真库联调 | Compose 更新为 `redis:6.2.20-alpine`，保留 Redis 7 旧匿名卷。使用同一 Compose 服务在本机回环临时启动随机密码实例，测试进程共享 REDIS_PASSWORD、REDIS_PORT 和 REDIS_DB=11，结束后自动清理。 | 匿名 PING 收到 NOAUTH，认证后库 11 返回 PONG。DbNotificationsTest 与 ServerIntegrationTest 共 5 项通过，CLIENT LIST 确认两个副本的普通和订阅连接均选库 11，验证提交后发布、回滚抑制、审批唤醒、跨副本 SSE 和断线重连。 |
+| 2026-12-14 | M6-1 全量验收 | 本地 openGauss 5.1.0（A 模式）使用与内网参考 URL 相同的四个查询参数，默认免密 Redis 6.2.20 与 ES 7.17.24 均通过真库回归，Compose 三服务均 healthy。 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 通过 219 项（2 分 44 秒），编译警告、失败、错误、跳过均为 0。`npm --prefix astra-web run build` 和 `mvn -B -ntp -Pweb -DskipTests package` 成功，11 个 JAR 中仅 astra-server 为 Boot 可执行包，3 份 YAML 和 5 个 Web 产物逐字节核对一致。 |
+| 2026-12-14 | M6-1 内网配置切换复验 | 设置 `SPRING_PROFILES_ACTIVE=intranet`，将数据库、ES、带密码 Redis 及模型请求全部定向到本机测试环境。 | ServerIntegrationTest 4 项全部通过，6 次启动均确认激活 intranet，含 11 号库双副本通知与恢复。该复验不重复计入全量测试数。 |

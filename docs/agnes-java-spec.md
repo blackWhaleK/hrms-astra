@@ -1,9 +1,9 @@
-# HRMS Astra：企业级 HR Agent 运行时规格说明书（v1.2 企业内网适配版）
+# HRMS Astra：企业级 HR Agent 运行时规格说明书（v1.3 企业内网实机联调与双模型热切版）
 
 > **参考开源项目**：[`AgnesAI-Labs/agnes-harness`](https://github.com/AgnesAI-Labs/agnes-harness)（TypeScript，Apache-2.0）
 > **目标业务域**：自研人力资源管理系统（HRMS）智能助手与受控业务办理平台
-> **技术基线**：JDK 17 + Spring Boot 3.5.9 + Spring AI 1.1.2 + GaussDB 505（集中式 `A` 模式 / 本地 openGauss 5.1） + Redis + Elasticsearch 7.x（Spring Data Elasticsearch Template） + Vue 3 + Kubernetes
-> **文档状态**：v1.2（针对企业内网生产基础设施完成全面适配：关系库由 PostgreSQL 切换为集中式 GaussDB 505 `A` 模式并全量移除物理外键与 Flyway，存储模块统一为 `astra-store-db`；跨副本通知切换为内网标配 Redis `StringRedisTemplate`；ES 7.x 检索统一采用 Spring `ElasticsearchOperations` / `ElasticsearchTemplate`）
+> **技术基线**：JDK 17 + Spring Boot 3.5.9 + Spring AI 1.1.2 + GaussDB 505（集中式 `A` 模式 / 本地 openGauss 5.1） + Redis 6.2.20 + Elasticsearch 7.x（Spring Data Elasticsearch Template，支持无 Embedding 纯 BM25 与混合检索双模式） + 双模型网关热切换（DeepSeek / 内网 `xzAiGateway`） + Vue 3 + Kubernetes
+> **文档状态**：v1.3（针对公司内网实机中间件与总行智能平台模型网关完成定稿：缓存锁定 Redis `6.2.20`；提供 `local` / `intranet` 双 Profile 配置文件一键切换；支持无 Embedding 接口下的 ES 7.x 原生增强 BM25 制度检索模式；支持行内智能平台 `/xzgateway/api/v1/chat` 协议、独立 SSL 证书跳过及前端页面与 DeepSeek 模型的回合级动态切换）
 
 ---
 
@@ -14,7 +14,8 @@
 | v0.1 ~ v0.3 | 确立源项目内核移植边界；锁定 JDK 17 + Boot 3.5 + Spring AI、关系型数据库、ES 7.x、K8s、HRMS 模拟与适配、审批组与 90 天保留期 |
 | v1.0 | 收敛 `rlzy_id` 免登录直传模型、补齐完整 SQL DDL、K8s 跨副本 SSE 推送、L4 薪酬加密隔离与试点方案 |
 | v1.1 | 1. **新增三阶双层插件体系**：`AstraPlugin` 代码插件包 + 版本化 `Skill` 技能包 + **后台零代码声明式 HTTP API 工具**；<br>2. **新增全链路版本控制与“回合级锁定、新回合升级”机制**；<br>3. **二次核对 `agnes-harness` 源码补齐 7 项关键机制**：`op.state` 程序计数器、`inbox` 安全边界消息入队、`uncertain-effect-fence`、`verifierT0`、写工具参数错误粘性熔断、连续重复调用提醒、分段式 System Prompt 组装与单步推理请求留痕 |
-| **v1.2（当前）** | 1. **GaussDB 505（集中式 `A` 模式）深度适配**：存储模块重命名为 `astra-store-db`，使用华为 `gaussdbjdbc` 驱动（本地采用 `enmotech/opengauss-lite:5.1.0` `A` 模式镜像）；移除 Flyway，改为幂等基线 SQL 脚本与 `astra.db.init-schema` 开关；**全库严禁物理外键（移除全部 `REFERENCES` 与 `ON DELETE CASCADE`）**；彻底消除 `ON CONFLICT`、`JSONB` 运算符、PG 数组、`A` 模式空串转 `NULL` 及 `DATE` 带时分秒等方言隐患；<br>2. **Redis 跨副本实时广播**：移除 PG `LISTEN/NOTIFY`，改用内网标配 `spring-boot-starter-data-redis`（`StringRedisTemplate` + `RedisMessageListenerContainer`）实现跨 Pod SSE 推送与审批唤醒；<br>3. **Spring Data Elasticsearch Template 统一调用**：`astra-search-es7` 改用官方 `spring-boot-starter-data-elasticsearch` 的 `ElasticsearchOperations` / `ElasticsearchTemplate`（配置 `compatible-with=7` 协议头兼容内网 ES 7.x） |
+| v1.2 | 1. **GaussDB 505（集中式 `A` 模式）深度适配**：存储模块重命名为 `astra-store-db`，使用华为 `gaussdbjdbc` 驱动（本地采用 `enmotech/opengauss-lite:5.1.0` `A` 模式镜像）；移除 Flyway，改为幂等基线 SQL 脚本与 `astra.db.init-schema` 开关；**全库严禁物理外键（移除全部 `REFERENCES` 与 `ON DELETE CASCADE`）**；彻底消除 `ON CONFLICT`、`JSONB` 运算符、PG 数组、`A` 模式空串转 `NULL` 及 `DATE` 带时分秒等方言隐患；<br>2. **Redis 跨副本实时广播**：移除 PG `LISTEN/NOTIFY`，改用内网标配 `spring-boot-starter-data-redis`（`StringRedisTemplate` + `RedisMessageListenerContainer`）实现跨 Pod SSE 推送与审批唤醒；<br>3. **Spring Data Elasticsearch Template 统一调用**：`astra-search-es7` 改用官方 `spring-boot-starter-data-elasticsearch` 的 `ElasticsearchOperations` / `ElasticsearchTemplate`（配置 `compatible-with=7` 协议头兼容内网 ES 7.x） |
+| **v1.3（当前）** | 1. **Redis 版本对齐 `6.2.20` 与双环境配置切换**：本地 Compose 锁定 `redis:6.2.20-alpine`；建立 `application-local.yml`（本地调试）与 `application-intranet.yml`（公司内网 GaussDB `128.1.1.86:8000` / ES `128.0.28.103:9200` Basic Auth / Redis `128.0.29.44:6379` `db=11`）双 Profile 一键切换机制；<br>2. **无 Embedding 接口下的 ES 7.x 原生增强 BM25 模式**：新增 `astra.es7.retrieval-mode: bm25 \| hybrid`，内网默认 `bm25` 模式彻底解耦远程 Embedding 接口依赖，依靠“大模型检索词改写 + ES 7 权限前置过滤 + 多字段权重 BM25 与 `match_phrase` 短语加权”直接完成制度检索，后续开通 Embedding 可一键切回 `hybrid`；<br>3. **行内智能网关（`xzAiGateway` V1.6）接入与双模型页面热切**：支持 `/xzgateway/api/v1/chat` 协议、15 个行内公共请求头、独立 `HttpClient` SSL 证书校验跳过，并与外网 DeepSeek 模型共管于多模型注册表，支持 Web 页面一键切换（回合级锁定，新回合生效） |
 
 ---
 
@@ -52,7 +53,7 @@
 | 编号 | 决策维度 | 最终结论 | 架构落地方式 |
 | --- | --- | --- | --- |
 | D1 | 关系型数据库 | **GaussDB 505（集中式，`A` 兼容模式）** | 本地调试使用 `enmotech/opengauss-lite:5.1.0`（`A` 模式）；禁用物理外键、禁用 Flyway、禁用 PG 高版本专属方言，承载事件账本、寄存器投影、分布式会话租约、版本快照、审批组与 Mock HRMS 数据 |
-| D2 | 大模型与向量网关 | **OpenAI 兼容网关**（含 Chat 与通用 Embedding） | 基于 Spring AI `OpenAiChatModel` + `OpenAiEmbeddingModel` 接入 |
+| D2 | 大模型与向量网关 | **双轨模型网关可热切**（DeepSeek OpenAI 协议 + 行内 `xzAiGateway` 协议） | 外网调试走 Spring AI `OpenAiChatModel`（DeepSeek）；内网走 `XzGatewayModelAdapter`（`/xzgateway/api/v1/chat` + 15 个公共头 + 独立 SSL 证书跳过）；支持前端页面切换按钮与回合级锁定 |
 | D3 | 工具执行边界 | **首期仅接业务 API** | 不设本地 Shell/容器沙箱/本地文件工具；支持 Java 代码工具与后台声明式 HTTP API 工具 |
 | D4 | 审批机制 | **指定审批组，由管理后台配置** | 后台维护审批组（成员存 `rlzy_id`）及优先级路由规则，写操作挂起等待组内成员或签 |
 | D5 | 目标业务系统 | **自研 HRMS**（先模拟数据开发，后续适配） | 抽象 `HrmsGateway` SPI；内置持久化 `MockHrmsGateway`，预留 `HttpHrmsGateway` |
@@ -60,10 +61,10 @@
 | D7 | 密码学与数据留存 | **暂不需国密；数据保留 3 个月（90 天）** | `SHA-256` 账本哈希链 + `AES-256-GCM` 薪酬明细加密；定时任务在应用事务内按子表到主表顺序分批清理超 90 天会话数据 |
 | D8 | 前端交付形态 | **内置 Web 工作台** | Vue 3 极简少依赖（纯 JS + 原生语义化 CSS，不引入重型 UI 组件库），单包部署，支持独立门户与 HRMS `?embed=1` iframe 嵌入 |
 | D9 | 后端技术基线 | **JDK 17 + Spring Boot 3.5.9 + Spring AI 1.1.2** | 有界线程池 + 事件唤醒零驻留；显式关闭 Spring AI 内置工具自动执行循环 |
-| D10 | 知识检索存储 | **Elasticsearch 7.x** | 引入 `spring-boot-starter-data-elasticsearch`，通过 `ElasticsearchOperations` / `ElasticsearchTemplate`（配置 `compatible-with=7` 兼容头）实现 ES 7.x `dense_vector` + BM25 + RRF 混合检索 |
+| D10 | 知识检索存储 | **Elasticsearch 7.x（支持无 Embedding 纯 BM25 与混合双模式）** | 引入 `spring-boot-starter-data-elasticsearch`（`ElasticsearchTemplate` + `compatible-with=7` + Basic Auth）；支持 `retrieval-mode=bm25`（内网无 Embedding 默认，多字段加权 BM25 + 短语加权）与 `hybrid`（`dense_vector` + BM25 + RRF）切换 |
 | D11 | 插件与扩展机制 | **代码插件 + 版本化 Skill + 声明式 HTTP 工具** | 研发可按 `AstraPlugin` 模块扩展；管理员可在后台零代码配置新 HRMS HTTP 接口工具与业务 SOP |
 | D12 | 版本控制与锁定 | **不可变版本发布 + 新回合自动平滑升级** | 提示词、工具集、Skill 均带版本号支持回滚；运行中及 `PARKED` 回合锁定原版本，`IDLE` 开启新回合时自动切换至最新发布版 |
-| D13 | 运行基础设施 | **Kubernetes 多副本 + Redis** | GaussDB `writer_leases` 租约锁保证单会话单写者 + Redis Pub/Sub（`StringRedisTemplate`）实现跨 Pod SSE 流式广播与唤醒 |
+| D13 | 运行基础设施 | **Kubernetes 多副本 + Redis 6.2.20 + 双 Profile 配置** | GaussDB `writer_leases` 租约锁保证单会话单写者 + Redis `6.2.20` Pub/Sub（`StringRedisTemplate`，支持密码与指定 `database`）跨 Pod 广播；`local` / `intranet` 双配置文件一键切换 |
 
 ---
 
@@ -164,8 +165,8 @@ hrms-astra (parent pom)
 ├── astra-core              # 运行时内核：SessionRunner、InboxManager、EffectRuntime、UncertainEffectFence、ToolGate、
 │                           #             PromptComposer、RevisionPinResolver、DeclarativeHttpToolExecutor、VerifierT0、Compaction
 ├── astra-loop-default      # 默认循环：基于 LoopContext 与 op.state 的可恢复五阶段 ReAct 驱动
-├── astra-model-springai    # 模型适配：Spring AI 1.1.2 OpenAiChatModel（强制关闭自动工具执行）+ OpenAiEmbeddingModel
-├── astra-search-es7        # 制度检索：基于 Spring Data Elasticsearch (ElasticsearchTemplate + compatible-with=7) 的 ES 7.x 混合检索
+├── astra-model-springai    # 模型适配：多模型路由（RoutingModelAdapter）、Spring AI OpenAiChatModel（DeepSeek）+ 行内 XzGatewayModelAdapter（独立 SSL 跳过）
+├── astra-search-es7        # 制度检索：基于 Spring Data Elasticsearch (ElasticsearchTemplate + compatible-with=7 + Basic Auth) 的 ES 7.x BM25 / Hybrid 双模检索
 ├── astra-hr                # HR 插件包：实现 AstraPlugin，分装档案/考勤假期/薪酬/团队管理子包、DataScope/FieldMask、MockHrmsGateway
 ├── astra-store-db          # 关系库存储（GaussDB 505 A 模式 / openGauss 5.1）：MyBatis + XML Mapper、无外键幂等建表、DB 租约锁、Redis 通知总线、90 天清理
 ├── astra-server            # 服务入口：Spring Boot 3.5.9 主程序、RlzyIdentityFilter、会话/审批/插件与版本管理 API、全局异常处理
@@ -184,16 +185,31 @@ hrms-astra (parent pom)
 - **Spring AI BOM**：`1.1.2`（引入 `spring-ai-starter-model-openai`）
 - **关系型数据库驱动（GaussDB）**：`${gaussdb.jdbc.groupId}:gaussdbjdbc:${gaussdb.jdbc.version}`（父 POM 默认配置公网中央库可用的 `com.huaweicloud.gaussdb:gaussdbjdbc:506.0.0.b058` 连接本地 `enmotech/opengauss-lite:5.1.0`，企业内网可通过 Maven 属性一键切换为私服 `com.huawei.gaussdb:gaussdbjdbc` 505 版本；**彻底移除 `org.postgresql:postgresql` 与 Flyway**）
 - **持久层 ORM**：`org.mybatis.spring.boot:mybatis-spring-boot-starter:3.0.4`（官方原生 MyBatis，`@Mapper` 接口 + `classpath:mapper/*.xml` 分离）
-- **跨副本通知与缓存**：`org.springframework.boot:spring-boot-starter-data-redis`（`StringRedisTemplate` + `RedisMessageListenerContainer`）
-- **检索框架**：`org.springframework.boot:spring-boot-starter-data-elasticsearch`（通过 `ElasticsearchOperations` / `ElasticsearchTemplate` 操作 ES 7.x，底层配置 `compatible-with=7` Header）
+- **跨副本通知与缓存**：`org.springframework.boot:spring-boot-starter-data-redis`（对接 **Redis `6.2.20`**，本地镜像锁定 `redis:6.2.20-alpine`，支持密码认证与指定 `database` 索引，`StringRedisTemplate` + `RedisMessageListenerContainer`）
+- **检索框架**：`org.springframework.boot:spring-boot-starter-data-elasticsearch`（通过 `ElasticsearchOperations` / `ElasticsearchTemplate` 操作 ES 7.x，支持 Basic Auth 账号密码认证，底层配置 `compatible-with=7` Header，支持 `bm25` 与 `hybrid` 双检索模式）
 - **JSON Schema 校验**：`com.networknt:json-schema-validator:1.5.6`
 - **容错与分布式锁**：`Resilience4j 2.3.0`、`ShedLock 6.3.0`（JDBC）、`Caffeine`
 
-### 4.2 Spring AI 调用铁律
-1. **严禁框架接管工具循环**：每次构建 `OpenAiChatOptions` 必须固定设置 `.internalToolExecutionEnabled(false)` 与 `.streamUsage(true)`；
-2. **只传 Schema 不传执行体**：传给 `OpenAiChatOptions.toolCallbacks(...)` 的包装对象仅用于向大模型序列化 JSON Schema，其 `call()` 方法直接抛防御性异常，所有 `AssistantMessage.getToolCalls()` 统一交由 Astra `Core` 的 `ToolGate` 调度；
-3. **流式降级开关**：支持按 Agent 配置 `streamingEnabled: true | false`，应对部分内网网关流式分片拼接 `tool_calls` 不规范的情况；
-4. **账本即唯一上下文**：不使用 Spring AI 的 `ChatMemory` 或 `QuestionAnswerAdvisor`，所有对话历史与制度检索均作为显式账本事件记录与投影。
+### 4.2 Spring AI 调用铁律与多模型网关双轨架构
+1. **严禁框架接管工具循环**：调用 `OpenAiChatModel` 时每次构建 `OpenAiChatOptions` 必须固定设置 `.internalToolExecutionEnabled(false)` 与 `.streamUsage(true)`；
+2. **只传 Schema 不传执行体**：传给 `OpenAiChatOptions.toolCallbacks(...)` 的包装对象仅用于向大模型序列化 JSON Schema，其 `call()` 方法直接抛防御性异常，所有工具调用提议统一交由 Astra `Core` 的 `ToolGate` 调度；
+3. **流式降级开关**：支持按 Agent 或模型档位配置 `streamingEnabled: true | false`，应对部分内网网关流式分片拼接 `tool_calls` 不规范的情况；
+4. **账本即唯一上下文**：不使用 Spring AI 的 `ChatMemory` 或 `QuestionAnswerAdvisor`，所有对话历史与制度检索均作为显式账本事件记录与投影；
+5. **行内智能平台网关（`xzAiGateway` V1.6）协议适配与独立 SSL 证书跳过（v1.3 新增）**：
+   - **多模型路由注册表（`RoutingModelAdapter`）**：统一在 `astra.llm.providers` 下纳管 `deepseek`（`protocol: openai`，走 `SpringAiModelAdapter`）与 `intranet`（`protocol: xz-gateway`，走基于 JDK 17 `HttpClient` 的 `XzGatewayModelAdapter`），默认激活项由 `astra.llm.default-provider` 指定；
+   - **网关地址与隔离级 SSL 证书跳过**：`XzGatewayModelAdapter` 请求固定发往 `POST {base-url}{chat-path}`（默认 `/xzgateway/api/v1/chat`）。当 `ssl-skip-verify: true` 时，**仅在构建该适配器私有的 `java.net.http.HttpClient` 时注入信任行内自签证书的 `SSLContext` 并按需关闭主机名校验**——**严禁调用 `SSLContext.setDefault(...)` 修改 JVM 全局 TLS 上下文**，确保外网 `deepseek` 等标准 HTTPS 调用依然执行严格证书校验；
+   - **15 项行内公共请求报文头动态注入（严格对齐《智能平台大模型应用服务接入手册 V1.6》§3.1.1）**：
+     - 静态/配置化头：`reqSysId`、`sourSysId`、`servId`（文本生成默认 `"1001"`）、`subServId`（模型号或 `appId`）、`bizScenario`（测试/生产场景 ID）、`branchId`（非必填，有值才发）、`userIdType`（默认 `"1"`）、`info`（非必填，有值才发）、`Authorization`（`"Bearer " + accessCode`）、`enableThinking`（`"false"` / `"true"`）；
+     - 身份透传与每次请求动态头（**固定使用 `Asia/Shanghai` 时区**，防止容器 UTC 跨日导致流水号校验失败）：**`userId` 固定直接传当前会话/调用员工的 `rlzyId`**（由 `ModelRequest` 显式携带调用人 `rlzyId` 传入适配器）；`reqDate`（`yyyyMMdd`）、`reqTime`（`HH:mm:ss.SSS`）、`reqSeqNo`（保证当日唯一的纯字母数字流水号）、`globSeqNo`（全局业务流水号）；
+     - 应答头核验与脱敏排障：读取应答头 `rspCode`（存在且非 `"0000"` 时按网关失败处理并映射 `AstraException(E_SEAM_MISSING)`），日志可记录 `reqSeqNo`、`rspSeqNo`、`rspCode` 方便与总行平台联调，**严禁在任何日志或异常消息中输出 `Authorization` / `accessCode`**；
+   - **请求/响应体边界兼容保护（对齐 §3.2.1）**：
+     - 请求体剔除网关未声明的 `"n"` 字段；校验 `temperature` 满足 `(0, 1.0]`（严禁传 `0`）且不与 `top_p` 同时覆盖；`stream=true` 且开启 `include-stream-usage` 时携带 `stream_options.include_usage=true`，`stream=false` 时剔除 `stream_options`；
+     - 响应体同时兼容标准 OpenAI `tool_calls` 与手册样例中的旧版 `function_call`（自动合成为 `ModelToolCall`）；`finish_reason` 完整兼容 `normal`、`stop`、`tool_calls`、`function_call`、`length`、`content_filter` 与 `safe`（当命中 `safe` 或 `flag == 1` 内容安全算子拦截时，保留网关友好提示正文并以 `STOP` 正常收敛回合，不误判为系统崩溃）；
+     - 多轮工具消息兼容开关 `tool-message-mode`：默认 `openai_tool`（发送标准 `assistant.tool_calls` + `role: "tool"`），可选切换为 `user_envelope`（当内网网关前置代理强制校验“除 `system` 外必须是 `user` / `assistant` 严格奇偶交替”时，自动将工具调用与返回规整为交替消息序列）；
+6. **回合级模型锁定与模型名优先级规则（Turn-Level Model Pinning）**：
+   - 用户在 Web 页面点击模型切换按钮后，所选 `modelProvider` 随消息入队 `inbox`；
+   - **模型档位优先覆盖规则**：在 `NEXT_TURN` 开启新回合（`turn/start`）时，内核按所选 `modelProvider`（未显式指定时取服务端 `default-provider`）解析对应的模型档位配置，**直接使用该模型档位配置文件中声明的 `model` 与 `streamingEnabled` 覆盖 `AgentRevision.primaryModel`**（无需管理员到后台逐个修改并重新发布预置 Agent 版本；仅在纯内存单测未配置多模型档位注册表时回退使用 `AgentRevision` 自带的 `model`）；
+   - **同一回合的多步工具循环及 `PARKED` 审批挂起恢复（`approval-resume`）期间严格沿用本回合锁定的 `{modelProvider, model}`**，回合完结回到 `IDLE` 后下一回合即可平滑切换至新选模型；`request/header`、`cost/ledger` 与 `cost_daily` 均记录真实调用的 `modelProvider` 与 `model`。
 
 ---
 
@@ -428,18 +444,21 @@ sequenceDiagram
 
 ---
 
-## 9. HR 制度检索设计（Elasticsearch 7.x + Spring ElasticsearchTemplate + 通用 Embedding）
+## 9. HR 制度检索设计（Elasticsearch 7.x + 无 Embedding 原生 BM25 / 混合双模检索）
 
 1. **基于 Spring `ElasticsearchOperations` / `ElasticsearchTemplate` 的 ES 7.x 适配（`Es7VectorStore`）**：
-   - 统一引入 `spring-boot-starter-data-elasticsearch`，注入 `ElasticsearchOperations`（`ElasticsearchTemplate`）与其他企业内网项目保持一致的 Template 调用方式（**严禁**使用 Spring AI 官方 `ElasticsearchVectorStore`）；
-   - **ES 7.x 跨代协议头兼容**：由于 Spring Boot 3.5 绑定的 Spring Data Elasticsearch 5.5 底层基于 ES 8 客户端，必须在客户端构建层（如 `RestClientBuilderCustomizer` / 自定义 `ElasticsearchConfiguration`）统一注入默认兼容头 `Accept: application/vnd.elasticsearch+json; compatible-with=7` 与 `Content-Type: application/vnd.elasticsearch+json; compatible-with=7`（保留 `_bulk` 的 `application/x-ndjson; compatible-with=7` 或标准 NDJSON 兼容），确保与 ES 7.x 集群无缝通信；
-   - 物理索引 `astra_policy_chunks_v1`，读写走别名 `astra_policy_chunks`；通过 `ElasticsearchOperations.indexOps(...)`（或底层兼容客户端回调）完成索引/别名初始化与节点分词器自动探测：优先 `ik_max_word` -> 次选 `smartcn` -> 兜底 `standard`；
-   - 通用 Embedding 接入：通过 Spring AI `EmbeddingModel` 调网关 `/v1/embeddings`，自动探测或校验维度 `dims <= 2048`（ES 7 `dense_vector` 硬上限），写入前做零范数防御检查。
-2. **权限前置过滤 + 双路混合召回 + RRF 融合**：
-   - 先按用户角色过滤 `visibility`（`ALL / MANAGER / HR`）与文档分类 `category`；
-   - 向量路：使用 `StringQuery`（搭载 ES 7.x 原生 `script_score` DSL 执行 `cosineSimilarity(params.query_vector, 'embedding') + 1.0`，严禁用 ES 8 专属顶层 `knn` 语法）调 `elasticsearchOperations.search(...)` 取 Top 20；
-   - 关键词路：使用 `StringQuery` / `NativeQuery` 执行 `multi_match`（`doc_title^3, section_path^2, content^1`）BM25 调 `elasticsearchOperations.search(...)` 取 Top 20；
-   - 应用层按 RRF（$k=60$）融合重排取 Top 5，附带制度名称、章节路径与版本号返回给模型。
+   - 统一引入 `spring-boot-starter-data-elasticsearch`（支持 `spring.elasticsearch.username` / `password` X-Pack Basic Auth 认证），注入 `ElasticsearchOperations`（`ElasticsearchTemplate`）与其他企业内网项目保持一致的 Template 调用方式（**严禁**使用 Spring AI 官方 `ElasticsearchVectorStore`）；
+   - **ES 7.x 跨代协议头兼容**：由于 Spring Boot 3.5 绑定的 Spring Data Elasticsearch 5.5 底层基于 ES 8 客户端，必须在客户端构建层（`RestClientBuilderCustomizer`）统一注入默认兼容头 `Accept: application/vnd.elasticsearch+json; compatible-with=7` 与 `Content-Type: application/vnd.elasticsearch+json; compatible-with=7`（保留 `_bulk` 的 `application/x-ndjson` 行边界并完整透传 Basic Auth `Authorization` 头），确保与开启安全认证的内网 ES 7.x 集群无缝通信；
+   - 物理索引 `astra_policy_chunks_v1`，读写走别名 `astra_policy_chunks`；通过 `ElasticsearchOperations` 完成索引/别名初始化与节点分词器自动探测：优先 `ik_max_word` -> 次选 `smartcn` -> 兜底 `standard`。
+2. **支持 `bm25`（内网无 Embedding 默认）与 `hybrid` 双检索模式（`astra.es7.retrieval-mode`）**：
+   - **模式一：`bm25`（纯 ES 7.x 原生增强全文检索，零外部 Embedding 接口依赖）**：
+     - 针对企业内网暂未开放 Embedding 服务接口的场景，当配置 `astra.es7.retrieval-mode=bm25` 时，应用启动、制度文档上传切块与重索引**完全不调用 `EmbeddingAdapter` / 远程 `/v1/embeddings`**，文档切块写入 ES 时不强制填充 `embedding` 向量字段（索引 Mapping 仍可保留可选的 `dense_vector` 字段定义以便未来平滑演进）；
+     - 检索阶段依赖“**大模型工具入参检索词专业改写 + 角色权限前置过滤（`visibility` + `category`）+ ES 7 增强多字段 BM25**”（`bool.must` 使用 `multi_match` `doc_title^3, section_path^2, content^1`，同时 `bool.should` 叠加 `match_phrase` 连续词组高权重加分），直接取 Top 5 返回制度名称、章节路径与版本号。
+   - **模式二：`hybrid`（通用 Embedding 向量 + BM25 + RRF 混合检索）**：
+     - 当配置 `astra.es7.retrieval-mode=hybrid` 且存在可用 `EmbeddingAdapter` 时，校验维度 `dims <= 2048`（ES 7 `dense_vector` 硬上限）及非零范数；
+     - 先按用户角色过滤 `visibility`（`ALL / MANAGER / HR`）与文档分类 `category`；
+     - 向量路使用 `StringQuery`（ES 7.x 原生 `script_score` DSL 执行 `cosineSimilarity(params.query_vector, 'embedding') + 1.0`，严禁用 ES 8 顶层 `knn`）取 Top 20，关键词路执行增强 BM25 取 Top 20，应用层按 RRF（$k=60$）融合重排取 Top 5。
+   - **平滑切换能力**：未来公司内网开放智能平台 Embedding 服务（协议服务码 `3010`）或挂载离线模型后，仅需将配置改为 `hybrid` 并在管理后台制度库点击“重索引”，无需改动任何表结构或业务代码。
 
 ---
 
@@ -782,10 +801,10 @@ CREATE TABLE IF NOT EXISTS shedlock (
 ## 12. REST 与多副本 SSE 接口契约
 
 ### 12.1 对话、审批与审计接口
-- `GET /api/v1/me`：当前 `rlzy_id` 身份、角色、可用 Agent（含当前 `activeRevision`）、审批组待办角标；
+- `GET /api/v1/me`：当前 `rlzy_id` 身份、角色、可用 Agent（含当前 `activeRevision`）、**已启用的模型档位列表 `modelProviders: [{providerId, label, model}]` 及 `defaultModelProvider`**、审批组待办角标；
 - `GET /api/v1/me/stream?rlzy_id=`：用户级 SSE 提醒流；
 - `POST /api/v1/sessions` & `GET /api/v1/sessions` & `GET /api/v1/sessions/{id}`：会话创建与查询；
-- `POST /api/v1/sessions/{id}/messages`：支持 `{text, kind: "PROMPT"|"STEER"|"FOLLOW_UP", clientId, commandId}`，写入 `inbox` 并异步唤醒；
+- `POST /api/v1/sessions/{id}/messages`：支持 `{text, kind: "PROMPT"|"STEER"|"FOLLOW_UP", modelProvider, clientId, commandId}`，写入 `inbox` 并异步唤醒（`modelProvider` 可选，在新回合开启时锁定该模型档位；未传或为空时采用服务端 `default-provider`）；
 - `POST /api/v1/sessions/{id}/cancel`：中断当前运行回合；
 - `GET /api/v1/sessions/{id}/stream?after=0&rlzy_id=`：基于 Redis Pub/Sub（`StringRedisTemplate`） + 账本游标补齐的多副本实时 SSE 流；
 - `GET /api/v1/sessions/{id}/timeline`：会话前端渲染投影；
@@ -807,7 +826,9 @@ CREATE TABLE IF NOT EXISTS shedlock (
 
 ## 13. Web 工作台规格设计
 
-1. **智能对话页**：支持新开会话、流式输出、运行中发送“补充说明（Steer）”、工具调用折叠进度、审批挂起卡片、制度出处抽屉、L4 工资条安全解锁卡；当旧会话跨版本开启新回合时，展示轻量灰色横幅提示 `已自动切换至助手配置 v4`。
+1. **智能对话页与模型热切换控件**：
+   - 支持新开会话、流式输出、运行中发送“补充说明（Steer）”、工具调用折叠进度、审批挂起卡片、制度出处抽屉、L4 工资条安全解锁卡；当旧会话跨版本开启新回合时，展示轻量灰色横幅提示 `已自动切换至助手配置 v4`；
+   - **页面级模型切换按钮（v1.3 新增）**：面向**所有页面访问用户**开放——当后端下发的已启用 `modelProviders` 数量 **`>= 2`** 时，在**独立门户顶部工具栏**以及 **`?embed=1` HRMS 嵌入模式的对话头部操作区**均展示直观的模型切换按钮（显示配置的 `label` 如 `DeepSeek` / `内网智能网关`）；**当配置仅启用 1 个模型（`modelProviders.length <= 1`）时自动隐藏切换按钮**；用户点击切换后，下一条发起新回合的消息自动携带所选 `modelProvider`（若会话当前处于 `RUNNING` 或 `PARKED`，界面轻提示“当前回合已锁定原模型，新选择将在下一回合生效”）。
 2. **审批中心页**：实时角标、待办/已办筛选、可读化业务摘要、对话上下文回看、同意/驳回操作。
 3. **Trace 与请求检视抽屉（对标 `agnes-harness` Trace + Request Trace）**：
    - 时间轴瀑布流展示每个回合、步骤、工具调用、审批决策及耗时；
@@ -855,15 +876,46 @@ CREATE TABLE IF NOT EXISTS shedlock (
 
 ## 17. 附录：配置模板与 `agnes-harness` 源码精确对照表
 
-### 17.1 核心配置模板（`application.yml` 关键项）
+### 17.1 核心配置模板（`application.yml` + `local` / `intranet` 双 Profile 切换）
 
+通过 `--spring.profiles.active=local`（默认，本地调试）或 `--spring.profiles.active=intranet`（公司内网实机运行）一键切换全套数据库、ES、Redis 与大模型网关配置：
+
+#### （1）公共基座 `application.yml`
 ```yaml
 spring:
   application:
     name: hrms-astra
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:local}
+
+mybatis:
+  mapper-locations: classpath*:mapper/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+
+astra:
+  pod-name: ${ASTRA_POD_NAME:${HOSTNAME:local-node-1}}
+  identity:
+    header-name: X-Rlzy-Id
+    param-name: rlzy_id
+    signature-verification-enabled: false
+    admin-rlzy-ids: ${ASTRA_ADMIN_IDS:RL000001}
+  security:
+    details-aes-key-base64: ${ASTRA_DETAILS_AES_KEY:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+  runtime:
+    lease-ttl-seconds: 30
+    lease-renew-interval-seconds: 10
+    retention-days: 90
+    tool-output-max-bytes: 32768
+    auto-defer-tool-threshold: 15
+```
+
+#### （2）配置文件一：`application-local.yml`（本地 OrbStack 调试环境）
+```yaml
+spring:
   datasource:
     driver-class-name: com.huawei.gaussdb.jdbc.Driver
-    url: jdbc:gaussdb://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:hrms_astra}
+    url: ${DB_URL:jdbc:gaussdb://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:hrms_astra}}
     username: ${DB_USER:astra}
     password: ${DB_PASSWORD:Astra@2026}
   data:
@@ -873,53 +925,149 @@ spring:
       password: ${REDIS_PASSWORD:}
       database: ${REDIS_DB:0}
   elasticsearch:
-    uris: ${ES7_URIS:http://localhost:9200}
-  ai:
-    openai:
-      base-url: ${LLM_BASE_URL:https://llm-gateway.internal.company.com}
-      api-key: ${LLM_API_KEY:sk-placeholder}
-      chat:
-        options:
-          model: ${LLM_PRIMARY_MODEL:qwen2.5-72b-instruct}
-          temperature: 0.2
-      embedding:
-        options:
-          model: ${LLM_EMBEDDING_MODEL:bge-m3}
-
-mybatis:
-  mapper-locations: classpath*:mapper/*.xml
-  configuration:
-    map-underscore-to-camel-case: true
+    uris: ${astra.es7.uris}
+    username: ${ES7_USERNAME:}
+    password: ${ES7_PASSWORD:}
+    socket-timeout: 10s
 
 astra:
-  pod-name: ${ASTRA_POD_NAME:${HOSTNAME:local-node-1}}
   db:
-    init-schema: ${ASTRA_DB_INIT_SCHEMA:true}              # 本地/单测自动幂等建表，内网生产可设 false 由 DBA 执行脚本
+    init-schema: ${ASTRA_DB_INIT_SCHEMA:true}
   redis:
     channel-prefix: ${ASTRA_REDIS_CHANNEL_PREFIX:astra:notify}
   identity:
-    header-name: X-Rlzy-Id
-    param-name: rlzy_id
     dev-switcher-enabled: ${ASTRA_DEV_SWITCHER:true}
-    signature-verification-enabled: false
-    admin-rlzy-ids: ${ASTRA_ADMIN_IDS:RL000001}
   hrms:
-    mode: ${ASTRA_HRMS_MODE:mock}                          # mock | http
+    mode: ${ASTRA_HRMS_MODE:mock}
     base-url: ${HRMS_API_BASE_URL:http://hrms-api.internal.company.com}
-    allowed-hosts: ${HRMS_ALLOWED_HOSTS:hrms-api.internal.company.com,localhost} # 声明式 HTTP 工具防 SSRF 白名单
+    allowed-hosts: ${HRMS_ALLOWED_HOSTS:hrms-api.internal.company.com,localhost}
     timeout-ms: 10000
   es7:
     uris: ${ES7_URIS:http://localhost:9200}
     index-alias: astra_policy_chunks
+    retrieval-mode: ${ASTRA_ES7_RETRIEVAL_MODE:bm25}      # 本地无 Embedding 服务时默认 bm25，有向量网关时可设 hybrid
     embedding-dims: ${LLM_EMBEDDING_DIMS:1024}
-  security:
-    details-aes-key-base64: ${ASTRA_DETAILS_AES_KEY:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
-  runtime:
-    lease-ttl-seconds: 30
-    lease-renew-interval-seconds: 10
-    retention-days: 90
-    tool-output-max-bytes: 32768
-    auto-defer-tool-threshold: 15
+  llm:
+    default-provider: ${ASTRA_LLM_DEFAULT_PROVIDER:deepseek}
+    providers:
+      deepseek:
+        enabled: ${ASTRA_LLM_DEEPSEEK_ENABLED:true}
+        label: ${ASTRA_LLM_DEEPSEEK_LABEL:DeepSeek}
+        protocol: openai
+        base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
+        completions-path: ${DEEPSEEK_COMPLETIONS_PATH:/chat/completions}
+        api-key: ${DEEPSEEK_API_KEY:sk-placeholder}
+        model: ${DEEPSEEK_MODEL:deepseek-chat}
+        temperature: 0.2
+        streaming-enabled: true
+        extra-body:
+          thinking:
+            type: disabled
+      intranet:
+        enabled: ${ASTRA_LLM_INTRANET_ENABLED:true}
+        label: ${ASTRA_LLM_INTRANET_LABEL:内网智能网关}
+        protocol: xz-gateway
+        base-url: ${XZ_LLM_BASE_URL:https://xz-gateway.internal.company.com}
+        chat-path: ${XZ_LLM_CHAT_PATH:/xzgateway/api/v1/chat}
+        ssl-skip-verify: ${XZ_LLM_SSL_SKIP_VERIFY:true}
+        timeout-ms: ${XZ_LLM_TIMEOUT_MS:55000}
+        access-code: ${XZ_LLM_ACCESS_CODE:placeholder-access-code}
+        model: ${XZ_LLM_MODEL:DeepSeek_32B_Dense_SFT_A100}
+        temperature: ${XZ_LLM_TEMPERATURE:0.7}
+        max-completion-tokens: ${XZ_LLM_MAX_TOKENS:2048}
+        streaming-enabled: ${XZ_LLM_STREAMING_ENABLED:true}
+        include-stream-usage: ${XZ_LLM_INCLUDE_STREAM_USAGE:true}
+        tool-message-mode: ${XZ_LLM_TOOL_MESSAGE_MODE:openai_tool}
+        headers:
+          req-sys-id: ${XZ_LLM_REQ_SYS_ID:Z00375}
+          sour-sys-id: ${XZ_LLM_SOUR_SYS_ID:Z00375}
+          serv-id: ${XZ_LLM_SERV_ID:1001}
+          sub-serv-id: ${XZ_LLM_SUB_SERV_ID:DeepSeek_32B_Dense_SFT_A100}
+          biz-scenario: ${XZ_LLM_BIZ_SCENARIO:BIZ_SCENARIO_PLACEHOLDER}
+          branch-id: ${XZ_LLM_BRANCH_ID:}
+          user-id-type: ${XZ_LLM_USER_ID_TYPE:1}
+          info: ${XZ_LLM_INFO:}
+          enable-thinking: ${XZ_LLM_ENABLE_THINKING:false}
+```
+
+#### （3）配置文件二：`application-intranet.yml`（公司内网实机环境）
+```yaml
+spring:
+  datasource:
+    driver-class-name: com.huawei.gaussdb.jdbc.Driver
+    url: ${DB_URL:jdbc:gaussdb://128.1.1.86:8000/hrmsdb?serverTimezone=Asia/Shanghai&useUnicode=true&characterEncoding=utf-8&useSSL=false}
+    username: ${DB_USER:cib}
+    password: ${DB_PASSWORD:Hrms123456}
+  data:
+    redis:
+      host: ${REDIS_HOST:128.0.29.44}
+      port: ${REDIS_PORT:6379}
+      database: ${REDIS_DB:11}
+      password: ${REDIS_PASSWORD:Hrms123456!}
+  elasticsearch:
+    uris: ${astra.es7.uris}
+    username: ${ES7_USERNAME:elastic}
+    password: ${ES7_PASSWORD:Hrms123456!}
+    socket-timeout: 10s
+
+astra:
+  db:
+    init-schema: ${ASTRA_DB_INIT_SCHEMA:true}
+  redis:
+    channel-prefix: ${ASTRA_REDIS_CHANNEL_PREFIX:hrms:astra:notify}
+  identity:
+    dev-switcher-enabled: ${ASTRA_DEV_SWITCHER:true}
+  hrms:
+    mode: ${ASTRA_HRMS_MODE:mock}
+    base-url: ${HRMS_API_BASE_URL:http://hrms-api.internal.company.com}
+    allowed-hosts: ${HRMS_ALLOWED_HOSTS:hrms-api.internal.company.com,128.1.1.86,localhost}
+    timeout-ms: 10000
+  es7:
+    uris: ${ES7_URIS:http://128.0.28.103:9200}
+    index-alias: astra_policy_chunks
+    retrieval-mode: ${ASTRA_ES7_RETRIEVAL_MODE:bm25}      # 内网暂未开放 Embedding 接口，默认使用 ES7 原生增强 BM25
+    embedding-dims: ${LLM_EMBEDDING_DIMS:1024}
+  llm:
+    default-provider: ${ASTRA_LLM_DEFAULT_PROVIDER:intranet}
+    providers:
+      intranet:
+        enabled: ${ASTRA_LLM_INTRANET_ENABLED:true}
+        label: ${ASTRA_LLM_INTRANET_LABEL:内网智能网关}
+        protocol: xz-gateway
+        base-url: ${XZ_LLM_BASE_URL:https://FILL_IN_GATEWAY_HOST_AT_OFFICE}
+        chat-path: ${XZ_LLM_CHAT_PATH:/xzgateway/api/v1/chat}
+        ssl-skip-verify: ${XZ_LLM_SSL_SKIP_VERIFY:true}
+        timeout-ms: ${XZ_LLM_TIMEOUT_MS:55000}
+        access-code: ${XZ_LLM_ACCESS_CODE:FILL_IN_ACCESS_CODE_AT_OFFICE}
+        model: ${XZ_LLM_MODEL:DeepSeek_32B_Dense_SFT_A100}
+        temperature: ${XZ_LLM_TEMPERATURE:0.7}
+        max-completion-tokens: ${XZ_LLM_MAX_TOKENS:2048}
+        streaming-enabled: ${XZ_LLM_STREAMING_ENABLED:true}
+        include-stream-usage: ${XZ_LLM_INCLUDE_STREAM_USAGE:true}
+        tool-message-mode: ${XZ_LLM_TOOL_MESSAGE_MODE:openai_tool}
+        headers:
+          req-sys-id: ${XZ_LLM_REQ_SYS_ID:Z00375}
+          sour-sys-id: ${XZ_LLM_SOUR_SYS_ID:Z00375}
+          serv-id: ${XZ_LLM_SERV_ID:1001}
+          sub-serv-id: ${XZ_LLM_SUB_SERV_ID:DeepSeek_32B_Dense_SFT_A100}
+          biz-scenario: ${XZ_LLM_BIZ_SCENARIO:FILL_IN_BIZ_SCENARIO_AT_OFFICE}
+          branch-id: ${XZ_LLM_BRANCH_ID:}
+          user-id-type: ${XZ_LLM_USER_ID_TYPE:1}
+          info: ${XZ_LLM_INFO:}
+          enable-thinking: ${XZ_LLM_ENABLE_THINKING:false}
+      deepseek:
+        enabled: ${ASTRA_LLM_DEEPSEEK_ENABLED:true}
+        label: ${ASTRA_LLM_DEEPSEEK_LABEL:DeepSeek}
+        protocol: openai
+        base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
+        completions-path: ${DEEPSEEK_COMPLETIONS_PATH:/chat/completions}
+        api-key: ${DEEPSEEK_API_KEY:sk-placeholder}
+        model: ${DEEPSEEK_MODEL:deepseek-chat}
+        temperature: 0.2
+        streaming-enabled: true
+        extra-body:
+          thinking:
+            type: disabled
 ```
 
 ### 17.2 与 `agnes-harness` 开源仓库源码精确对照表

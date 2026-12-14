@@ -1,27 +1,18 @@
 spring:
   application:
     name: hrms-astra
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:local}
   lifecycle:
     timeout-per-shutdown-phase: 25s
-  datasource:
-    driver-class-name: com.huawei.gaussdb.jdbc.Driver
-    url: jdbc:gaussdb://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:hrms_astra}
-    username: ${DB_USER:astra}
-    password: ${DB_PASSWORD:Astra@2026}
-  elasticsearch:
-    uris: ${astra.es7.uris}
-    socket-timeout: 10s
   data:
     elasticsearch:
       repositories:
         enabled: false
     redis:
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:}
-      database: ${REDIS_DB:0}
       repositories:
         enabled: false
+  # 保留现有 Chat 和 Embedding 网关，避免在模型路由接入前把请求转发到外网。
   ai:
     openai:
       base-url: ${LLM_BASE_URL:https://llm-gateway.internal.company.com}
@@ -75,30 +66,12 @@ management:
       access: read-only
 
 astra:
-  redis:
-    channel-prefix: ${ASTRA_REDIS_CHANNEL_PREFIX:astra:notify}
-  db:
-    init-schema: ${ASTRA_DB_INIT_SCHEMA:true}
   pod-name: ${ASTRA_POD_NAME:${HOSTNAME:local-node-1}}
   identity:
     header-name: X-Rlzy-Id
     param-name: rlzy_id
-    dev-switcher-enabled: ${ASTRA_DEV_SWITCHER:true}
     signature-verification-enabled: false
     admin-rlzy-ids: ${ASTRA_ADMIN_IDS:RL000001}
-  hrms:
-    mode: ${ASTRA_HRMS_MODE:mock}
-    base-url: ${HRMS_API_BASE_URL:http://hrms-api.internal.company.com}
-    allowed-hosts: ${HRMS_ALLOWED_HOSTS:hrms-api.internal.company.com,localhost}
-    test-path-prefixes: ${HRMS_TEST_PATH_PREFIXES:/internal/api}
-    timeout-ms: ${HRMS_TIMEOUT_MS:10000}
-    auth:
-      header: ${HRMS_SERVICE_AUTH_HEADER:Authorization}
-      token: ${HRMS_SERVICE_TOKEN:}
-  es7:
-    uris: ${ES7_URIS:http://localhost:9200}
-    index-alias: astra_policy_chunks
-    embedding-dims: ${LLM_EMBEDDING_DIMS:1024}
   security:
     details-aes-key-base64: ${ASTRA_DETAILS_AES_KEY:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
   runtime:

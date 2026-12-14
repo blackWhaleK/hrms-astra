@@ -9,9 +9,10 @@
 
 | 文件路径 | 作用说明 | 读写规则 |
 | --- | --- | --- |
-| `docs/agnes-java-spec.md` | **系统架构与业务规格说明书（v1.2 企业内网适配版）** | **唯一设计事实源**。未经人类明确批准，不得偏离其中的表结构、状态机与安全红线 |
+| `docs/agnes-java-spec.md` | **系统架构与业务规格说明书（v1.3 企业内网实机联调与双模型热切版）** | **唯一设计事实源**。未经人类明确批准，不得偏离其中的表结构、状态机与安全红线 |
+| `docs/内网模型接口协议.md` | **总行智能平台大模型应用服务接入手册（V1.6）** | 行内 `xzAiGateway`（`/xzgateway/api/v1/chat`）请求头、报文格式与错误码唯一契约依据 |
 | `docs/PROGRESS.md` | **里程碑推进看板与变更记录** | 每次任务开始前必读；每完成一个可验证子任务后必须更新勾选状态 |
-| `docker-compose.yml` / `.env` | 本地 openGauss 5.1（`A` 模式）、Redis 7 与 Elasticsearch 7.17 编排配置 | M0 阶段无需启动容器即可纯内存跑通单测；联调存储、通知与检索时按需启动 |
+| `docker-compose.yml` / `.env` | 本地 openGauss 5.1（`A` 模式）、Redis `6.2.20` 与 Elasticsearch 7.17 编排配置 | M0 阶段无需启动容器即可纯内存跑通单测；联调存储、通知与检索时按需启动 |
 
 **项目一句话核心心智**：
 > 大模型只负责“理解意图与提议工具调用”；**Astra 内核**负责“身份识别（`rlzy_id`）、回合级版本快照锁定、行级/列级数据权限裁剪、审批组拦截、幂等调用、JCS+SHA-256 哈希链记账与故障恢复”。
@@ -47,6 +48,8 @@
   - 完善 `HttpHrmsGateway` 适配层骨架与集成验收测试套件。
 - **M5：企业内网基础设施全面适配重构（GaussDB 505 `A` 模式 + 去外键/去 Flyway + Redis + ES Template）**
   - 将存储模块统一重命名为 `astra-store-db`，适配集中式 GaussDB 505（`A` 模式，本地采用 `enmotech/opengauss-lite:5.1.0`），移除全部物理外键与 Flyway，切换跨副本广播为 Redis `StringRedisTemplate`，并将 `astra-search-es7` 切换为 Spring Data Elasticsearch `ElasticsearchTemplate`。
+- **M6：内网双配置切换、Redis `6.2.20`、无 Embedding 制度检索与双模型网关热切**
+  - 将本地缓存锁定为 `redis:6.2.20-alpine` 并建立 `local` / `intranet` 双环境配置文件一键切换（含 ES Basic Auth 与 Redis 指定 `database`）；在 `astra-search-es7` 支持无外部 Embedding 接口的纯 ES 7.x 原生增强 `bm25` 检索模式（可与 `hybrid` 配置切换）；按 `docs/内网模型接口协议.md` 实现内网 `xzAiGateway` 适配器（含 15 个动态公共请求头与**仅限该客户端实例**的 SSL 证书校验跳过），打通 DeepSeek 与内网模型的页面一键切换与回合级模型锁定。
 
 ### 2.3 本地构建与环境命令参考
 - **编译与全量单测**：`mvn clean test`
@@ -61,12 +64,12 @@
    - `astra-protocol` **零 Spring 依赖**（仅允许 Jackson 与 JDK 标准库）；
    - `astra-spi` 与 `astra-ledger` 仅依赖 `astra-protocol`；
    - `astra-core` 仅依赖 `astra-protocol`、`astra-spi`、`astra-ledger`——**`astra-core` 内严禁出现任何 Spring、MyBatis、Spring AI、Redis、Elasticsearch 或具体数据库驱动类**。
-2. **Spring AI 手动工具红线**：
-   - 调用 `OpenAiChatModel` 时必须显式设置 `internalToolExecutionEnabled(false)`；
-   - **严禁**使用 `@Tool` 自动执行、`ToolCallingManager.executeToolCalls()`、`ChatMemory` 或 `QuestionAnswerAdvisor`。工具 Schema 包装类的 `call()` 方法必须直接抛 `UnsupportedOperationException` 防误调。
+2. **Spring AI 手动工具与多模型网关隔离红线**：
+   - 调用 `OpenAiChatModel`（如 DeepSeek）时必须显式设置 `internalToolExecutionEnabled(false)`；**严禁**使用 `@Tool` 自动执行、`ToolCallingManager.executeToolCalls()`、`ChatMemory` 或 `QuestionAnswerAdvisor`。工具 Schema 包装类的 `call()` 方法必须直接抛 `UnsupportedOperationException` 防误调；
+   - 对接行内智能平台网关（`xzAiGateway` `/xzgateway/api/v1/chat`）时，配置开启的 SSL 证书跳过（`ssl-skip-verify=true`）**必须严格限定在该网关专属的独立 `HttpClient` 实例内**，**严禁**调用 `SSLContext.setDefault(...)` 或修改 JVM 全局系统属性污染外网 HTTPS 证书校验。
 3. **Elasticsearch 7.x Spring Template 规范红线**：
-   - 统一在 `astra-search-es7` 引入官方 `spring-boot-starter-data-elasticsearch`，通过 `ElasticsearchOperations`（`ElasticsearchTemplate`）调用 ES 7.x，并在客户端构建层强制注入 `compatible-with=7` 兼容协议头；
-   - **严禁**使用 Spring AI 官方 `ElasticsearchVectorStore` 或 ES 8 专属顶层 `knn` 查询语法；向量召回必须使用兼容 ES 7.x 的 `dense_vector` + `script_score`（`cosineSimilarity + 1.0`）+ BM25 + 应用层 RRF。
+   - 统一在 `astra-search-es7` 引入官方 `spring-boot-starter-data-elasticsearch`，通过 `ElasticsearchOperations`（`ElasticsearchTemplate`）调用 ES 7.x（支持 Basic Auth 认证），并在客户端构建层强制注入 `compatible-with=7` 兼容协议头；
+   - **严禁**使用 Spring AI 官方 `ElasticsearchVectorStore` 或 ES 8 专属顶层 `knn` 查询语法；支持 `astra.es7.retrieval-mode=bm25 | hybrid` 可配置切换：`bm25` 模式（内网无 Embedding 接口时使用）必须彻底解耦远程向量接口依赖（严禁生成随机/全零假向量凑数），走权限前置过滤 + 多字段加权 BM25 与短语加权；`hybrid` 模式必须使用兼容 ES 7.x 的 `dense_vector` + `script_score`（`cosineSimilarity + 1.0`）+ BM25 + 应用层 RRF。
 4. **严禁物理外键与 GaussDB 505（`A` 模式）兼容红线**：
    - **全库严禁使用物理外键**：任何建表或修改表 DDL 中**绝对禁止**出现 `REFERENCES`、`FOREIGN KEY` 或 `ON DELETE CASCADE`；一切父子表关联校验与级联清理必须在应用层同一数据库事务内按“先删子表、后删主表”顺序显式执行；
    - **移除 Flyway 与 PostgreSQL 专属方言**：不引入 Flyway 与 `org.postgresql:postgresql`，统一使用华为 `gaussdbjdbc` 驱动（本地对接 `openGauss 5.1` `A` 模式）；**严禁**使用 `ON CONFLICT`、`MATERIALIZED`、`SKIP LOCKED`、`PG_NOTIFY`/`LISTEN`、PG 数组列、`PGobject` 及 SQL 层 JSON 运算符（`@>`、`->`、`->>`）；
@@ -79,8 +82,8 @@
    - 本期不建登录页/密码表；人员唯一标识在全工程统一命名为 **`rlzyId`**（JSON/HTTP 参数与数据库列名为 `rlzy_id`，请求头为 `X-Rlzy-Id`），禁止混用 `empId`、`staffNo`、`userId` 等同义词。
 8. **L4 薪酬机密零进模型铁律**：
    - 工资条明细只允许放入 `Event.uiDetails`（经 `AES-256-GCM` 加密存 `events.details_enc`，仅会话本人可调接口解密），发往大模型的 `summaryText` 严禁包含任何具体薪资金额。
-9. **版本锁定边界铁律**：
-   - 新回合开启（`turn/start`）时读取并锁定 Agent 当前 `active_revision`；回合运行中途及 `PARKED` 审批挂起恢复期间严格使用该锁定快照；回到 `IDLE` 开启下一回合时平滑切换至最新 `active_revision`。
+9. **版本与模型档位回合级锁定边界铁律**：
+   - 新回合开启（`turn/start`）时读取并锁定 Agent 当前 `active_revision` 以及本回合选定的模型提供方（`modelProvider` / `model`）；回合运行中途及 `PARKED` 审批挂起恢复期间严格使用该锁定的配置与模型快照；回到 `IDLE` 开启下一回合时平滑切换至最新 `active_revision` 及用户在页面新选定的模型档位。
 
 ---
 
@@ -122,7 +125,7 @@ AI 生成代码最容易犯的毛病是“堆砌巨型类、过度抽象、深�
 ### 4.5 异常处理与日志规范
 - **统一业务异常**：所有预期内业务与状态机拒绝统一抛出 `AstraException(ErrorCode code, String message, Map<String, Object> detail)`（错误码严格使用规格书定义的 `E_RELATION`、`E_LEDGER_INTEGRITY`、`E_DATA_SCOPE`、`E_SEAM_MISSING` 等）。
 - **严禁吞异常**：禁止空的 `catch (Exception ignored) {}`；捕获底层异常转换抛出时必须保留原始 `cause`。
-- **日志安全脱敏**：日志必须携带 `sessionKey`、`rlzyId`、`traceId` 便于排查，但**严禁**在日志中打印手机号、身份证号、银行卡号、工资条明文以及大模型网关 `API Key`。
+- **日志安全脱敏**：日志必须携带 `sessionKey`、`rlzyId`、`traceId`（行内网关调用可附带 `reqSeqNo` / `rspCode`）便于排查，但**严禁**在日志或异常消息中打印手机号、身份证号、银行卡号、工资条明文、数据库/Redis/ES 密码以及大模型网关 `API Key` / `AccessCode`。
 
 ### 4.6 数据库与前端代码规范
 - **持久层与 SQL 规范（`astra-store-db` 等数据库访问模块）**：

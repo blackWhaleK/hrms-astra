@@ -7,7 +7,7 @@
 ## 1. 你的角色与协作边界
 
 在这个项目中，研发采用 **“Codex 编码实现 + 你（Reviewer）独立审查把关”** 的双角色模式：
-- **唯一设计基准**：`docs/agnes-java-spec.md`（v1.2 企业内网适配版）
+- **唯一设计基准**：`docs/agnes-java-spec.md`（v1.3 企业内网实机联调与双模型热切版）及 `docs/内网模型接口协议.md`（行内智能平台网关 V1.6 协议）
 - **编码规范基准**：`AGENTS.md`
 - **进度跟踪看板**：`docs/PROGRESS.md`
 - **基本原则**：**默认只审不改**。除非用户明确要求你直接动手修改，否则不要直接改业务代码（避免与另一个终端里的 Codex 产生工作区冲突）；你的职责是精准揪出隐患、实跑测试验真，并生成一段**可直接复制发给 Codex 的修复或推进指令**。
@@ -19,8 +19,8 @@
 
 - **工作区路径**：`/Users/Admin/JavaProjects/hrms-astra`（macOS Apple Silicon `arm64`）
 - **JDK & Maven**：Temurin JDK `17.0.21.1` + Apache Maven `3.10.2`（Maven 安装在 `/Users/Admin/Library/apache-maven-3.10.2`，调用 `run_command` 跑 `mvn` 若遇沙箱拦截，设置 `BypassSandbox: true` 即可）
-- **本地容器**：已安装 `/Applications/OrbStack.app`，本机 Compose 规划运行 openGauss 5.1.0（`enmotech/opengauss-lite:5.1.0`，`A` 兼容模式，`localhost:5432/hrms_astra`）、Redis 7（`localhost:6379`）与 Elasticsearch 7.17.24（`localhost:9200`）。直接执行 `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 即可跑通全量单元与真库集成测试。
-- **已完成里程碑基线**：`M0 ~ M4-1` 原型基线已完成；当前进入 **M5：企业内网基础设施适配重构**（`astra-store-db` 适配集中式 GaussDB 505 `A` 模式 + 移除全部物理外键与 Flyway + Redis `StringRedisTemplate` 跨副本通知 + `astra-search-es7` 切换为 Spring `ElasticsearchOperations` / `ElasticsearchTemplate`）。
+- **本地容器**：已安装 `/Applications/OrbStack.app`，本机 Compose 运行 openGauss 5.1.0（`enmotech/opengauss-lite:5.1.0`，`A` 兼容模式，`localhost:5432/hrms_astra`）、Redis `6.2.20`（`redis:6.2.20-alpine`，`localhost:6379`）与 Elasticsearch 7.17.24（`localhost:9200`）。直接执行 `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 即可跑通全量单元与真库集成测试。
+- **已完成里程碑基线**：`M0 ~ M5` 已完成；当前进入 **M6：内网双配置切换、Redis `6.2.20`、无 Embedding 制度检索与双模型网关热切**。
 
 ---
 
@@ -102,6 +102,21 @@
   - 是否基于 `RestClient` + Resilience4j 实现连接/读取超时与熔断隔离，且所有请求统一透传 `X-Rlzy-Id` / `rlzy_id`、写请求强制携带 `Idempotency-Key: <effectId>`？
   - 下游异常分类是否严密：明确的客户端参数/权限拒绝按失败处理，而网络超时、连接重置、`5xx` 等结果不确定错误**必须保留幂等键进入查单与 `UNKNOWN_OUTCOME` 围栏**，严禁盲目当作未落单重发？
   - 网关请求与响应日志是否严格脱敏（不打印手机号、身份证号、银行卡号及薪酬明文）？
+
+### M6 阶段（双 Profile 配置切换 / Redis `6.2.20` / 无 Embedding `BM25` 检索 / 内网模型网关与页面热切换）
+- **Redis `6.2.20` 与双 Profile 配置隔离（`M6-1`）**：
+  - `docker-compose.yml` 是否已切换为 `redis:6.2.20-alpine` 并实跑容器真库测试（含密码与非 `0` `database` 索引如 `database: 11` 下的连接与 Pub/Sub 唤醒）？
+  - `application.yml` + `application-local.yml` + `application-intranet.yml` 是否结构清晰、支持 `--spring.profiles.active=local|intranet` 一键切换？ES 是否完整接入了 `spring.elasticsearch.username/password` Basic Auth 且不与 `compatible-with=7` 拦截器冲突？GaussDB 完整带参 JDBC URL 是否验证兼容？
+- **无 Embedding 原生 `BM25` 检索模式（`M6-2`）**：
+  - `astra.es7.retrieval-mode=bm25` 时是否**彻底无需 `EmbeddingAdapter` Bean 或远程 `/v1/embeddings` 服务即可正常启动、同步制度、后台编辑重索引并完成 `hr_policy_search`**？
+  - 是否严禁通过塞入全零向量或随机假向量“伪装混合检索”，而是干净地执行权限前置过滤（`visibility` + `category`）+ 增强多字段 BM25（含 `match_phrase` 短语加权）？切回 `hybrid` 时原有双路 RRF 测试是否 100% 保持通过？
+- **内网 `xzAiGateway` 协议与独立 SSL 跳过（`M6-3`）**：
+  - SSL 证书校验跳过是否**严格封装在 `XzGatewayModelAdapter` 专属的 `HttpClient` 实例内**（严禁调用 `SSLContext.setDefault` 影响 DeepSeek 等公网 HTTPS 请求），并用本地自签证书 HTTPS 服务端完成了实测？
+  - 15 个公共请求头（含 **`userId` 固定直接取当前会话/调用员工的 `rlzyId`**、`Asia/Shanghai` 时区的 `reqDate`/`reqTime`、当日唯一 `reqSeqNo`/`globSeqNo`、`Authorization: Bearer <AccessCode>`、`enableThinking` 等）是否齐全准确？应答头 `rspCode != "0000"` 及网关异常 JSON 是否正确拦截并脱敏（**绝不泄露 `AccessCode`**）？
+  - 请求体是否剔除了未声明的 `"n"` 字段、校验 `temperature` 在 `(0, 1.0]`、按流式开关控制 `stream_options`，并同时兼容 `tool_calls`、`function_call`、`finish_reason=normal|safe`（`flag=1` 安全友好提示）及 `tool-message-mode` 奇偶消息规整？
+- **回合级模型锁定与页面切换按钮（`M6-3 ~ M6-4`）**：
+  - 所选模型档位配置的 `model` 是否优先覆盖后台 `AgentRevision.primaryModel`（无需逐个改 Agent 版本即可生效）？同一回合运行中及 `PARKED` 审批唤醒续跑期间，是否严格锁定该回合启动时的模型提供方与模型名称，直到回到 `IDLE` 开启下一回合才切换为新选模型？`request/header`（Trace 视图）与 `cost/ledger` / `cost_daily` 是否记录了真实调用的模型？
+  - `astra-web` 是否保持零新增重型第三方依赖，面向所有页面用户在**独立门户**与 **`?embed=1` 嵌入模式**下均提供模型切换按钮，且在配置仅启用 1 个模型时自动隐藏该切换按钮？
 
 ---
 

@@ -23,6 +23,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.data.redis.RedisProperties;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -67,6 +68,7 @@ class ServerIntegrationTest {
     private static final String ADMIN = "RL000001";
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Duration TIMEOUT = Duration.ofSeconds(20);
+    private static final int REPLICA_REDIS_DB = 11;
     private static final String GROUPS = "/api/v1/admin/approval-groups";
     private static final String RULES = "/api/v1/admin/approval-rules";
     private static final String WRITE_TOOL = "ext_hr_certificate_apply";
@@ -226,6 +228,8 @@ class ServerIntegrationTest {
              });
              var replicaA = launchReplica(resources, gateway, "approval-api");
              var replicaB = launchReplica(resources, gateway, "approval-worker")) {
+            verifyRedisConnections(replicaA);
+            verifyRedisConnections(replicaB);
             // 两节点的恢复扫描均推迟到测试窗口之后，且只有 B 有资格消费 A 接收的命令。
             replicaA.getBean(SessionRunner.class).stop();
             var apiA = api(replicaA);
@@ -270,6 +274,21 @@ class ServerIntegrationTest {
                             .param("key", drainingKey).query(Boolean.class).single()).isTrue();
                 }
             }
+        }
+    }
+
+    private static void verifyRedisConnections(ApplicationContext replica) {
+        var config = replica.getBean(RedisProperties.class);
+        // Compose 与测试进程共享 REDIS_PASSWORD，验证实际凭证绑定时不把值写入断言报告。
+        String password = System.getenv().getOrDefault("REDIS_PASSWORD", "");
+        assertThat(password.equals(config.getPassword())).as("Redis 密码绑定").isTrue();
+        try (var connection = replica.getBean(RedisConnectionFactory.class).getConnection()) {
+            assertThat(connection.ping()).isEqualTo("PONG");
+            // Pub/Sub 本身跨库，必须通过服务端确认普通连接与订阅连接确实都选中了目标库。
+            var clients = connection.serverCommands().getClientList().stream()
+                    .filter(client -> config.getClientName().equals(client.getName())).toList();
+            assertThat(clients).allSatisfy(client -> assertThat(client.getDatabaseId()).isEqualTo(REPLICA_REDIS_DB));
+            assertThat(clients).extracting(client -> client.getChannelSubscribtions()).contains(0L, 1L);
         }
     }
 
@@ -337,6 +356,7 @@ class ServerIntegrationTest {
         arguments.remove("--server.shutdown=immediate");
         arguments.add("--astra.pod-name=" + pod);
         arguments.add("--spring.data.redis.client-name=" + resources.id + "-" + pod);
+        arguments.add("--REDIS_DB=" + REPLICA_REDIS_DB);
         arguments.add("--astra.runtime.recovery-interval-ms=120000");
         return SpringApplication.run(AstraServerApplication.class, arguments.toArray(String[]::new));
     }

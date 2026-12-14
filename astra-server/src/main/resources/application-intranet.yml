@@ -1,0 +1,81 @@
+spring:
+  datasource:
+    driver-class-name: com.huawei.gaussdb.jdbc.Driver
+    url: ${DB_URL:jdbc:gaussdb://128.1.1.86:8000/hrmsdb?serverTimezone=Asia/Shanghai&useUnicode=true&characterEncoding=utf-8&useSSL=false}
+    username: ${DB_USER:cib}
+    password: ${DB_PASSWORD:Hrms123456}
+  data:
+    redis:
+      host: ${REDIS_HOST:128.0.29.44}
+      port: ${REDIS_PORT:6379}
+      database: ${REDIS_DB:11}
+      password: ${REDIS_PASSWORD:Hrms123456!}
+  elasticsearch:
+    uris: ${astra.es7.uris}
+    username: ${ES7_USERNAME:elastic}
+    password: ${ES7_PASSWORD:Hrms123456!}
+    socket-timeout: 10s
+
+astra:
+  db:
+    init-schema: ${ASTRA_DB_INIT_SCHEMA:true}
+  redis:
+    channel-prefix: ${ASTRA_REDIS_CHANNEL_PREFIX:hrms:astra:notify}
+  identity:
+    dev-switcher-enabled: ${ASTRA_DEV_SWITCHER:true}
+  hrms:
+    mode: ${ASTRA_HRMS_MODE:mock}
+    base-url: ${HRMS_API_BASE_URL:http://hrms-api.internal.company.com}
+    allowed-hosts: ${HRMS_ALLOWED_HOSTS:hrms-api.internal.company.com,128.1.1.86,localhost}
+    test-path-prefixes: ${HRMS_TEST_PATH_PREFIXES:/internal/api}
+    timeout-ms: ${HRMS_TIMEOUT_MS:10000}
+    auth:
+      header: ${HRMS_SERVICE_AUTH_HEADER:Authorization}
+      token: ${HRMS_SERVICE_TOKEN:}
+  es7:
+    uris: ${ES7_URIS:http://128.0.28.103:9200}
+    index-alias: astra_policy_chunks
+    retrieval-mode: ${ASTRA_ES7_RETRIEVAL_MODE:bm25}  # M6-2 启用模式选择
+    embedding-dims: ${LLM_EMBEDDING_DIMS:1024}
+  # M6-1 仅预置档位，运行时仍使用公共配置中的 Spring AI 接口。
+  llm:
+    default-provider: ${ASTRA_LLM_DEFAULT_PROVIDER:intranet}
+    providers:
+      intranet:
+        enabled: ${ASTRA_LLM_INTRANET_ENABLED:true}
+        label: ${ASTRA_LLM_INTRANET_LABEL:内网智能网关}
+        protocol: xz-gateway
+        base-url: ${XZ_LLM_BASE_URL:https://FILL_IN_GATEWAY_HOST_AT_OFFICE}
+        chat-path: ${XZ_LLM_CHAT_PATH:/xzgateway/api/v1/chat}
+        ssl-skip-verify: ${XZ_LLM_SSL_SKIP_VERIFY:true}
+        timeout-ms: ${XZ_LLM_TIMEOUT_MS:55000}
+        access-code: ${XZ_LLM_ACCESS_CODE:FILL_IN_ACCESS_CODE_AT_OFFICE}
+        model: ${XZ_LLM_MODEL:DeepSeek_32B_Dense_SFT_A100}
+        temperature: ${XZ_LLM_TEMPERATURE:0.7}
+        max-completion-tokens: ${XZ_LLM_MAX_TOKENS:2048}
+        streaming-enabled: ${XZ_LLM_STREAMING_ENABLED:true}
+        include-stream-usage: ${XZ_LLM_INCLUDE_STREAM_USAGE:true}
+        tool-message-mode: ${XZ_LLM_TOOL_MESSAGE_MODE:openai_tool}
+        headers:
+          req-sys-id: ${XZ_LLM_REQ_SYS_ID:Z00375}
+          sour-sys-id: ${XZ_LLM_SOUR_SYS_ID:Z00375}
+          serv-id: ${XZ_LLM_SERV_ID:1001}
+          sub-serv-id: ${XZ_LLM_SUB_SERV_ID:DeepSeek_32B_Dense_SFT_A100}
+          biz-scenario: ${XZ_LLM_BIZ_SCENARIO:FILL_IN_BIZ_SCENARIO_AT_OFFICE}
+          branch-id: ${XZ_LLM_BRANCH_ID:}
+          user-id-type: ${XZ_LLM_USER_ID_TYPE:1}
+          info: ${XZ_LLM_INFO:}
+          enable-thinking: ${XZ_LLM_ENABLE_THINKING:false}
+      deepseek:
+        enabled: ${ASTRA_LLM_DEEPSEEK_ENABLED:true}
+        label: ${ASTRA_LLM_DEEPSEEK_LABEL:DeepSeek}
+        protocol: openai
+        base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
+        completions-path: ${DEEPSEEK_COMPLETIONS_PATH:/chat/completions}
+        api-key: ${DEEPSEEK_API_KEY:sk-placeholder}
+        model: ${DEEPSEEK_MODEL:deepseek-chat}
+        temperature: 0.2
+        streaming-enabled: true
+        extra-body:
+          thinking:
+            type: disabled
