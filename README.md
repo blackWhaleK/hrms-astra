@@ -1,0 +1,152 @@
+# HRMS Astra — 企业级受控 HR Agent 运行时
+
+> **核心设计心智**：大模型只负责“理解意图与提议工具调用”；**Astra 内核**负责“身份识别（`rlzy_id`）、回合级版本与模型快照锁定、行级/列级数据权限裁剪、审批组拦截、幂等调用与防重单围栏、RFC 8785 JCS + SHA-256 哈希链记账与故障恢复”。
+
+---
+
+## 1. 项目概览与模块架构
+
+HRMS Astra 是一套面向企业内部人事场景的受控智能助手系统，支持**独立工作台门户**与 **HRMS `?rlzy_id=...&embed=1` iframe 嵌入**双模式运行，内置 4 个 HR 插件（11 个只读查询工具 + 5 个受控审批写工具）、管理后台（Agent 提示词与版本发布回滚、声明式 HTTP 工具工厂、Skill 库、审批组路由、制度重索引、异常对账）以及单步分段 Prompt Diff 的 Trace 审计台。
+
+### 1.1 四层单向依赖模块结构
+
+| 层级 | 模块 | 职责说明 |
+| --- | --- | --- |
+| **L4 门面与交付层** | `astra-web`<br>`astra-server`<br>`deploy/helm` | Vue 3 极简工作台（纯 JS + 原生 CSS，零重型第三方 UI 库）；Spring Boot `3.5.9` REST/SSE 服务、Actuator 独立管理端口（`8081`）与 90 天保留期清理；K8s Helm Chart |
+| **L3 基础设施与业务适配层** | `astra-store-db`<br>`astra-model-springai`<br>`astra-search-es7`<br>`astra-hr` | GaussDB 505 / openGauss 5.1（`A` 模式、全库零物理外键、原生 MyBatis XML）账本存储与 Redis `6.2.20` 跨副本通知；OpenAI/DeepSeek 与行内 `xzAiGateway` 多模型路由适配器；ES 7.x `bm25`（免向量）/`hybrid` 制度检索；HR 工具集与 `MockHrmsGateway` / `HttpHrmsGateway` |
+| **L2 纯 Java 内核管控层** | `astra-spi`<br>`astra-core`<br>`astra-loop-default` | 插件/工具/模型/网关 SPI；`InboxManager`、`ToolGate`、副作用三明治（`EffectRuntime`）、`UncertainEffectFence` 未知结果围栏、L4 工资条机密隔离、回合级版本与模型档位锁定（零 Spring/DB 依赖） |
+| **L1 协议与账本基座层** | `astra-protocol`<br>`astra-ledger`<br>`astra-testkit` | 核心领域 `record`、RFC 8785 JCS 规范化、`SHA-256` 哈希链、`AES-256-GCM` 加解密；无副作用纯函数 `Reducer` 与 Timeline / Trace 投影；纯内存端到端测试套件 |
+
+### 1.2 核心文档导航
+
+- [系统架构与业务规格说明书 v1.3](docs/agnes-java-spec.md)
+- [行内智能平台大模型应用服务接入手册 V1.6](docs/内网模型接口协议.md)
+- [自研 HRMS HTTP 接口对接与验收契约](docs/hrms-http-integration.md)
+- [项目通俗学习指南](docs/LEARNING_GUIDE.md)
+- [开发规范与架构红线](AGENTS.md) ｜ [独立审查手册](docs/REVIEWER.md) ｜ [研发里程碑看板](docs/PROGRESS.md)
+- [Kubernetes Helm 部署说明](deploy/helm/README.md)
+
+---
+
+## 2. 本地开发环境快速启动（`local` Profile）
+
+1. **前置依赖**：JDK `17+`、Maven `3.9+`、Node.js `^20.19.0 || >=22.12.0`、Docker / OrbStack。
+2. **拉起本地容器**（openGauss `5.1.0` `A` 模式 + Redis `6.2.20` + Elasticsearch `7.17.24`）：
+   ```bash
+   docker compose up -d
+   ```
+3. **运行全量测试与前端构建打包**：
+   ```bash
+   # 前端单测与生产构建
+   npm --prefix astra-web ci
+   npm --prefix astra-web test
+   npm --prefix astra-web run build
+
+   # 后端全量单元与真库集成测试
+   mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test
+
+   # 打包内嵌前端静态资源的单可执行 JAR
+   mvn -B -ntp -Pweb -DskipTests package
+   ```
+4. **启动本地服务**：
+   ```bash
+   java -jar astra-server/target/astra-server-0.1.0-SNAPSHOT.jar --spring.profiles.active=local
+   ```
+   浏览器访问 `http://localhost:8080`（业务端口 `8080`，Actuator 健康检查端口 `8081`：`http://localhost:8081/actuator/health/readiness`）。
+
+---
+
+## 3. 公司内网实机联调准备清单与操作手册（`intranet` Profile）
+
+工程已内置 `application-intranet.yml`，支持通过 `--spring.profiles.active=intranet`（或环境变量 `SPRING_PROFILES_ACTIVE=intranet`）一键切换内网配置。进入公司内网环境联调前，请按以下 **5 项清单**逐一准备与核对：
+
+### 3.1 构建环境与行内私服准备（离线 / 私服编译）
+
+1. **安装构建工具**：确认内网编译机具备 **JDK 17**、**Maven 3.9+** 与 **Node.js（`>=20.19` 或 `>=22.12`）**。
+   - 若内网服务器无 Node.js，也可先在开发机执行 `npm --prefix astra-web run build`，将生成的 `astra-web/dist`（仅 5 个纯静态文件）随包带入内网，或直接在开发机打好单可执行 JAR 带入。
+2. **配置 Maven / npm 内网私服**：
+   - 将 Maven `settings.xml` `<mirror>` 指向行内 Nexus / Artifactory 私服；`npm config set registry <行内npm镜像地址>`（前端仅依赖 `vue`、`vite`、`@vitejs/plugin-vue` 三个基础包，无重型第三方依赖）。
+3. **GaussDB JDBC 驱动坐标一键切换**：
+   - `pom.xml` 默认声明公网可用的 `com.huaweicloud.gaussdb:gaussdbjdbc:506.0.0.b058`；
+   - 若行内私服托管的是华为企业内部版驱动（例如 `com.huawei.gaussdb:gaussdbjdbc:505.2.1.SPC0800`），**无需修改 `pom.xml`**，打包时直接附加 `-D` 参数覆盖即可：
+     ```bash
+     npm --prefix astra-web ci && npm --prefix astra-web run build
+     mvn -B -ntp -Pweb -DskipTests \
+       -Dgaussdb.jdbc.groupId=com.huawei.gaussdb \
+       -Dgaussdb.jdbc.version=505.2.1.SPC0800 \
+       package
+     ```
+
+### 3.2 内网三大基础设施连通性与权限核对
+
+`application-intranet.yml` 已预置行内测试环境默认地址（均支持环境变量覆盖），落地前请确认网络策略（防火墙/安全组）已放通联调机到以下中间件的端口：
+
+| 中间件 | 预置内网默认配置（环境变量可覆盖） | 联调前必查事项 |
+| --- | --- | --- |
+| **GaussDB 505** | `128.1.1.86:8000/hrmsdb`<br>用户：`cib`（`DB_URL` / `DB_USER` / `DB_PASSWORD`） | 1. 确认目标库为 **`A` 兼容模式**（Oracle 兼容模式）；<br>2. **建表方式二选一**：<br>　• 若 `cib` 账号有建表权限：保持 `ASTRA_DB_INIT_SCHEMA=true`，启动自动幂等建表（全库 **0 物理外键**）；<br>　• 若须由 DBA 预建表：请 DBA 在目标 schema 依次执行 `astra-store-db/src/main/resources/schema/astra-schema.sql`（21 张核心表）与 `mock-hrms-schema.sql`（8 张 Mock 演示表，仅 `mock` 模式需要），启动时设 `ASTRA_DB_INIT_SCHEMA=false`。 |
+| **Redis 6.2.20** | `128.0.29.44:6379`，**`database: 11`**<br>前缀：`hrms:astra:notify`（`REDIS_HOST` / `REDIS_DB` / `REDIS_PASSWORD`） | 1. 确认密码与 `11` 号库可正常 `AUTH` + `SELECT 11`；<br>2. 确认未禁用 `PUBLISH` / `SUBSCRIBE` 命令（用于多副本 SSE 流与审批唤醒）；<br>3. 若多人共用同一 Redis 实例独立调测，建议各自覆盖不同的 `ASTRA_REDIS_CHANNEL_PREFIX`。 |
+| **Elasticsearch 7.x** | `http://128.0.28.103:9200`<br>用户：`elastic`（`ES7_URIS` / `ES7_USERNAME` / `ES7_PASSWORD`） | 1. 默认已启用 **`ASTRA_ES7_RETRIEVAL_MODE=bm25`**，**无需任何外部 Embedding 向量服务**即可完成制度入库、重索引与检索；<br>2. 确认 `elastic`（或分配的业务账号）对 `astra_policy_chunks*` 索引及别名拥有创建与读写权限（客户端已内置 `compatible-with=7` 协议头并自动按 `ik_max_word -> smartcn -> standard` 降级探测分词器）。 |
+
+### 3.3 行内智能平台大模型网关（`xzAiGateway`）参数准备（核心必办）
+
+对照 [内网模型接口协议 V1.6](docs/内网模型接口协议.md)，前往内网前请向**总行金科院新技术平台处 / 企业应用集成平台**申请或确认以下参数（替换 `application-intranet.yml` 中的 `FILL_IN_*` 占位）：
+
+1. **3 项必填接入凭证（缺一不可）**：
+   - `XZ_LLM_BASE_URL`：行内智能网关真实地址（如 `https://xx.xx.xx.xx:port`，默认拼接路径 `/xzgateway/api/v1/chat`）；
+   - `XZ_LLM_ACCESS_CODE`：平台分配的授权访问码（适配器自动注入 `Authorization: Bearer <AccessCode>` 且对异常与日志全脱敏）；
+   - `XZ_LLM_BIZ_SCENARIO`：已报备的业务场景标识（对应公共头 `bizScenario`）。
+2. **5 项需与网关侧核对一致的协议参数**：
+   - **系统编码**：`XZ_LLM_REQ_SYS_ID` 与 `XZ_LLM_SOUR_SYS_ID`（当前默认 `Z00375`，请确认与行内集成平台登记的 HRMS 系统编号一致）；
+   - **服务码与模型号**：`XZ_LLM_SERV_ID`（默认 `1001`）、`XZ_LLM_MODEL` 与 `XZ_LLM_SUB_SERV_ID`（当前默认 `DeepSeek_32B_Dense_SFT_A100`，请确认网关实际发布的模型标识，且**该模型后端支持工具调用 `tools` / `tool_calls`**）；
+   - **HTTPS 证书校验**：`application-intranet.yml` 默认 `XZ_LLM_SSL_SKIP_VERIFY=true`（仅跳过行内网关专属 `HttpClient` 的自签/内网 CA 证书校验，不影响其他 HTTPS 客户端）；若已将行内根证书导入 JRE `cacerts`，可设为 `false`；
+   - **工具结果消息格式兼容**：默认 `XZ_LLM_TOOL_MESSAGE_MODE=openai_tool`（标准 `role=tool`）；若实测行内网关模型对 `tool` 角色或 `user/assistant` 奇偶交替有严格校验报错，直接注入 `XZ_LLM_TOOL_MESSAGE_MODE=user_envelope` 即可平滑规整；
+   - **关闭外网 DeepSeek 档位（纯内网必设）**：内网不通公网时，请设置 **`ASTRA_LLM_DEEPSEEK_ENABLED=false`** 且 **`ASTRA_LLM_DEFAULT_PROVIDER=intranet`**（前端检测到仅启用 1 个模型时会自动隐藏模型切换按钮，避免用户误切外网报错；若在可通双网的测试区验证双模型热切，则保持两者均为 `true`）。
+
+> **说明**：行内协议要求的 `userId`（固定取当前会话员工 `rlzyId`）、上海时区 `reqDate`（`yyyyMMdd`）、`reqTime`（`HH:mm:ss.SSS`）以及当日唯一流水号 `reqSeqNo` / `globSeqNo` 均由 `XzGatewayModelAdapter` 动态生成，无需人工配置。
+
+### 3.4 自研 HRMS 系统对接准备（建议分两阶段推进）
+
+- **阶段 A — 先用 `mock` 模式打通“内网三件套 + 行内大模型网关”闭环（推荐首日优先）**：
+  - 保持默认 `ASTRA_HRMS_MODE=mock`、`ASTRA_DEV_SWITCHER=true`；
+  - 启动后系统自动灌入 6 个部门、35 名模拟员工、预置审批组规则及 8 篇 HR 制度切片，零外部业务系统依赖即可完整验证行内模型工具调用、BM25 制度检索、L4 工资条加密隔离与请假审批续跑。
+- **阶段 B — 切换 `http` 模式对接真实自研 HRMS 与 iframe 嵌入**：
+  1. **HRMS 侧接口准备**：按 [HRMS HTTP 对接契约](docs/hrms-http-integration.md) 暴露或适配 6 个内部端点（`/identity`、`/subordinates`、`/hrbp-scope`、`/read`、`/write`、`/receipts`），确保识别 `X-Rlzy-Id` / `rlzy_id`、写操作按 `Idempotency-Key` 幂等落单，且明确未落单的业务拒绝返回 `{"code":"E_RELATION","effect":"none"}`；
+  2. **切换运行时参数**：设置 `ASTRA_HRMS_MODE=http`、`HRMS_API_BASE_URL=http://<真实HRMS内网地址>`、`HRMS_ALLOWED_HOSTS=<真实HRMS域名或IP>`、`HRMS_SERVICE_TOKEN=<服务鉴权Token>`，并将开发身份切换器关闭（`ASTRA_DEV_SWITCHER=false`）；
+  3. **安全密钥与管理员配置**：用 `openssl rand -base64 32` 生成正式 32 字节密钥注入 `ASTRA_DETAILS_AES_KEY`（多副本必须共享同一密钥），并将 `ASTRA_ADMIN_IDS` 设为真实管理员的 `rlzy_id`（逗号分隔）；
+  4. **HRMS 前端 iframe 嵌入与反向代理配置**：嵌入地址为 `http://<astra域名或IP>:8080/?rlzy_id=<当前登录员工号>&embed=1`；若前置 Nginx / Ingress，务必对 `/api/v1/` 下的 SSE 流路径配置 **`proxy_buffering off;`** 与 **`proxy_read_timeout 3600s;`**。
+
+### 3.5 内网实机一键启动模板与现场冒烟验收步骤
+
+#### （1）纯内网环境启动脚本模板
+
+```bash
+export SPRING_PROFILES_ACTIVE=intranet
+
+# 1. 行内智能网关必填三项（联调现场填入真实值）
+export XZ_LLM_BASE_URL="https://<行内网关真实域名或IP>"
+export XZ_LLM_ACCESS_CODE="<集成平台分配的AccessCode>"
+export XZ_LLM_BIZ_SCENARIO="<已报备的业务场景码>"
+
+# 2. 按需核对行内网关系统号与模型号（与默认一致可省略）
+export XZ_LLM_REQ_SYS_ID="Z00375"
+export XZ_LLM_SOUR_SYS_ID="Z00375"
+export XZ_LLM_MODEL="DeepSeek_32B_Dense_SFT_A100"
+export XZ_LLM_SUB_SERV_ID="DeepSeek_32B_Dense_SFT_A100"
+
+# 3. 纯内网无公网出口时关闭外网 DeepSeek 档位
+export ASTRA_LLM_DEFAULT_PROVIDER=intranet
+export ASTRA_LLM_DEEPSEEK_ENABLED=false
+export ASTRA_LLM_INTRANET_ENABLED=true
+
+# 4. 启动单可执行 JAR（中间件地址若与 application-intranet.yml 默认值不同，按需 export DB_URL / REDIS_* / ES7_*）
+java -jar astra-server-0.1.0-SNAPSHOT.jar
+```
+
+#### （2）现场 6 步冒烟验收清单
+
+1. **探针就绪检查**：访问 `curl http://localhost:8081/actuator/health/readiness`，确认返回 `{"status":"UP"}`（代表 GaussDB 连接与启动审批覆盖自检通过）。
+2. **门户与身份检查**：浏览器打开 `http://localhost:8080`，确认页面正常加载，`GET /api/v1/me` 返回当前 `rlzy_id`、可用 Agent 与已启用模型档位（纯内网单模型下顶部自动隐藏模型切换按钮；双模型开启时可一键切换）。
+3. **ES7 免向量制度检索验收**：新建“员工自助助手”会话，提问 *“年假怎么休？未休完怎么处理？”*，确认触发 `hr_policy_search`（BM25 模式）并在回复下方可点开制度原文出处抽屉。
+4. **L4 薪酬机密零进模型验收**：提问 *“查一下我上个月的工资条”*，确认对话流出现加密工资卡、本人点击“解锁明细”可查看金额，且进入 **Trace 视图**核对发往行内大模型的 `tool/result` 文本中**不含任何具体薪资数字**。
+5. **受控写操作与 Redis 跨副本唤醒验收**：提问 *“帮我申请明天请 1 天年假，去医院体检”*，确认会话进入 `等待审批（PARKED）` 并生成审批卡；切换至审批人身份在“审批中心”点击同意，确认会话经 Redis Pub/Sub 自动唤醒并沿原回合锁定的配置与模型完成落单回复。
+6. **哈希链与费用日报验收**：在 **Trace 视图**确认会话完整性状态为 `VERIFIED`、单步推理展示实际调用的 `intranet` 档位与模型号；切换管理员（默认 `RL000001`）进入“管理后台 -> 用量与审计”，确认当日 Token 消耗已按真实模型号准确归集。
