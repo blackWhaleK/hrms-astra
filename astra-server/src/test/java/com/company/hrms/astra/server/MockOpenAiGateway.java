@@ -22,6 +22,7 @@ final class MockOpenAiGateway implements AutoCloseable {
     private final HttpServer server;
     private final Function<JsonNode, List<JsonNode>> script;
     private final AtomicInteger calls = new AtomicInteger();
+    final AtomicInteger embeddingCalls = new AtomicInteger();
     final List<JsonNode> chat = new CopyOnWriteArrayList<>();
     final CountDownLatch cancellationTurnStarted = new CountDownLatch(1);
     final CountDownLatch allowCancellationTurnResponse = new CountDownLatch(1);
@@ -33,9 +34,14 @@ final class MockOpenAiGateway implements AutoCloseable {
     MockOpenAiGateway(Function<JsonNode, List<JsonNode>> script) throws IOException {
         this.script = script;
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/v1/embeddings", this::embed);
         server.createContext("/v1/chat/completions", this::complete);
         server.start();
+    }
+
+    static MockOpenAiGateway withEmbeddings() throws IOException {
+        var gateway = new MockOpenAiGateway();
+        gateway.server.createContext("/v1/embeddings", gateway::embed);
+        return gateway;
     }
 
     String url() {
@@ -43,6 +49,7 @@ final class MockOpenAiGateway implements AutoCloseable {
     }
 
     private void embed(HttpExchange exchange) throws IOException {
+        embeddingCalls.incrementAndGet();
         var input = JSON.readTree(exchange.getRequestBody()).path("input");
         int count = input.isArray() ? input.size() : 1;
         var result = JSON.createObjectNode().put("object", "list").put("model", "fixture-embedding");

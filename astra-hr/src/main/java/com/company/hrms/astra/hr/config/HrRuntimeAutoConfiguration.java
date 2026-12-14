@@ -9,8 +9,11 @@ import com.company.hrms.astra.hr.plugin.HrProfilePlugin;
 import com.company.hrms.astra.hr.policy.PolicyIndexSynchronizer;
 import com.company.hrms.astra.hr.revision.HrDefaultAgents;
 import com.company.hrms.astra.hr.revision.HrExtensionCatalog;
+import com.company.hrms.astra.protocol.AstraException;
+import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.search.es7.Es7IndexSettings;
 import com.company.hrms.astra.search.es7.Es7PolicySearchService;
+import com.company.hrms.astra.search.es7.Es7RetrievalMode;
 import com.company.hrms.astra.search.es7.Es7VectorStore;
 import com.company.hrms.astra.spi.hrms.HrmsGateway;
 import com.company.hrms.astra.spi.model.EmbeddingAdapter;
@@ -43,13 +46,23 @@ public class HrRuntimeAutoConfiguration {
     private static final int DEFAULT_HTTP_TIMEOUT_MS = 10_000;
 
     @Bean
-    @ConditionalOnBean(EmbeddingAdapter.class)
     @ConditionalOnMissingBean(Es7PolicySearchService.class)
-    Es7PolicySearchService hrPolicySearch(EmbeddingAdapter embeddings, Environment environment,
+    Es7PolicySearchService hrPolicySearch(ObjectProvider<EmbeddingAdapter> embeddings, Environment environment,
                                            ElasticsearchOperations operations) {
+        var mode = Es7RetrievalMode.parse(environment.getProperty(Es7RetrievalMode.PROPERTY));
         String alias = environment.getProperty("astra.es7.index-alias", Es7IndexSettings.DEFAULT_ALIAS);
         int dimensions = environment.getProperty("astra.es7.embedding-dims", Integer.class, DEFAULT_EMBEDDING_DIMENSIONS);
-        return new Es7PolicySearchService(new Es7VectorStore(operations, new Es7IndexSettings(alias, dimensions)), embeddings);
+        var settings = new Es7IndexSettings(alias, dimensions);
+        // 只有混合检索才解析向量端口，避免纯文本环境触发延迟初始化的外部客户端。
+        if (mode == Es7RetrievalMode.BM25) {
+            return new Es7PolicySearchService(new Es7VectorStore(operations, settings));
+        }
+        var adapter = embeddings.getIfAvailable();
+        if (adapter == null) {
+            throw new AstraException(ErrorCode.E_SEAM_MISSING,
+                    "astra.es7.retrieval-mode=hybrid 需要可用的 EmbeddingAdapter，请配置向量模型或切换为 bm25");
+        }
+        return new Es7PolicySearchService(new Es7VectorStore(operations, settings), adapter);
     }
 
     @Bean

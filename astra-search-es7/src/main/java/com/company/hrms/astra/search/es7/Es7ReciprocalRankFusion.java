@@ -8,7 +8,6 @@ import java.util.Map;
 
 final class Es7ReciprocalRankFusion {
     private static final int RANK_CONSTANT = 60;
-    private static final int RESULT_LIMIT = 5;
 
     private Es7ReciprocalRankFusion() {
     }
@@ -20,7 +19,7 @@ final class Es7ReciprocalRankFusion {
         return scores.values().stream()
                 .sorted(Comparator.comparingDouble(PolicySearchHit::score).reversed()
                         .thenComparing(hit -> hit.chunk().chunkId()))
-                .limit(RESULT_LIMIT)
+                .limit(PolicySearchHit.RESULT_LIMIT)
                 .toList();
     }
 

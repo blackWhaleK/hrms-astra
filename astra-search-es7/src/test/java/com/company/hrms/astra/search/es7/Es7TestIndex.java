@@ -66,6 +66,11 @@ final class Es7TestIndex implements AutoCloseable {
         return new Es7VectorStore(operations, settings);
     }
 
+    JsonNode source(String chunkId) {
+        return client.get().uri("/{name}/_source/{id}", settings.alias(), chunkId)
+                .retrieve().body(JsonNode.class);
+    }
+
     long count() {
         return client.get().uri("/{name}/_count", settings.alias()).retrieve()
                 .body(JsonNode.class).path("count").longValue();

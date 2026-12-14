@@ -44,6 +44,54 @@ class Es7PolicySearchTest {
     }
 
     @Test
+    void bm25BoostsContiguousPhrasesAndBreaksScoreTiesByChunkId() {
+        try (var index = new Es7TestIndex()) {
+            var service = new Es7PolicySearchService(index.open());
+            var doc = document("leave", "休假", ATTENDANCE, ALL);
+            var chunks = new ArrayList<PolicyChunk>();
+            // 相同词频、相同长度，连续短语的标识排在最后，排除词频与标识排序的干扰。
+            chunks.add(new PolicyChunk("z", doc, "流程", "annual leave request"));
+            for (int n = 6; n >= 1; n--) {
+                chunks.add(new PolicyChunk("a" + n, doc, "流程", "annual request leave"));
+            }
+            service.indexChunks(chunks);
+            var actor = query(Set.of(), "EMPLOYEE").actor();
+            var hits = service.search(new PolicySearchRequest(actor, "annual leave", Set.of(ATTENDANCE)));
+            assertThat(hits).extracting(hit -> hit.chunk().chunkId()).containsExactly("z", "a1", "a2", "a3", "a4");
+            assertThat(hits.get(0).score()).isGreaterThan(hits.get(1).score());
+            assertThat(hits.get(1).score()).isEqualTo(hits.get(2).score());
+            assertThat(index.source("z").has("embedding")).isFalse();
+            assertThat(service.search(new PolicySearchRequest(actor, "unrelated", Set.of()))).isEmpty();
+        }
+    }
+
+    @Test
+    void replacesTextOnlyChunksThenReindexesInPlaceForHybridRecall() {
+        try (var index = new Es7TestIndex()) {
+            var bm25 = new Es7PolicySearchService(index.open());
+            var doc = document("policy", "工作安排", ATTENDANCE, ALL);
+            var semantic = chunk(doc, "语义切块");
+            var lexical = chunk(document("lexical", "补卡", ATTENDANCE, ALL), "考勤制度");
+            bm25.indexChunks(List.of(new PolicyChunk("old", doc, "旧版", "补卡"), lexical));
+            bm25.replaceDocument(doc.docId(), List.of(semantic));
+            assertThat(index.count()).isEqualTo(2);
+            assertThat(index.source("policy").has("embedding")).isFalse();
+            var request = query(Set.of(ATTENDANCE), "EMPLOYEE");
+            assertThat(bm25.search(request)).extracting(PolicySearchHit::chunk).containsExactly(lexical);
+
+            var hybrid = new Es7PolicySearchService(index.open(), new SearchEmbeddings());
+            // 尚未重索引的文档只能走关键词路，不能进入余弦脚本。
+            assertThat(hybrid.search(request)).extracting(PolicySearchHit::chunk).containsExactly(lexical);
+            hybrid.replaceDocument(doc.docId(), List.of(semantic));
+            assertThat(index.source("policy").path("embedding").size()).isEqualTo(2);
+            assertThat(hybrid.search(request)).extracting(PolicySearchHit::chunk)
+                    .containsExactlyInAnyOrder(lexical, semantic);
+            bm25.indexChunks(List.of(semantic));
+            assertThat(index.source("policy").has("embedding")).isFalse();
+        }
+    }
+
+    @Test
     void combinesVectorAndKeywordRanksAndReturnsPolicyCitation() {
         try (var index = new Es7TestIndex()) {
             var embeddings = new SearchEmbeddings();
@@ -86,29 +134,49 @@ class Es7PolicySearchTest {
     void filtersVisibilityAndCategoryBeforeBothTopTwentyWindows() {
         try (var index = new Es7TestIndex()) {
             var service = new Es7PolicySearchService(index.open(), text -> new float[]{1, 0});
-            var chunks = new ArrayList<PolicyChunk>();
-            for (int n = 0; n < 21; n++) {
-                chunks.add(chunk(document("hr-" + n, "补卡", ATTENDANCE, HR), "补卡"));
-                chunks.add(chunk(document("other-" + n, "补卡", PAYROLL, ALL), "补卡"));
-            }
-            chunks.add(chunk(document("manager", "补卡", ATTENDANCE, MANAGER), "补卡"));
-            chunks.add(chunk(document("zz-public", "补卡", ATTENDANCE, ALL), "补卡"));
-            service.indexChunks(chunks);
-
-            var employee = service.search(query(Set.of(ATTENDANCE), "EMPLOYEE"));
-            assertThat(employee).extracting(hit -> hit.chunk().chunkId()).containsExactly("zz-public");
-            var manager = service.search(query(Set.of(ATTENDANCE), "MANAGER"));
-            assertThat(manager).extracting(hit -> hit.chunk().chunkId()).containsExactly("manager", "zz-public");
-            var hr = service.search(query(Set.of(ATTENDANCE), "HR"));
-            assertThat(hr).hasSize(5).allSatisfy(hit -> {
-                assertThat(hit.chunk().document().category()).isEqualTo(ATTENDANCE);
-                assertThat(hit.chunk().document().visibility()).isIn(ALL, HR);
-            });
-            var payroll = service.search(query(Set.of(PAYROLL), "EMPLOYEE"));
-            assertThat(payroll).hasSize(5).allSatisfy(hit ->
-                    assertThat(hit.chunk().document().category()).isEqualTo(PAYROLL));
-            assertThat(service.search(query(Set.of("unknown")))).isEmpty();
+            verifyAccess(service);
         }
+    }
+
+    @Test
+    void filtersVisibilityAndCategoryBeforeBm25TopFive() {
+        try (var index = new Es7TestIndex()) {
+            verifyAccess(new Es7PolicySearchService(index.open()));
+        }
+    }
+
+    private static void verifyAccess(Es7PolicySearchService service) {
+        var chunks = new ArrayList<PolicyChunk>();
+        for (int n = 0; n < 21; n++) {
+            chunks.add(chunk(document("hr-" + n, "补卡", ATTENDANCE, HR), "补卡"));
+            chunks.add(chunk(document("other-" + n, "补卡", PAYROLL, ALL), "补卡"));
+        }
+        chunks.add(chunk(document("manager", "补卡", ATTENDANCE, MANAGER), "补卡"));
+        chunks.add(chunk(document("zz-public", "补卡", ATTENDANCE, ALL), "补卡"));
+        service.indexChunks(chunks);
+
+        var employee = service.search(query(Set.of(ATTENDANCE), "EMPLOYEE"));
+        assertThat(employee).extracting(hit -> hit.chunk().chunkId()).containsExactly("zz-public");
+        var manager = service.search(query(Set.of(ATTENDANCE), "MANAGER"));
+        assertThat(manager).extracting(hit -> hit.chunk().chunkId()).containsExactly("manager", "zz-public");
+        var hr = service.search(query(Set.of(ATTENDANCE), "HR"));
+        assertThat(hr).hasSize(5).allSatisfy(hit -> {
+            assertThat(hit.chunk().document().category()).isEqualTo(ATTENDANCE);
+            assertThat(hit.chunk().document().visibility()).isIn(ALL, HR);
+        });
+        var payroll = service.search(query(Set.of(PAYROLL), "EMPLOYEE"));
+        assertThat(payroll).hasSize(5).allSatisfy(hit ->
+                assertThat(hit.chunk().document().category()).isEqualTo(PAYROLL));
+        assertThat(service.search(query(Set.of("unknown")))).isEmpty();
+    }
+
+    @Test
+    void rejectsOutOfScopeResponsesEvenIfTheServerIgnoredTheFilters() {
+        var access = Es7PolicyQueries.Access.from(query(Set.of(ATTENDANCE), "EMPLOYEE"));
+        assertThatThrownBy(() -> access.requireVisible(HR.name(), ATTENDANCE))
+                .isInstanceOfSatisfying(AstraException.class, error -> assertThat(error.code()).isEqualTo(ErrorCode.E_DATA_SCOPE));
+        assertThatThrownBy(() -> access.requireVisible(ALL.name(), PAYROLL))
+                .isInstanceOfSatisfying(AstraException.class, error -> assertThat(error.code()).isEqualTo(ErrorCode.E_DATA_SCOPE));
     }
 
     @Test
@@ -122,6 +190,10 @@ class Es7PolicySearchTest {
 
             assertRelation(() -> service.indexChunks(List.of(good, bad)));
             assertThat(index.count()).isZero();
+            service.indexChunks(List.of(good));
+            var replacement = new PolicyChunk("new", good.document(), "变更", bad.content());
+            assertRelation(() -> service.replaceDocument(good.document().docId(), List.of(replacement)));
+            assertThat(index.source(good.chunkId()).path("content").asText()).isEqualTo(good.content());
             assertRelation(() -> service.search(query(Set.of())));
             assertRelation(() -> store.search(query(Set.of()), new float[]{1}));
             assertRelation(() -> store.search(query(Set.of()), new float[]{Float.NaN, 1}));

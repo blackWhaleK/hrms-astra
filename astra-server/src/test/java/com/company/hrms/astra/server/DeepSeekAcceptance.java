@@ -59,7 +59,7 @@ class DeepSeekAcceptance {
         requireLoopback(System.getenv().getOrDefault("ASTRA_DB_IT_URL", "jdbc:gaussdb://localhost:5432/hrms_astra")
                 .replaceFirst("^jdbc:", ""));
         requireLoopback(System.getenv().getOrDefault("ASTRA_ES7_IT_URL", "http://localhost:9200"));
-        try (var resources = new Infrastructure(); var embedding = new MockOpenAiGateway();
+        try (var resources = new Infrastructure(); var embedding = MockOpenAiGateway.withEmbeddings();
              var app = new SpringApplication(AstraServerApplication.class, CaptureConfiguration.class)
                      .run(arguments(resources, embedding))) {
             var client = api(app);
@@ -77,6 +77,7 @@ class DeepSeekAcceptance {
                 assertThat(request.streamingEnabled()).isTrue();
             });
             assertThat(embedding.chat).isEmpty();
+            assertThat(embedding.embeddingCalls.get()).isPositive();
         }
     }
 
@@ -109,6 +110,7 @@ class DeepSeekAcceptance {
         args.addAll(List.of("--astra.acceptance.deepseek=true", "--astra.hrms.mode=mock",
                 "--spring.ai.openai.chat.base-url=https://api.deepseek.com",
                 "--spring.ai.openai.chat.completions-path=/chat/completions",
+                "--astra.es7.retrieval-mode=hybrid",
                 "--spring.ai.openai.embedding.base-url=" + embedding.url(),
                 "--spring.ai.openai.chat.options.model=" + MODEL,
                 "--spring.ai.openai.chat.options.extra-body.thinking.type=disabled",

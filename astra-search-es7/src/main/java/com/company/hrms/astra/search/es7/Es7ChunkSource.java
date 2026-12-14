@@ -11,17 +11,19 @@ final class Es7ChunkSource {
     private Es7ChunkSource() {
     }
 
-    static ObjectNode document(PolicyChunk chunk, float[] vector) {
+    static ObjectNode document(PolicyChunk chunk) {
         var document = chunk.document();
-        var source = JsonNodeFactory.instance.objectNode().put(CHUNK_ID, chunk.chunkId())
+        return JsonNodeFactory.instance.objectNode().put(CHUNK_ID, chunk.chunkId())
                 .put(DOC_ID, document.docId()).put(DOC_TITLE, document.title())
                 .put(CATEGORY, document.category()).put(VISIBILITY, document.visibility().name())
                 .put(VERSION, document.version()).put(SECTION_PATH, chunk.sectionPath()).put(CONTENT, chunk.content());
+    }
+
+    static void addEmbedding(ObjectNode source, float[] vector) {
         var embedding = source.putArray(EMBEDDING);
         for (float coordinate : vector) {
             embedding.add(coordinate);
         }
-        return source;
     }
 
     static PolicyChunk read(String id, JsonNode source, Es7PolicyQueries.Access access) {

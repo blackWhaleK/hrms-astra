@@ -35,7 +35,7 @@ astra:
   es7:
     uris: ${ES7_URIS:http://128.0.28.103:9200}
     index-alias: astra_policy_chunks
-    retrieval-mode: ${ASTRA_ES7_RETRIEVAL_MODE:bm25}  # M6-2 启用模式选择
+    retrieval-mode: ${ASTRA_ES7_RETRIEVAL_MODE:bm25}  # hybrid 需要向量服务，切换后请重索引已有制度
     embedding-dims: ${LLM_EMBEDDING_DIMS:1024}
   # M6-1 仅预置档位，运行时仍使用公共配置中的 Spring AI 接口。
   llm:

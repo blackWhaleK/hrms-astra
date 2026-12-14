@@ -1,6 +1,7 @@
 package com.company.hrms.astra.server;
 
 import com.company.hrms.astra.server.ServerIntegrationTest.Infrastructure;
+import com.company.hrms.astra.spi.model.EmbeddingAdapter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
@@ -68,6 +69,7 @@ class AdminCatalogIntegrationTest {
                     """.formatted(versionTwo.get("updatedAt")), 200);
             assertThat(rolledBack.path("activeRevision").asInt()).isEqualTo(1);
             assertThat(client.get(path + "/revisions", ADMIN, 200)).hasSize(2);
+            assertThat(application.getBeansOfType(EmbeddingAdapter.class)).isEmpty();
             verifyPolicyAdministration(client);
             verifyPluginAndSkillAdministration(client);
             var jdbc = JdbcClient.create(application.getBean(DataSource.class));
@@ -172,6 +174,9 @@ class AdminCatalogIntegrationTest {
                  "rawContent":"# 访客制度\\n请先登记。"}
                 """;
         client.get(documents, EMPLOYEE, 403);
+        var seeds = client.get(documents, ADMIN, 200);
+        assertThat(seeds).hasSize(8).allSatisfy(doc ->
+                assertThat(doc.path("indexStatus").asText()).isEqualTo("INDEXED"));
         var created = client.post(documents, ADMIN, input, 201);
         assertThat(created.path("indexStatus").asText()).isEqualTo("INDEXED");
         assertThat(client.get(documents, ADMIN, 200).toString()).contains("admin-policy").doesNotContain("请先登记");

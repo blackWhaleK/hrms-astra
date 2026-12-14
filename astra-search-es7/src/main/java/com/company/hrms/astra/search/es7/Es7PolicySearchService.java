@@ -6,10 +6,15 @@ import com.company.hrms.astra.spi.model.EmbeddingAdapter;
 import java.util.List;
 import java.util.Objects;
 
-/** 为应用提供制度切块写入与角色受控检索。共享实例由底层的 ES 客户端和向量端口支持。 */
+/** 为应用提供制度切块写入与角色受控检索。实例可共享，仅混合模式持有向量端口。 */
 public final class Es7PolicySearchService {
     private final Es7VectorStore store;
     private final EmbeddingAdapter embeddings;
+
+    public Es7PolicySearchService(Es7VectorStore store) {
+        this.store = Objects.requireNonNull(store);
+        this.embeddings = null;
+    }
 
     public Es7PolicySearchService(Es7VectorStore store, EmbeddingAdapter embeddings) {
         this.store = Objects.requireNonNull(store);
@@ -21,8 +26,7 @@ public final class Es7PolicySearchService {
         if (batch.isEmpty()) {
             return;
         }
-        SpiChecks.names(batch.stream().map(PolicyChunk::chunkId).toList(), "chunkIds");
-        store.upsertAll(batch, embeddings.embedAll(batch.stream().map(PolicyChunk::content).toList()));
+        write(batch, null);
     }
 
     public void replaceDocument(String docId, List<PolicyChunk> chunks) {
@@ -30,15 +34,24 @@ public final class Es7PolicySearchService {
         var batch = SpiChecks.list(chunks, "chunks");
         SpiChecks.require(!batch.isEmpty() && batch.stream().allMatch(chunk -> chunk.document().docId().equals(docId)),
                 "chunks.docId");
+        write(batch, docId);
+    }
+
+    private void write(List<PolicyChunk> batch, String replaceDocId) {
         SpiChecks.names(batch.stream().map(PolicyChunk::chunkId).toList(), "chunkIds");
-        var vectors = embeddings.embedAll(batch.stream().map(PolicyChunk::content).toList());
-        // 先移除旧引用，避免权限收紧后的旧版本继续被召回。
-        store.removeDocument(docId);
-        store.upsertAll(batch, vectors);
+        List<float[]> vectors = List.of();
+        if (embeddings != null) {
+            vectors = embeddings.embedAll(batch.stream().map(PolicyChunk::content).toList());
+            SpiChecks.require(vectors != null && vectors.size() == batch.size(), "embeddings");
+        }
+        store.upsertAll(batch, vectors, replaceDocId);
     }
 
     public List<PolicySearchHit> search(PolicySearchRequest request) {
         Objects.requireNonNull(request);
+        if (embeddings == null) {
+            return store.search(request);
+        }
         return store.search(request, embeddings.embed(request.text()));
     }
 }

@@ -1,5 +1,6 @@
 package com.company.hrms.astra.hr;
 
+import com.company.hrms.astra.hr.config.HrRuntimeAutoConfiguration;
 import com.company.hrms.astra.search.es7.Es7PolicySearchService;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -39,6 +40,10 @@ final class HrTestDatabase implements AutoCloseable {
                         "astra.hrms.mode", "mock", "astra.hrms.base-url", "http://127.0.0.1:1",
                         "astra.hrms.allowed-hosts", "127.0.0.1", "spring.ai.openai.chat.options.model", "fixture-v1")));
                 context.registerBean(Es7PolicySearchService.class, () -> mockSearch);
+            } else {
+                // 仅测试数据库时不启动制度索引，避免意外读写默认业务别名。
+                context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("db-only",
+                        Map.of("spring.autoconfigure.exclude", HrRuntimeAutoConfiguration.class.getName())));
             }
             context.register(TestApplication.class);
             context.refresh();

@@ -18,7 +18,7 @@ import java.util.HashSet;
 
 import static com.company.hrms.astra.hr.plugin.HrReadTools.*;
 
-/** 制度查询插件，使用可信身份进行 ES7 混合检索并保留引用。 */
+/** 制度查询插件，使用可信身份检索 ES7 制度并保留引用，实例可共享。 */
 public final class HrPolicyPlugin implements AstraPlugin {
     private final List<ToolDef> tools;
 

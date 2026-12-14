@@ -33,7 +33,7 @@ final class HrTestIndex implements AutoCloseable {
         operations = context.getBean(ElasticsearchOperations.class);
     }
 
-    private final Es7IndexSettings settings = new Es7IndexSettings(
+    final Es7IndexSettings settings = new Es7IndexSettings(
             "astra_hr_it_" + UUID.randomUUID().toString().replace("-", ""), 2);
 
     Es7PolicySearchService service() {

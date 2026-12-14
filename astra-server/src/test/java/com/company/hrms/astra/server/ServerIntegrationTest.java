@@ -3,10 +3,14 @@ package com.company.hrms.astra.server;
 import com.company.hrms.astra.core.InboxManager;
 import com.company.hrms.astra.hr.http.HttpToolSpec;
 import com.company.hrms.astra.hr.revision.HrExtensionCatalog;
+import com.company.hrms.astra.protocol.Actor;
 import com.company.hrms.astra.protocol.AstraException;
+import com.company.hrms.astra.search.es7.Es7PolicySearchService;
+import com.company.hrms.astra.search.es7.PolicySearchRequest;
 import com.company.hrms.astra.server.identity.IdentityDirectory;
 import com.company.hrms.astra.server.runtime.SessionRunner;
 import com.company.hrms.astra.server.runtime.SessionRuntimeFactory;
+import com.company.hrms.astra.spi.model.EmbeddingAdapter;
 import com.company.hrms.astra.spi.tool.DeferLoading;
 import com.company.hrms.astra.spi.tool.ReplayPolicy;
 import com.company.hrms.astra.spi.tool.Sensitivity;
@@ -22,6 +26,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.springframework.ai.openai.OpenAiEmbeddingModel;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.data.redis.RedisProperties;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
@@ -84,6 +89,8 @@ class ServerIntegrationTest {
         try (var resources = new Infrastructure(); var gateway = new MockOpenAiGateway();
              var application = launchReplica(resources, gateway, "read-writer");
              var subscriber = launchReplica(resources, gateway, "read-subscriber")) {
+            assertThat(application.getBeansOfType(OpenAiEmbeddingModel.class)).isEmpty();
+            assertThat(application.getBeansOfType(EmbeddingAdapter.class)).isEmpty();
             subscriber.getBean(SessionRunner.class).stop();
             var client = api(application);
             var reader = api(subscriber);
@@ -115,6 +122,24 @@ class ServerIntegrationTest {
             assertThat(client.get("/api/v1/admin/usage", EMPLOYEE, 403).path("code").asText()).isEqualTo("E_FORBIDDEN");
             verifyReplayAndCancellation(client, reader, session, result, gateway);
             verifyTraceTampering(client, session, key, JdbcClient.create(application.getBean(javax.sql.DataSource.class)));
+        }
+    }
+
+    @Test
+    @Timeout(60)
+    void hybridUsesEmbeddingsForBothSeedDocumentsAndQueries() throws Exception {
+        try (var resources = new Infrastructure(); var gateway = MockOpenAiGateway.withEmbeddings()) {
+            var args = new ArrayList<>(List.of(resources.arguments(gateway.url())));
+            args.add("--astra.es7.retrieval-mode=hybrid");
+            try (var app = SpringApplication.run(AstraServerApplication.class, args.toArray(String[]::new))) {
+                int seedCalls = gateway.embeddingCalls.get();
+                assertThat(seedCalls).isPositive();
+                var actor = new Actor(EMPLOYEE, "测试员工", "D01", "部门", List.of("EMPLOYEE"));
+                var search = app.getBean(Es7PolicySearchService.class);
+                var hits = search.search(new PolicySearchRequest(actor, "年假申请", Set.of("leave")));
+                assertThat(hits).extracting(hit -> hit.chunk().document().docId()).contains("mock-annual-leave");
+                assertThat(gateway.embeddingCalls.get()).isEqualTo(seedCalls + 1);
+            }
         }
     }
 
