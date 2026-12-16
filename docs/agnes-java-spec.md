@@ -15,7 +15,7 @@
 | v1.0 | 收敛 `rlzy_id` 免登录直传模型、补齐完整 SQL DDL、K8s 跨副本 SSE 推送、L4 薪酬加密隔离与试点方案 |
 | v1.1 | 1. **新增三阶双层插件体系**：`AstraPlugin` 代码插件包 + 版本化 `Skill` 技能包 + **后台零代码声明式 HTTP API 工具**；<br>2. **新增全链路版本控制与“回合级锁定、新回合升级”机制**；<br>3. **二次核对 `agnes-harness` 源码补齐 7 项关键机制**：`op.state` 程序计数器、`inbox` 安全边界消息入队、`uncertain-effect-fence`、`verifierT0`、写工具参数错误粘性熔断、连续重复调用提醒、分段式 System Prompt 组装与单步推理请求留痕 |
 | v1.2 | 1. **GaussDB 505（集中式 `A` 模式）深度适配**：存储模块重命名为 `astra-store-db`，使用华为 `gaussdbjdbc` 驱动（本地采用 `enmotech/opengauss-lite:5.1.0` `A` 模式镜像）；移除 Flyway，改为幂等基线 SQL 脚本与 `astra.db.init-schema` 开关；**全库严禁物理外键（移除全部 `REFERENCES` 与 `ON DELETE CASCADE`）**；彻底消除 `ON CONFLICT`、`JSONB` 运算符、PG 数组、`A` 模式空串转 `NULL` 及 `DATE` 带时分秒等方言隐患；<br>2. **Redis 跨副本实时广播**：移除 PG `LISTEN/NOTIFY`，改用内网标配 `spring-boot-starter-data-redis`（`StringRedisTemplate` + `RedisMessageListenerContainer`）实现跨 Pod SSE 推送与审批唤醒；<br>3. **Spring Data Elasticsearch Template 统一调用**：`astra-search-es7` 改用官方 `spring-boot-starter-data-elasticsearch` 的 `ElasticsearchOperations` / `ElasticsearchTemplate`（配置 `compatible-with=7` 协议头兼容内网 ES 7.x） |
-| v1.3 | 1. **Redis 版本对齐 `6.2.20` 与双环境配置切换**：本地 Compose 锁定 `redis:6.2.20-alpine`；建立 `application-local.yml`（本地调试）与 `application-intranet.yml`（公司内网 GaussDB `128.1.1.86:8000` / ES `128.0.28.103:9200` Basic Auth / Redis `128.0.29.44:6379` `db=11`）双 Profile 一键切换机制；<br>2. **无 Embedding 接口下的 ES 7.x 原生增强 BM25 模式**：新增 `astra.es7.retrieval-mode: bm25 \| hybrid`，内网默认 `bm25` 模式彻底解耦远程 Embedding 接口依赖，依靠“大模型检索词改写 + ES 7 权限前置过滤 + 多字段权重 BM25 与 `match_phrase` 短语加权”直接完成制度检索，后续开通 Embedding 可一键切回 `hybrid`；<br>3. **行内智能网关（`xzAiGateway` V1.6）接入与双模型页面热切**：支持 `/xzgateway/api/v1/chat` 协议、15 个行内公共请求头、独立 `HttpClient` SSL 证书校验跳过，并与外网 DeepSeek 模型共管于多模型注册表，支持 Web 页面一键切换（回合级锁定，新回合生效） |
+| v1.3 | 1. **Redis 版本对齐 `6.2.20` 与双环境配置切换**：本地 Compose 锁定 `redis:6.2.20-alpine`；建立 `application-local.yml`（本地调试）与 `application-intranet.yml`（公司内网 GaussDB `xxx.x.x.xx:8000` / ES `xxx.x.x.xx:9200` Basic Auth / Redis `xxx.x.x.xx:6379` `db=11`）双 Profile 一键切换机制；<br>2. **无 Embedding 接口下的 ES 7.x 原生增强 BM25 模式**：新增 `astra.es7.retrieval-mode: bm25 \| hybrid`，内网默认 `bm25` 模式彻底解耦远程 Embedding 接口依赖，依靠“大模型检索词改写 + ES 7 权限前置过滤 + 多字段权重 BM25 与 `match_phrase` 短语加权”直接完成制度检索，后续开通 Embedding 可一键切回 `hybrid`；<br>3. **行内智能网关（`xzAiGateway` V1.6）接入与双模型页面热切**：支持 `/xzgateway/api/v1/chat` 协议、15 个行内公共请求头、独立 `HttpClient` SSL 证书校验跳过，并与外网 DeepSeek 模型共管于多模型注册表，支持 Web 页面一键切换（回合级锁定，新回合生效） |
 | **v1.4（当前）** | 1. **新增 `astra-mcp` 受控 MCP Server 模块**：引入 Spring AI 官方 `spring-ai-starter-mcp-server-webmvc`，对外暴露无状态 Streamable HTTP 统一端点 `POST /mcp`（天然适配 K8s 多副本无粘性部署），复用 `X-Rlzy-Id` / `rlzy_id` 免登录身份识别；<br>2. **管理后台按工具粒度 MCP 暴露开关与动态发现**：新增 `mcp_tool_exposures` 表，管理员可按需勾选允许 MCP 暴露的工具（覆盖内置插件工具与已发布声明式 HTTP 工具，默认全部关闭），`tools/list` 按“已启用 MCP 暴露 + 当前 `rlzy_id` 角色可见性”动态裁剪；L4 工资条强制守住零明文红线；<br>3. **分层记账与写操作异步审批闭环**：只读 MCP 调用写入轻量脱敏表 `mcp_call_audits`（纳入 90 天保留清理）；写操作自动创建 `loop_id = 'astra.mcp'` 专属账本会话（零外部大模型依赖，100% 复用审批中心、Redis 跨副本唤醒、幂等查单与人工对账），触发审批立即返回 `PENDING_APPROVAL`，并提供内置只读 MCP 工具 `astra_approval_status_get` 轮询审批进度与最终回执；配套 `astra-web` 管理后台开关与审计页面 |
 
 ---
@@ -1098,19 +1098,19 @@ astra:
 spring:
   datasource:
     driver-class-name: com.huawei.gaussdb.jdbc.Driver
-    url: ${DB_URL:jdbc:gaussdb://128.1.1.86:8000/hrmsdb?serverTimezone=Asia/Shanghai&useUnicode=true&characterEncoding=utf-8&useSSL=false}
-    username: ${DB_USER:cib}
-    password: ${DB_PASSWORD:Hrms123456}
+    url: ${DB_URL:jdbc:gaussdb://xxx.x.x.xx:8000/hrmsdb?serverTimezone=Asia/Shanghai&useUnicode=true&characterEncoding=utf-8&useSSL=false}
+    username: ${DB_USER:dbuser}
+    password: ${DB_PASSWORD:password}
   data:
     redis:
-      host: ${REDIS_HOST:128.0.29.44}
+      host: ${REDIS_HOST:xxx.x.x.xx}
       port: ${REDIS_PORT:6379}
       database: ${REDIS_DB:11}
-      password: ${REDIS_PASSWORD:Hrms123456!}
+      password: ${REDIS_PASSWORD:password!}
   elasticsearch:
     uris: ${astra.es7.uris}
     username: ${ES7_USERNAME:elastic}
-    password: ${ES7_PASSWORD:Hrms123456!}
+    password: ${ES7_PASSWORD:password!}
     socket-timeout: 10s
 
 astra:
@@ -1123,10 +1123,10 @@ astra:
   hrms:
     mode: ${ASTRA_HRMS_MODE:mock}
     base-url: ${HRMS_API_BASE_URL:http://hrms-api.internal.company.com}
-    allowed-hosts: ${HRMS_ALLOWED_HOSTS:hrms-api.internal.company.com,128.1.1.86,localhost}
+    allowed-hosts: ${HRMS_ALLOWED_HOSTS:hrms-api.internal.company.com,xxx.x.x.xx,localhost}
     timeout-ms: 10000
   es7:
-    uris: ${ES7_URIS:http://128.0.28.103:9200}
+    uris: ${ES7_URIS:http://xxx.x.x.xx:9200}
     index-alias: astra_policy_chunks
     retrieval-mode: ${ASTRA_ES7_RETRIEVAL_MODE:bm25}      # 内网暂未开放 Embedding 接口，默认使用 ES7 原生增强 BM25
     embedding-dims: ${LLM_EMBEDDING_DIMS:1024}

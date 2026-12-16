@@ -12,15 +12,16 @@ HRMS Astra 是一套面向企业内部人事场景的受控智能助手系统，
 
 | 层级 | 模块 | 职责说明 |
 | --- | --- | --- |
-| **L4 门面与交付层** | `astra-web`<br>`astra-server`<br>`deploy/helm` | Vue 3 极简工作台（纯 JS + 原生 CSS，零重型第三方 UI 库）；Spring Boot `3.5.9` REST/SSE 服务、Actuator 独立管理端口（`8081`）与 90 天保留期清理；K8s Helm Chart |
+| **L4 门面与交付层** | `astra-web`<br>`astra-server`<br>`astra-mcp`<br>`deploy/helm` | Vue 3 极简工作台（纯 JS + 原生 CSS，零重型第三方 UI 库）；Spring Boot `3.5.9` REST/SSE 服务、无状态 MCP 工具端点（`POST /mcp`）、Actuator 独立管理端口（`8081`）与 90 天保留期清理；K8s Helm Chart |
 | **L3 基础设施与业务适配层** | `astra-store-db`<br>`astra-model-springai`<br>`astra-search-es7`<br>`astra-hr` | GaussDB 505 / openGauss 5.1（`A` 模式、全库零物理外键、原生 MyBatis XML）账本存储与 Redis `6.2.20` 跨副本通知；OpenAI/DeepSeek 与行内 `xzAiGateway` 多模型路由适配器；ES 7.x `bm25`（免向量）/`hybrid` 制度检索；HR 工具集与 `MockHrmsGateway` / `HttpHrmsGateway` |
 | **L2 纯 Java 内核管控层** | `astra-spi`<br>`astra-core`<br>`astra-loop-default` | 插件/工具/模型/网关 SPI；`InboxManager`、`ToolGate`、副作用三明治（`EffectRuntime`）、`UncertainEffectFence` 未知结果围栏、L4 工资条机密隔离、回合级版本与模型档位锁定（零 Spring/DB 依赖） |
 | **L1 协议与账本基座层** | `astra-protocol`<br>`astra-ledger`<br>`astra-testkit` | 核心领域 `record`、RFC 8785 JCS 规范化、`SHA-256` 哈希链、`AES-256-GCM` 加解密；无副作用纯函数 `Reducer` 与 Timeline / Trace 投影；纯内存端到端测试套件 |
 
 ### 1.2 核心文档导航
 
-- [系统架构与业务规格说明书 v1.3](docs/agnes-java-spec.md)
+- [系统架构与业务规格说明书 v1.4](docs/agnes-java-spec.md)
 - [行内智能平台大模型应用服务接入手册 V1.6](docs/内网模型接口协议.md)
+- [MCP 工具开发实战（Java 插件、HTTP 工具、授权调用与审批回执）](docs/mcp-tool-guide.md)
 - [自研 HRMS HTTP 接口对接与验收契约](docs/hrms-http-integration.md)
 - [项目通俗学习指南](docs/LEARNING_GUIDE.md)
 - [开发规范与架构红线](AGENTS.md) ｜ [独立审查手册](docs/REVIEWER.md) ｜ [研发里程碑看板](docs/PROGRESS.md)
@@ -83,9 +84,9 @@ HRMS Astra 是一套面向企业内部人事场景的受控智能助手系统，
 
 | 中间件 | 预置内网默认配置（环境变量可覆盖） | 联调前必查事项 |
 | --- | --- | --- |
-| **GaussDB 505** | `128.1.1.86:8000/hrmsdb`<br>用户：`cib`（`DB_URL` / `DB_USER` / `DB_PASSWORD`） | 1. 确认目标库为 **`A` 兼容模式**（Oracle 兼容模式）；<br>2. **建表方式二选一**：<br>　• 若 `cib` 账号有建表权限：保持 `ASTRA_DB_INIT_SCHEMA=true`，启动自动幂等建表（全库 **0 物理外键**）；<br>　• 若须由 DBA 预建表：请 DBA 在目标 schema 依次执行 `astra-store-db/src/main/resources/schema/astra-schema.sql`（21 张核心表）与 `mock-hrms-schema.sql`（8 张 Mock 演示表，仅 `mock` 模式需要），启动时设 `ASTRA_DB_INIT_SCHEMA=false`。 |
-| **Redis 6.2.20** | `128.0.29.44:6379`，**`database: 11`**<br>前缀：`hrms:astra:notify`（`REDIS_HOST` / `REDIS_DB` / `REDIS_PASSWORD`） | 1. 确认密码与 `11` 号库可正常 `AUTH` + `SELECT 11`；<br>2. 确认未禁用 `PUBLISH` / `SUBSCRIBE` 命令（用于多副本 SSE 流与审批唤醒）；<br>3. 若多人共用同一 Redis 实例独立调测，建议各自覆盖不同的 `ASTRA_REDIS_CHANNEL_PREFIX`。 |
-| **Elasticsearch 7.x** | `http://128.0.28.103:9200`<br>用户：`elastic`（`ES7_URIS` / `ES7_USERNAME` / `ES7_PASSWORD`） | 1. 默认已启用 **`ASTRA_ES7_RETRIEVAL_MODE=bm25`**，**无需任何外部 Embedding 向量服务**即可完成制度入库、重索引与检索；<br>2. 确认 `elastic`（或分配的业务账号）对 `astra_policy_chunks*` 索引及别名拥有创建与读写权限（客户端已内置 `compatible-with=7` 协议头并自动按 `ik_max_word -> smartcn -> standard` 降级探测分词器）。 |
+| **GaussDB 505** | `xxx.x.x.xx:8000/hrmsdb`<br>用户：`dbuser`（`DB_URL` / `DB_USER` / `DB_PASSWORD`） | 1. 确认目标库为 **`A` 兼容模式**（Oracle 兼容模式）；<br>2. **建表方式二选一**：<br>　• 若 `dbuser` 账号有建表权限：保持 `ASTRA_DB_INIT_SCHEMA=true`，启动自动幂等建表（全库 **0 物理外键**）；<br>　• 若须由 DBA 预建表：请 DBA 在目标 schema 依次执行 `astra-store-db/src/main/resources/schema/astra-schema.sql`（23 张核心表）与 `mock-hrms-schema.sql`（8 张 Mock 演示表，仅 `mock` 模式需要），启动时设 `ASTRA_DB_INIT_SCHEMA=false`。 |
+| **Redis 6.2.20** | `xxx.x.x.xx:6379`，**`database: 11`**<br>前缀：`hrms:astra:notify`（`REDIS_HOST` / `REDIS_DB` / `REDIS_PASSWORD`） | 1. 确认密码与 `11` 号库可正常 `AUTH` + `SELECT 11`；<br>2. 确认未禁用 `PUBLISH` / `SUBSCRIBE` 命令（用于多副本 SSE 流与审批唤醒）；<br>3. 若多人共用同一 Redis 实例独立调测，建议各自覆盖不同的 `ASTRA_REDIS_CHANNEL_PREFIX`。 |
+| **Elasticsearch 7.x** | `http://xxx.x.x.xx:9200`<br>用户：`elastic`（`ES7_URIS` / `ES7_USERNAME` / `ES7_PASSWORD`） | 1. 默认已启用 **`ASTRA_ES7_RETRIEVAL_MODE=bm25`**，**无需任何外部 Embedding 向量服务**即可完成制度入库、重索引与检索；<br>2. 确认 `elastic`（或分配的业务账号）对 `astra_policy_chunks*` 索引及别名拥有创建与读写权限（客户端已内置 `compatible-with=7` 协议头并自动按 `ik_max_word -> smartcn -> standard` 降级探测分词器）。 |
 
 ### 3.3 行内智能平台大模型网关（`xzAiGateway`）参数准备（核心必办）
 

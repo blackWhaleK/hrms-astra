@@ -14,7 +14,7 @@ import java.util.Properties;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ApplicationProfilesTest {
-    private static final String INTRANET_URL = "jdbc:gaussdb://128.1.1.86:8000/hrmsdb"
+    private static final String INTRANET_URL = "jdbc:gaussdb://xxx.x.x.xx:8000/hrmsdb"
             + "?serverTimezone=Asia/Shanghai&useUnicode=true&characterEncoding=utf-8&useSSL=false";
 
     @Test
@@ -36,16 +36,16 @@ class ApplicationProfilesTest {
     void loadsIntranetDefaultsAndParsesTheCompleteUrlWithoutConnecting() throws SQLException {
         var env = load(Map.of("SPRING_PROFILES_ACTIVE", "intranet"));
         assertThat(env.getActiveProfiles()).containsExactly("intranet");
-        assertThat(env.getProperty("spring.data.redis.host")).isEqualTo("128.0.29.44");
+        assertThat(env.getProperty("spring.data.redis.host")).isEqualTo("xxx.x.x.xx");
         assertThat(env.getProperty("spring.data.redis.port")).isEqualTo("6379");
         assertThat(env.getProperty("spring.data.redis.database")).isEqualTo("11");
         assertThat(env.getProperty("astra.redis.channel-prefix")).isEqualTo("hrms:astra:notify");
-        assertThat(env.getProperty("spring.elasticsearch.uris")).isEqualTo("http://128.0.28.103:9200");
+        assertThat(env.getProperty("spring.elasticsearch.uris")).isEqualTo("http://xxx.x.x.xx:9200");
         assertThat(env.getProperty("spring.elasticsearch.username")).isEqualTo("elastic");
         assertThat(env.getProperty("astra.es7.retrieval-mode")).isEqualTo("bm25");
         assertThat(env.getProperty("astra.llm.default-provider")).isEqualTo("intranet");
         assertThat(env.getProperty("astra.llm.providers.intranet.chat-path")).isEqualTo("/xzgateway/api/v1/chat");
-        assertThat(env.getProperty("spring.datasource.username")).isEqualTo("cib");
+        assertThat(env.getProperty("spring.datasource.username")).isEqualTo("dbuser");
         assertThat(env.getProperty("spring.datasource.driver-class-name")).isEqualTo(Driver.class.getName());
 
         String url = env.getRequiredProperty("spring.datasource.url");
@@ -53,7 +53,7 @@ class ApplicationProfilesTest {
         assertThat(new Driver().acceptsURL(url)).isTrue();
         Properties parsed = Driver.parseURL(url, new Properties());
         // 506 驱动保留扩展参数，useSSL 并不会转成驱动的 ssl 或 sslmode。
-        assertThat(parsed).containsEntry("PGHOST", "128.1.1.86").containsEntry("PGPORT", "8000")
+        assertThat(parsed).containsEntry("PGHOST", "xxx.x.x.xx").containsEntry("PGPORT", "8000")
                 .containsEntry("PGDBNAME", "hrmsdb").containsEntry("serverTimezone", "Asia/Shanghai")
                 .containsEntry("useUnicode", "true").containsEntry("characterEncoding", "utf-8")
                 .containsEntry("useSSL", "false").doesNotContainKeys("ssl", "sslmode");

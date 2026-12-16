@@ -1,19 +1,19 @@
 spring:
   datasource:
     driver-class-name: com.huawei.gaussdb.jdbc.Driver
-    url: ${DB_URL:jdbc:gaussdb://128.1.1.86:8000/hrmsdb?serverTimezone=Asia/Shanghai&useUnicode=true&characterEncoding=utf-8&useSSL=false}
-    username: ${DB_USER:cib}
-    password: ${DB_PASSWORD:Hrms123456}
+    url: ${DB_URL:jdbc:gaussdb://xxx.x.x.xx:8000/hrmsdb?serverTimezone=Asia/Shanghai&useUnicode=true&characterEncoding=utf-8&useSSL=false}
+    username: ${DB_USER:dbuser}
+    password: ${DB_PASSWORD:password}
   data:
     redis:
-      host: ${REDIS_HOST:128.0.29.44}
+      host: ${REDIS_HOST:xxx.x.x.xx}
       port: ${REDIS_PORT:6379}
       database: ${REDIS_DB:11}
-      password: ${REDIS_PASSWORD:Hrms123456!}
+      password: ${REDIS_PASSWORD:password!}
   elasticsearch:
     uris: ${astra.es7.uris}
     username: ${ES7_USERNAME:elastic}
-    password: ${ES7_PASSWORD:Hrms123456!}
+    password: ${ES7_PASSWORD:password!}
     socket-timeout: 10s
 
 astra:
@@ -26,14 +26,14 @@ astra:
   hrms:
     mode: ${ASTRA_HRMS_MODE:mock}
     base-url: ${HRMS_API_BASE_URL:http://hrms-api.internal.company.com}
-    allowed-hosts: ${HRMS_ALLOWED_HOSTS:hrms-api.internal.company.com,128.1.1.86,localhost}
+    allowed-hosts: ${HRMS_ALLOWED_HOSTS:hrms-api.internal.company.com,xxx.x.x.xx,localhost}
     test-path-prefixes: ${HRMS_TEST_PATH_PREFIXES:/internal/api}
     timeout-ms: ${HRMS_TIMEOUT_MS:10000}
     auth:
       header: ${HRMS_SERVICE_AUTH_HEADER:Authorization}
       token: ${HRMS_SERVICE_TOKEN:}
   es7:
-    uris: ${ES7_URIS:http://128.0.28.103:9200}
+    uris: ${ES7_URIS:http://xxx.x.x.xx:9200}
     index-alias: astra_policy_chunks
     retrieval-mode: ${ASTRA_ES7_RETRIEVAL_MODE:bm25}  # hybrid 需要向量服务，切换后请重索引已有制度
     embedding-dims: ${LLM_EMBEDDING_DIMS:1024}
