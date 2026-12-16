@@ -192,7 +192,7 @@ class AdminCatalogIntegrationTest {
         assertThat(client.post(path + "/reindex", ADMIN, "{}", 200).path("indexStatus").asText()).isEqualTo("INDEXED");
     }
 
-    private static String tool(String name, String path, boolean readOnly) {
+    static String tool(String name, String path, boolean readOnly) {
         return """
                 {"id":"%s","name":"试调工具","draft":{"description":"试调验证",
                  "inputSchema":{"type":"object","additionalProperties":false},
@@ -209,7 +209,7 @@ class AdminCatalogIntegrationTest {
                 """.formatted(row.get("updatedAt"));
     }
 
-    private static String publication(JsonNode row) {
+    static String publication(JsonNode row) {
         return """
                 {"expectedUpdatedAt":%s,"changelog":"管理端集成验收"}
                 """.formatted(row.get("updatedAt"));

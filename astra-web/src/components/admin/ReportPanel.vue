@@ -55,6 +55,7 @@ onMounted(apply)
         <option value="">全部</option><option value="agent">Agent</option><option value="plugin">代码插件</option>
         <option value="declarative_tool">HTTP 工具</option><option value="skill">Skill</option><option value="policy_document">制度</option>
         <option value="approval_group">审批组</option><option value="approval_rule">审批规则</option>
+        <option value="mcp_tool">MCP 暴露开关</option>
         <option value="unknown_outcome">人工对账</option>
       </select></label>
       <button class="secondary-button" :disabled="busy" type="submit">查询</button>

@@ -32,3 +32,9 @@ Chart 默认从两个副本启动，依靠集群资源指标 API 按 CPU 扩缩�
 业务 Service 只映射 `8080`。节点探针直连管理端口 `8081`，`/actuator/health/liveness` 检查进程，`/actuator/health/readiness` 同时检查接流状态和 GaussDB。NetworkPolicy 依赖集群 CNI 执行。业务端口允许指定 Ingress 控制器访问。填写 `networkPolicy.monitoringNamespace` 和 `monitoringPodLabels` 后，受信监控可通过 Pod IP 查询 `/actuator/metrics`。部署时将 `ingressControllerNamespace` 和 `ingressControllerPodLabels` 对齐集群实际控制器。
 
 应用指标包括 `astra.runner.active`、`astra.runner.queued`、`astra.runner.leases`、`astra.sse.connections`、`astra.retention.deleted` 和 `astra.retention.duration`。保留期任务默认按上海时间每日 02:15 执行，`retention` 可覆盖保留天数、Cron 和时区。
+
+## 受控 MCP 接入
+
+默认启用无状态 Streamable HTTP 的 `POST /mcp`，工具默认全部关闭。通过 `mcp.enabled`、`mcp.endpoint` 分别设置 `ASTRA_MCP_ENABLED`、`ASTRA_MCP_ENDPOINT`。变更路径时同步更新网关路由。现有 Ingress 使用根路径前缀，须在可信网关完成认证，剥离外部传入的 `X-Rlzy-Id` 和 `rlzy_id`，仅注入已验证的人员标识。禁止将服务直接暴露到不可信网络。
+
+升级前先在业务库执行幂等的 `astra-schema.sql`。客户端发送 `Content-Type: application/json` 和 `Accept: application/json, text/event-stream`。管理员在“管理后台 → MCP 对外暴露”按工具授权，写工具需要有效的兜底审批组规则。收到 `PENDING_APPROVAL` 后，申请人用 `approvalId` 或 `sessionKey` 调用 `astra_approval_status_get` 轮询，避免重复提交。关闭端点不会清除授权配置和在途审批单。

@@ -35,5 +35,7 @@ public interface RetentionMapper {
 
     int deleteExpiredBlobs(@Param("cutoff") OffsetDateTime cutoff, @Param("limit") int limit);
 
+    int deleteExpiredMcpAudit(@Param("cutoff") OffsetDateTime cutoff, @Param("limit") int limit);
+
     int deleteExpiredAudit(@Param("cutoff") OffsetDateTime cutoff, @Param("limit") int limit);
 }

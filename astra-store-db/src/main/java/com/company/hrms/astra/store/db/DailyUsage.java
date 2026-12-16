@@ -27,6 +27,10 @@ final class DailyUsage {
     }
 
     void add(SessionRow session, Event event) {
+        // 本地确定性桥接不消耗模型资源，连 turn/start 也不能计入日报。
+        if (DbMcpCatalog.MCP_ID.equals(session.loopId())) {
+            return;
+        }
         boolean turn = EventTypes.TURN_START.equals(event.type());
         if (!turn && !EventTypes.COST_LEDGER.equals(event.type())) {
             return;

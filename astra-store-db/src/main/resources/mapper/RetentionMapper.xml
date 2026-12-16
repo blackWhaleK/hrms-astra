@@ -104,6 +104,13 @@
         )
     </delete>
 
+    <delete id="deleteExpiredMcpAudit">
+        DELETE FROM mcp_call_audits WHERE id IN (
+            SELECT id FROM mcp_call_audits WHERE created_at &lt; #{cutoff}
+            ORDER BY created_at, id LIMIT #{limit} FOR UPDATE NOWAIT
+        )
+    </delete>
+
     <delete id="deleteExpiredAudit">
         DELETE FROM audit_logs WHERE id IN (
             SELECT id FROM audit_logs WHERE created_at &lt; #{cutoff}

@@ -293,3 +293,30 @@ CREATE TABLE IF NOT EXISTS shedlock (
     locked_at  TIMESTAMPTZ  NOT NULL,
     locked_by  VARCHAR(255) NOT NULL
 );
+
+-- 5. 受控 MCP Server 工具暴露开关与调用审计（v1.4 新增，无物理外键）
+-- ============================================================
+CREATE TABLE IF NOT EXISTS mcp_tool_exposures (
+    tool_name  VARCHAR(64)  PRIMARY KEY,
+    enabled    BOOLEAN      NOT NULL DEFAULT FALSE,
+    updated_by VARCHAR(64)  NOT NULL,
+    updated_at TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS mcp_call_audits (
+    id          BIGSERIAL    PRIMARY KEY,
+    trace_id    VARCHAR(64)  NOT NULL,
+    rlzy_id     VARCHAR(64)  NOT NULL,
+    dept_id     VARCHAR(64),
+    tool_name   VARCHAR(64)  NOT NULL,
+    read_only   BOOLEAN      NOT NULL,
+    outcome     VARCHAR(32)  NOT NULL,                           -- SUCCESS | REJECTED | PARKED | FAILED
+    error_code  VARCHAR(64),
+    session_key VARCHAR(64),                                     -- 写操作进入账本会话时记录关联 session_key
+    decision_id VARCHAR(64),                                     -- 触发审批挂起时记录关联 decision_id
+    duration_ms BIGINT       NOT NULL DEFAULT 0,
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_mcp_audits_created ON mcp_call_audits (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_mcp_audits_actor   ON mcp_call_audits (rlzy_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_mcp_audits_tool    ON mcp_call_audits (tool_name, created_at DESC);

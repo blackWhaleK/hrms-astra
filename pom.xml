@@ -26,6 +26,7 @@
         <module>astra-search-es7</module>
         <module>astra-hr</module>
         <module>astra-store-db</module>
+        <module>astra-mcp</module>
         <module>astra-server</module>
         <module>astra-testkit</module>
     </modules>
@@ -96,6 +97,11 @@
             <dependency>
                 <groupId>${project.groupId}</groupId>
                 <artifactId>astra-store-db</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>astra-mcp</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

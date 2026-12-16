@@ -839,6 +839,12 @@ class ServerIntegrationTest {
             return transport.sendAsync(request, HttpResponse.BodyHandlers.discarding()).thenApply(HttpResponse::statusCode);
         }
 
+        JsonNode rpc(String path, String rlzyId, String data, int status) throws Exception {
+            return json(request(path, rlzyId).header("Content-Type", "application/json")
+                    .header("Accept", "application/json, text/event-stream")
+                    .POST(HttpRequest.BodyPublishers.ofString(data)), status);
+        }
+
         JsonNode put(String path, String rlzyId, String data, int status) throws Exception {
             return json(request(path, rlzyId).header("Content-Type", "application/json")
                     .PUT(HttpRequest.BodyPublishers.ofString(data)), status);

@@ -2,7 +2,7 @@ import { lineDiff } from './lineDiff.js'
 import { compareTraceRequests, stableJson } from './traceDiff.js'
 
 export const ADMIN_SECTIONS = Object.freeze([
-  ['agents', 'Agent 编排'], ['plugins', '代码插件'], ['tools', 'HTTP 工具'],
+  ['agents', 'Agent 编排'], ['plugins', '代码插件'], ['tools', 'HTTP 工具'], ['mcp', 'MCP 对外暴露'],
   ['skills', 'Skill 技能库'], ['approval', '审批配置'], ['policies', 'HR 制度库'],
   ['reconcile', '人工对账'], ['usage', '用量统计'], ['audit', '审计日志'],
 ])

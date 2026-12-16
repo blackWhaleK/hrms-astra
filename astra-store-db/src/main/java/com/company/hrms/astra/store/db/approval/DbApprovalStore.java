@@ -3,6 +3,7 @@ package com.company.hrms.astra.store.db.approval;
 import com.company.hrms.astra.core.ApprovalRouter;
 import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.protocol.ErrorCode;
+import com.company.hrms.astra.store.db.DbMcpCatalog;
 import com.company.hrms.astra.store.db.mapper.ApprovalMapper.AuditChange;
 import com.company.hrms.astra.store.db.mapper.ApprovalMapper;
 import com.company.hrms.astra.store.db.notify.DbNotifications;
@@ -31,7 +32,11 @@ public final class DbApprovalStore implements ApprovalRouter {
     private final TransactionTemplate transactions;
     private final DbNotifications notifications;
 
-    public DbApprovalStore(ApprovalMapper mapper, PlatformTransactionManager manager, DbNotifications notifications) {
+    private final DbMcpCatalog mcp;
+
+    public DbApprovalStore(ApprovalMapper mapper, PlatformTransactionManager manager,
+                           DbNotifications notifications, DbMcpCatalog mcp) {
+        this.mcp = mcp;
         this.mapper = mapper;
         this.notifications = notifications;
         transactions = new TransactionTemplate(manager);
@@ -212,6 +217,9 @@ public final class DbApprovalStore implements ApprovalRouter {
             if (outward(tool.spec()) && !mapper.hasCatalogFallback(tool.id())) {
                 gaps.add(new CoverageGap(tool.id(), null));
             }
+        }
+        for (String name : mcp.uncoveredWrites()) {
+            gaps.add(new CoverageGap(name, DbMcpCatalog.MCP_ID));
         }
         if (!gaps.isEmpty()) {
             throw new AstraException(ErrorCode.E_RELATION, "外部写工具缺少审批兜底规则 " + gaps,

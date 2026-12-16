@@ -56,6 +56,26 @@ public final class HrExtensionCatalog implements AgentRevisionSource {
                 .toList();
     }
 
+    /** 仅返回仍在生效的精确修订，避免目录读取与热发布交错导致策略和执行体错配。 */
+    public AgentRevision.Tool currentTool(String name, String revision) {
+        return currentBinding(name, revision).runtimeTool();
+    }
+
+    private RevisionTools.Binding currentBinding(String name, String revision) {
+        return tools.current(name).filter(binding -> binding.revision().equals(revision))
+                .orElseThrow(RevisionTools::missing);
+    }
+
+    /** 单工具内部修订随会话首事件冻结，包含策略摘要和精确插件版本或 HTTP 修订号。 */
+    public JsonNode toolSnapshot(String name, String revision) {
+        // 预检与建会话之间若发生热发布，禁止将未校验的新版本写入首事件。
+        return currentBinding(name, revision).snapshot();
+    }
+
+    public AgentRevision.Tool pinnedTool(JsonNode snapshot) {
+        return tools.pinned(snapshot).runtimeTool();
+    }
+
     public void setPluginEnabled(String pluginId, boolean enabled, String rlzyId) {
         SpiChecks.require(tools.plugins().stream().anyMatch(plugin -> plugin.pluginId().equals(pluginId)), "pluginId");
         // 状态影响后续 Agent 发布，已锁定的修订只依赖其精确来源版本。

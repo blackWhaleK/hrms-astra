@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.company.hrms.astra.store.db.mapper.McpMapper">
+    <resultMap id="publishedTool" type="com.company.hrms.astra.store.db.mapper.McpMapper$Published">
+        <constructor>
+            <idArg column="tool_name" javaType="string"/>
+            <arg column="active_revision" javaType="_int"/>
+            <arg column="enabled" javaType="_boolean"/>
+            <arg column="meta_spec" javaType="com.company.hrms.astra.spi.tool.ToolMeta"
+                 typeHandler="com.company.hrms.astra.store.db.typehandler.ToolMetaTypeHandler"/>
+        </constructor>
+    </resultMap>
+    <select id="published" resultMap="publishedTool">
+        SELECT t.tool_name, t.active_revision, t.enabled, r.meta_spec
+        FROM declarative_tools t JOIN declarative_tool_revisions r
+          ON r.tool_name = t.tool_name AND r.revision_no = t.active_revision
+        ORDER BY t.tool_name
+    </select>
+    <sql id="ownedApprovals">
+        FROM sessions s JOIN decisions_index d ON d.session_key = s.session_key
+        WHERE s.owner_rlzy_id = #{rlzyId} AND s.loop_id = 'astra.mcp' AND d.kind = 'TOOL_APPROVAL'
+    </sql>
+    <select id="hasApprovals" resultType="boolean">
+        SELECT EXISTS (SELECT 1 <include refid="ownedApprovals"/>)
+    </select>
+    <select id="ownedSession" resultType="string">
+        SELECT s.session_key <include refid="ownedApprovals"/>
+        <if test="approvalId != null">AND d.decision_id = #{approvalId}</if>
+        <if test="sessionKey != null">AND s.session_key = #{sessionKey}</if>
+    </select>
+    <select id="fenced" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM sessions s JOIN registers r ON r.session_key = s.session_key
+            WHERE s.owner_rlzy_id = #{rlzyId} AND r.register = 'x/core/uncertain-effect-fence'
+              AND r.register_key = #{key} AND r.pending
+        )
+    </select>
+    <select id="exposedNames" resultType="string">
+        SELECT tool_name FROM mcp_tool_exposures WHERE enabled
+    </select>
+    <update id="updateExposure">
+        UPDATE mcp_tool_exposures SET enabled = #{enabled}, updated_by = #{rlzyId}, updated_at = CURRENT_TIMESTAMP
+        WHERE tool_name = #{toolName}
+    </update>
+    <insert id="insertExposure">
+        INSERT INTO mcp_tool_exposures (tool_name, enabled, updated_by)
+        VALUES (#{toolName}, #{enabled}, #{rlzyId})
+    </insert>
+    <insert id="audit">
+        INSERT INTO mcp_call_audits
+            (trace_id, rlzy_id, dept_id, tool_name, read_only, outcome, error_code, session_key, decision_id, duration_ms)
+        VALUES
+            (#{traceId}, #{rlzyId}, #{deptId}, #{toolName}, #{readOnly}, #{outcome}, #{errorCode},
+             #{sessionKey}, #{decisionId}, #{durationMs})
+    </insert>
+    <select id="audits" resultType="com.company.hrms.astra.store.db.mapper.McpMapper$Audit">
+        SELECT a.id, a.trace_id, a.rlzy_id, a.dept_id, a.tool_name, a.read_only, a.outcome, a.error_code,
+               a.session_key, a.decision_id, a.duration_ms, a.created_at, s.run_state, d.status AS decision_status
+        FROM mcp_call_audits a
+        LEFT JOIN sessions s ON s.session_key = a.session_key
+        LEFT JOIN decisions_index d ON d.decision_id = a.decision_id AND d.session_key = s.session_key
+        <where>
+            <if test="filter.rlzyId != null">AND a.rlzy_id = #{filter.rlzyId}</if>
+            <if test="filter.toolName != null">AND a.tool_name = #{filter.toolName}</if>
+            <if test="filter.outcome != null">AND a.outcome = #{filter.outcome}</if>
+        </where>
+        ORDER BY a.created_at DESC, a.id DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+</mapper>

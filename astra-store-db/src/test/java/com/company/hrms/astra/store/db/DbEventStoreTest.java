@@ -107,7 +107,7 @@ class DbEventStoreTest {
             var projector = new DailyUsage(reports, manager);
             var transaction = new TransactionTemplate(manager);
             var session = new SessionRow(
-                    0, null, 1, "ACTIVE", "  ", "agent");
+                    0, null, 1, "ACTIVE", "  ", "agent", "astra.default");
             var cost = new Event(SESSION, 1, COST_LEDGER, Event.MAIN_LANE, Origin.SYSTEM, Trust.TRUSTED,
                     null, null, List.of(), false, object().put("model", "fixture").put("inputTokens", 32)
                     .put("outputTokens", 7), null, OWNER, Instant.parse("2026-12-06T16:00:00Z"));

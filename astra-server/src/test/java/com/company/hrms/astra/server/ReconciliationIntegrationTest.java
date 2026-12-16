@@ -214,14 +214,18 @@ class ReconciliationIntegrationTest {
     }
 
     private static void markExpired(ConfigurableApplicationContext context, Session session, String decisionId) {
+        markExpired(context, session.key(), decisionId);
+    }
+
+    static void markExpired(ConfigurableApplicationContext context, String key, String decisionId) {
         var store = context.getBean(DbEventStore.class);
-        var snapshot = store.load(session.key());
+        var snapshot = store.load(key);
         var cell = snapshot.state().registers().get(new RegisterCell.Key(DECISION_STATE, decisionId));
         var data = ((ObjectNode) cell.value()).put("status", "EXPIRED").put("revision", 2);
         var owner = snapshot.events().get(0).event().actor();
-        var event = new Event(session.key(), snapshot.head().seq() + 1, DECISION_STATE, Event.MAIN_LANE, Origin.SYSTEM,
+        var event = new Event(key, snapshot.head().seq() + 1, DECISION_STATE, Event.MAIN_LANE, Origin.SYSTEM,
                 Trust.TRUSTED, DECISION_STATE, decisionId, List.of(), false, data, null, owner, Instant.now());
-        store.append(new EventStore.AppendBatch(session.key(), snapshot.head().seq(),
+        store.append(new EventStore.AppendBatch(key, snapshot.head().seq(),
                 List.of(new EventStore.PendingEvent(event, null))));
     }
 
@@ -348,7 +352,7 @@ class ReconciliationIntegrationTest {
         });
     }
 
-    private static ConfigurableApplicationContext launch(Infrastructure resources, MockOpenAiGateway model,
+    static ConfigurableApplicationContext launch(Infrastructure resources, MockOpenAiGateway model,
                                                          String pod, boolean slowRecovery) {
         var arguments = new ArrayList<>(Arrays.asList(resources.arguments(model.url())));
         arguments.add("--astra.pod-name=" + pod);

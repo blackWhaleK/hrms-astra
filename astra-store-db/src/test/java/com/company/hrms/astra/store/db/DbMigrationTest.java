@@ -12,8 +12,8 @@ class DbMigrationTest {
         try (var stream = DbMigrationTest.class.getResourceAsStream("/schema/astra-schema.sql")) {
             assertThat(stream).isNotNull();
             var sql = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-            assertThat(sql.lines().filter(line -> line.startsWith("CREATE TABLE "))).hasSize(21);
-            assertThat(sql.lines().filter(line -> line.startsWith("CREATE INDEX "))).hasSizeGreaterThanOrEqualTo(16);
+            assertThat(sql.lines().filter(line -> line.startsWith("CREATE TABLE "))).hasSize(23);
+            assertThat(sql.lines().filter(line -> line.startsWith("CREATE INDEX "))).hasSizeGreaterThanOrEqualTo(19);
         }
     }
 
@@ -31,7 +31,7 @@ class DbMigrationTest {
                     "content_blobs", "inbox_commands", "plugin_states", "skills", "skill_revisions",
                     "declarative_tools", "declarative_tool_revisions", "agents", "agent_revisions",
                     "approval_groups", "approval_group_members", "approval_rules", "decisions_index",
-                    "policy_documents", "cost_daily", "audit_logs", "shedlock");
+                    "policy_documents", "cost_daily", "audit_logs", "shedlock", "mcp_tool_exposures", "mcp_call_audits");
             var relations = jdbc.sql("""
                     SELECT COUNT(*)
                     FROM information_schema.referential_constraints
@@ -47,7 +47,8 @@ class DbMigrationTest {
             assertThat(indexes).contains("idx_sessions_owner_activity", "idx_sessions_retention",
                     "idx_sessions_run_state", "idx_writer_leases_expires", "idx_events_session_type",
                     "idx_inbox_commands_accepted", "idx_approval_member_rlzy", "idx_approval_rules_priority",
-                    "idx_decisions_group_status", "idx_decisions_expires", "idx_audit_logs_created");
+                    "idx_decisions_group_status", "idx_decisions_expires", "idx_audit_logs_created",
+                    "idx_mcp_audits_created", "idx_mcp_audits_actor", "idx_mcp_audits_tool");
         }
     }
 

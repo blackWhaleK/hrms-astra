@@ -28,15 +28,25 @@ class DbRetentionCleanupTest {
             var jdbc = database.jdbc();
             seedSessions(jdbc);
             seedAuditAndPermanentRows(jdbc);
+            jdbc.sql("""
+                    INSERT INTO mcp_call_audits(trace_id, rlzy_id, tool_name, read_only, outcome, created_at)
+                    SELECT target_id, actor_rlzy_id, 'hr_my_profile', TRUE, 'SUCCESS', created_at FROM audit_logs
+                    """).update();
+            jdbc.sql("""
+                    INSERT INTO mcp_tool_exposures(tool_name, enabled, updated_by, updated_at)
+                    VALUES ('hr_my_profile', TRUE, 'admin', ?)
+                    """).param(OLD).update();
             seedBlobs(jdbc);
             var cleanup = store.getBean(DbRetentionCleanup.class);
 
-            assertThat(cleanup.purge(90, 2)).isEqualTo(new DbRetentionCleanup.Result(3, 2, 3));
-            assertThat(cleanup.purge(90, 2)).isEqualTo(new DbRetentionCleanup.Result(0, 0, 0));
+            assertThat(cleanup.purge(90, 2)).isEqualTo(new DbRetentionCleanup.Result(3, 2, 3, 3));
+            assertThat(cleanup.purge(90, 2)).isEqualTo(new DbRetentionCleanup.Result(0, 0, 0, 0));
             assertThat(jdbc.sql("SELECT session_key FROM sessions").query(String.class).list())
                     .containsExactlyInAnyOrder("running", "leased", "parked", "fresh", "inbox", "fence", "unknown");
             assertThat(jdbc.sql("SELECT sha256_hex FROM content_blobs").query(String.class).list())
                     .containsExactlyInAnyOrder(PROMPT, TOOLS, FRESH);
+            assertThat(jdbc.sql("SELECT trace_id FROM mcp_call_audits").query(String.class).list()).containsExactly("fresh");
+            assertThat(jdbc.sql("SELECT enabled FROM mcp_tool_exposures").query(Boolean.class).single()).isTrue();
             assertThat(jdbc.sql("SELECT target_id FROM audit_logs").query(String.class).list()).containsExactly("fresh");
             assertThat(jdbc.sql("""
                     SELECT session_key FROM events UNION ALL SELECT session_key FROM inbox_commands
@@ -70,9 +80,9 @@ class DbRetentionCleanupTest {
                 assertThat(mapper.recheck(cutoff, List.of("boundary", "requeued"))).isEmpty();
                 jdbc.sql("UPDATE content_blobs SET last_seen_at = CURRENT_TIMESTAMP").update();
                 // 另一连接不能清理被当前事务占用的会话或刚刷新的快照。
-                assertThat(cleanup.purge(90, 2)).isEqualTo(new DbRetentionCleanup.Result(0, 0, 0));
+                assertThat(cleanup.purge(90, 2)).isEqualTo(new DbRetentionCleanup.Result(0, 0, 0, 0));
             });
-            assertThat(cleanup.purge(90, 2)).isEqualTo(new DbRetentionCleanup.Result(2, 0, 0));
+            assertThat(cleanup.purge(90, 2)).isEqualTo(new DbRetentionCleanup.Result(2, 0, 0, 0));
             assertThat(jdbc.sql("SELECT session_key FROM sessions").query(String.class).list()).containsExactly("requeued");
         }
     }

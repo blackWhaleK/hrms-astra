@@ -7,7 +7,7 @@
 ## 1. 你的角色与协作边界
 
 在这个项目中，研发采用 **“Codex 编码实现 + 你（Reviewer）独立审查把关”** 的双角色模式：
-- **唯一设计基准**：`docs/agnes-java-spec.md`（v1.3 企业内网实机联调与双模型热切版）及 `docs/内网模型接口协议.md`（行内智能平台网关 V1.6 协议）
+- **唯一设计基准**：`docs/agnes-java-spec.md`（v1.4 企业内网实机联调、双模型热切与受控 MCP Server 对外赋能版）及 `docs/内网模型接口协议.md`（行内智能平台网关 V1.6 协议）
 - **编码规范基准**：`AGENTS.md`
 - **进度跟踪看板**：`docs/PROGRESS.md`
 - **基本原则**：**默认只审不改**。除非用户明确要求你直接动手修改，否则不要直接改业务代码（避免与另一个终端里的 Codex 产生工作区冲突）；你的职责是精准揪出隐患、实跑测试验真，并生成一段**可直接复制发给 Codex 的修复或推进指令**。
@@ -20,7 +20,7 @@
 - **工作区路径**：`/Users/Admin/JavaProjects/hrms-astra`（macOS Apple Silicon `arm64`）
 - **JDK & Maven**：Temurin JDK `17.0.21.1` + Apache Maven `3.10.2`（Maven 安装在 `/Users/Admin/Library/apache-maven-3.10.2`，调用 `run_command` 跑 `mvn` 若遇沙箱拦截，设置 `BypassSandbox: true` 即可）
 - **本地容器**：已安装 `/Applications/OrbStack.app`，本机 Compose 运行 openGauss 5.1.0（`enmotech/opengauss-lite:5.1.0`，`A` 兼容模式，`localhost:5432/hrms_astra`）、Redis `6.2.20`（`redis:6.2.20-alpine`，`localhost:6379`）与 Elasticsearch 7.17.24（`localhost:9200`）。直接执行 `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 即可跑通全量单元与真库集成测试。
-- **已完成里程碑基线**：`M0 ~ M5` 已完成；当前进入 **M6：内网双配置切换、Redis `6.2.20`、无 Embedding 制度检索与双模型网关热切**。
+- **已完成里程碑基线**：`M0 ~ M6` 已完成；当前进入 **M7：受控 MCP Server 对外赋能（无状态 Streamable HTTP、后台工具级开关、分层审计与异步审批闭环）**。
 
 ---
 
@@ -117,6 +117,25 @@
 - **回合级模型锁定与页面切换按钮（`M6-3 ~ M6-4`）**：
   - 所选模型档位配置的 `model` 是否优先覆盖后台 `AgentRevision.primaryModel`（无需逐个改 Agent 版本即可生效）？同一回合运行中及 `PARKED` 审批唤醒续跑期间，是否严格锁定该回合启动时的模型提供方与模型名称，直到回到 `IDLE` 开启下一回合才切换为新选模型？`request/header`（Trace 视图）与 `cost/ledger` / `cost_daily` 是否记录了真实调用的模型？
   - `astra-web` 是否保持零新增重型第三方依赖，面向所有页面用户在**独立门户**与 **`?embed=1` 嵌入模式**下均提供模型切换按钮，且在配置仅启用 1 个模型时自动隐藏该切换按钮？
+
+### M7 阶段（`astra-mcp` 受控 MCP Server / 动态工具开关 / 分层记账 / 异步审批查询与管理后台）
+- **无外键存储、审批覆盖强校验与 90 天清理（`M7-1`）**：
+  - `astra-schema.sql` 新增的 `mcp_tool_exposures` 与 `mcp_call_audits`（核心表共 23 张）是否 **100% 零物理外键**，且 MyBatis Mapper XML 完全兼容 GaussDB 505 `A` 模式（零 `ON CONFLICT`、零 `''` 空串比较、100% `#{...}` 预编译参数绑定）？
+  - 为 `outward` 写工具开启 MCP 暴露时，是否在同一审批配置事务互斥锁下校验存在可用的 `requester_dept_id IS NULL` 兜底审批规则并写入 `audit_logs`？反之，当管理员停用/删除审批组或规则导致已开启 MCP 暴露的写工具失去兜底时，是否同样被强校验拒绝？
+  - `RetentionJob` 是否按批清理超 90 天的 `mcp_call_audits`，且永久保留 `mcp_tool_exposures`？
+- **`astra-mcp` 依赖边界、无状态 Streamable HTTP 与只读/L4 安全红线（`M7-2`）**：
+  - `mvn dependency:tree` 核查：`astra-protocol`、`astra-spi`、`astra-ledger`、`astra-core` 是否依然保持**零 Spring / 零 MCP SDK 依赖**？`spring-boot-maven-plugin` `repackage` 是否依然**仅存在于 `astra-server/pom.xml`**？
+  - `RlzyIdentityFilter` 是否完整拦截 `/mcp`（及配置的 MCP 端点路径），缺失或无效 `X-Rlzy-Id` / `rlzy_id` 时直接返回 `401`（`E_FORBIDDEN`），且身份通过 `McpTransportContext` 线程安全传递（严禁全局静态变量串号）？
+  - `tools/list` 是否真正做到了**按当前请求 `rlzy_id` 的角色实时动态裁剪 + 后台开关/声明式工具发布零延迟热生效**（而非启动时固定死的全局静态工具表）？
+  - 只读 `tools/call` 是否完整经过开关复核、角色校验、JSON Schema 校验、`DataScope` 校验、`FieldMask`、`32KB` 截断，且 **L4 工资条（`hr_payslip`）即使开启 MCP 暴露也绝不返回任何具体薪资金额数字**，同时在 `mcp_call_audits` 脱敏落表（不存储敏感入参/出参明文，不创建空 `sessions`）？
+- **写操作 `loop_id='astra.mcp'` 零外部 LLM 审批闭环与本人轮询隔离（`M7-3`）**：
+  - 写工具预检失败（未暴露、角色无权、`E_DATA_SCOPE`、非法 Schema）是否在建会话与写 `effect/intent` 前直接拒绝？
+  - 预检通过创建的 `loop_id = 'astra.mcp'` 专属账本会话是否使用本地确定性 `McpBridgeModelAdapter`（**全程零远程 DeepSeek / `xzAiGateway` 调用，且绝不污染 `cost_daily` Token 统计**），并在普通对话页 `listOwned` 中过滤避免刷屏，同时保留审批跳链与本人会话/Trace 可见？
+  - 命中审批进入 `PARKED` 是否立即返回结构化 `PENDING_APPROVAL`（含 `approvalId`、`sessionKey`）？审批通过后跨副本 Redis 唤醒续跑、写工具超时原幂等键查单、`UncertainEffectFence` 围栏拦截同参重提与管理员人工对账是否全部闭环跑通？
+  - `astra_approval_status_get` 是否**严格校验 `owner_rlzy_id == actor.rlzyId`**（严禁员工 B 拿员工 A 的 `approvalId` / `sessionKey` 跨人查询审批状态或业务回执）？
+- **`astra-web` 管理后台与全量交付合规（`M7-4`）**：
+  - 管理后台 MCP 面板是否保持 Vue 3 纯 JS + 原生 CSS 零新增重型第三方依赖，清晰标注写工具与 L4 工具风险标签，并完成开关切换与脱敏审计筛选？
+  - `.env.example`、`application.yml`、`deploy/helm` 是否同步且通过 `helm lint --strict` 与单 JAR `-Pweb` 打包核验？
 
 ---
 

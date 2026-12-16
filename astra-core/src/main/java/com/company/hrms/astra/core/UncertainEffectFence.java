@@ -74,7 +74,10 @@ final class UncertainEffectFence {
     }
 
     private static String key(ToolExecution invocation) {
-        return Sha256.hex(JcsCanonicalizer.canonicalize(CoreJson.JSON.createArrayNode().add(invocation.name())
-                .add(invocation.target().argsHash())));
+        return key(invocation.name(), invocation.target().argsHash());
+    }
+
+    static String key(String name, String argsHash) {
+        return Sha256.hex(JcsCanonicalizer.canonicalize(CoreJson.JSON.createArrayNode().add(name).add(argsHash)));
     }
 }

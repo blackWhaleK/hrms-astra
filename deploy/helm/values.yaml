@@ -37,6 +37,10 @@ networkPolicy:
   monitoringPodLabels:
     app.kubernetes.io/name: astra-operations-scraper
 
+mcp:
+  enabled: true
+  endpoint: /mcp
+
 existingSecret: hrms-astra-credentials
 gaussdb:
   host: gaussdb

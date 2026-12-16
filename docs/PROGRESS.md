@@ -1,15 +1,15 @@
 # HRMS Astra 研发进度看板（PROGRESS.md）
 
 > **说明**：本文件由开发者与 Codex 共同维护。每次开始编码前请先阅读本看板，每完成一个子任务并通过 `mvn test` 验证后，请更新勾选状态与验证记录。
-> **架构规格基准**：`docs/agnes-java-spec.md`（v1.3 企业内网实机联调与双模型热切版） & `docs/内网模型接口协议.md`（行内智能平台网关 V1.6）
+> **架构规格基准**：`docs/agnes-java-spec.md`（v1.4 企业内网实机联调、双模型热切与受控 MCP Server 对外赋能版） & `docs/内网模型接口协议.md`（行内智能平台网关 V1.6）
 
 ---
 
 ## 当前状态概览
 
-- **当前所处里程碑**：M6 内网双配置切换、Redis `6.2.20`、无 Embedding 制度检索与双模型网关热切（已完成，待独立审查）
-- **下一步待办任务**：等待 Reviewer 独立审查 M6-4，尚未提交。
-- **基础设施状态**：JDK 17、Maven 3.10、OrbStack 已就绪。M6-4 验收时 openGauss 5.1.0（A 模式）、Redis 6.2.20、Elasticsearch 7.17.24 均为 `healthy`。
+- **当前所处里程碑**：M7 受控 MCP Server 对外赋能（v1.4，M7-1 至 M7-4 已完成）
+- **下一步待办任务**：M7 审查意见已修复，等待独立 Reviewer 复审后提交（工作区未提交）
+- **基础设施状态**：JDK 17、Maven 3.10、OrbStack 已就绪。M7 审查修复后全量验收通过（262 项 Java 测试 + 47 项前端测试全绿），openGauss 5.1.0（A 模式）、Redis 6.2.20、Elasticsearch 7.17.24 均为 `healthy`。
 
 ---
 
@@ -112,6 +112,12 @@
   - [x] M6-4-1 后端接口
   - [x] M6-4-2 Vue 工作台模型切换
   - [x] M6-4-3 配置同步与全链路验收
+
+### M7：受控 MCP Server 对外赋能（无状态 Streamable HTTP、后台工具级开关、分层审计与异步审批闭环）
+- [x] **M7-1**（`astra-store-db` + 管理端 MCP 开关与审计 API）：按规格 §11.2 / §11.3 / §12.2 在 `astra-schema.sql` 幂等新增零物理外键表 `mcp_tool_exposures` 与 `mcp_call_audits`（核心表扩展至 23 张，同步更新 `DbMigrationTest`）；使用原生 MyBatis `@Mapper` + `resources/mapper/*.xml`（严格遵守 GaussDB `A` 模式红线，零 `ON CONFLICT` / 零 `''` 空串判断）实现工具暴露开关持久化与调用审计分页查询；将 `mcp_call_audits` 接入 90 天 `RetentionJob` 按批清理（永久保留 `mcp_tool_exposures`）；将“已开启 MCP 暴露的 `outward` 写工具”纳入审批兜底规则覆盖强校验（与审批配置变更共用同一数据库事务锁并写 `audit_logs`）；在 `astra-server` 提供 `GET /api/v1/admin/mcp/tools`、`PUT /api/v1/admin/mcp/tools/{toolName}/exposure`、`GET /api/v1/admin/mcp/audits` 及真库集成测试
+- [x] **M7-2**（`astra-mcp` 模块骨架、无状态 Streamable HTTP 协议与只读/L4 工具闭环）：按规格 §3.2 / §4.3 / §12.3 新增子模块 `astra-mcp`（引入 `spring-ai-starter-mcp-server-webmvc`，由 `astra-server` 装配，保持内核四模块零 Spring/MCP 依赖）；扩展 `RlzyIdentityFilter` 覆盖 MCP 端点路径（默认 `/mcp`）免登录 `X-Rlzy-Id` / `rlzy_id` 解析，并通过 `McpTransportContext` 线程安全透传请求 `Identity(actor, dataScope)` 与 `traceId`；基于 `WebMvcStatelessServerTransport` + 官方 MCP SDK 实现无状态 Streamable HTTP（`initialize` / `notifications/initialized` / `ping` / `tools/list` / `tools/call`），支持按 `mcp_tool_exposures` + 插件/声明式工具启用状态 + `Actor.roles()` 实时动态裁剪 `tools/list`（后台开关与新发布声明式工具零延迟热生效），打通只读工具执行（Schema 校验、`DataScope` 拦截、`FieldMask`、`32KB` 截断、**L4 工资条零金额明文红线**）与 `mcp_call_audits` 脱敏落表，完成真实 HTTP JSON-RPC 2.0 集成测试
+- [x] **M7-3**（MCP 受控写操作、`loop_id='astra.mcp'` 异步审批挂起与状态轮询闭环）：按规格 §4.3 / §12.3 / §15 打通 MCP 写工具执行链路——预检失败（未开启暴露/角色越权/`E_DATA_SCOPE`/非法参数）直接拦截并记 `mcp_call_audits(REJECTED)`（不建脏会话、不写 `effect/intent`）；预检通过后自动创建 `loop_id = 'astra.mcp'` 的专属账本会话（普通 Web 对话列表 `listOwned` 仅列 `astra.default`，本人详情/Trace 与审批中心正常可见），由零外部大模型依赖的确定性 `McpBridgeModelAdapter`（零远程 LLM 请求、零 `cost_daily` 污染）驱动进入 `ToolGate` 命中审批组 `PARKED`，立即返回结构化 `PENDING_APPROVAL`（含 `approvalId`、`sessionKey`、`approvalPath`、`expiresAt`）；复用现有审批中心同意/驳回、Redis Pub/Sub 跨副本唤醒续跑、超时原幂等键查单、`UncertainEffectFence` 与人工对账；实现内置只读 MCP 工具 `astra_approval_status_get`（强制校验 `owner_rlzy_id == actor.rlzyId` 防跨人窥探）返回最新审批状态与脱敏业务回执，完成跨副本/超时对账集成测试
+- [x] **M7-4**（`astra-web` 管理后台 MCP 面板、配置/Helm 同步与全链路回归验收）：按规格 §13 / §17.1 在 `astra-web` 管理后台（Vue 3 纯 JS + 原生 CSS，零新增重型依赖）新增“MCP 对外暴露”面板，展示内置与声明式工具列表、风险/敏感度提示标签、MCP 暴露开关切换及脱敏 MCP 调用审计筛选表格；同步 `application.yml`、`.env.example`、`deploy/helm` 配置项，完成前后端全量测试、单可执行 JAR（`-Pweb`）打包、Helm 严格校验及零外键/零方言/依赖边界/密钥合规扫描
 
 ---
 
@@ -240,3 +246,13 @@
 | 2026-12-15 | M6-4-3 配置同步 | 同步本地 `.env` 和受版本控制的 `.env.example`，模型凭据留空。两个 Profile 均支持 DeepSeek 流式和温度覆盖。Helm 默认只启用 DeepSeek，默认校验证书，凭据仅取 existingSecret 的可选键。 | Helm 3.17.3 `helm lint --strict deploy/helm` 通过。`helm template astra deploy/helm` 分别渲染默认、双档和纯内网，逐组解析 62 个唯一环境变量及 Secret 引用。未知默认、停用默认、明文 apiKey 与 accessCode 四组负例均被拒绝。 |
 | 2026-12-15 | M6-4-3 全量回归与打包 | 基线 bb5ca8e 新增 6 项 Java 测试、5 项 Node 测试。未改 DDL 或依赖。 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 耗时 4 分 51 秒，12 个项目成功。Maven 与 61 份 Surefire XML 均为 254 项通过，失败、错误、跳过、编译警告均为 0，含存储 31、ES 11、服务 23 项。`npm --prefix astra-web test && npm --prefix astra-web run build` 42 项全过并构建成功。`mvn -B -ntp -Pweb -DskipTests package` 成功，11 个模块 JAR 仅 astra-server 有 Main-Class，5 个静态文件与 dist、3 个 YAML 与源码逐字节一致。 |
 | 2026-12-15 | M6-4-3 双环境启动与密钥扫描 | `SPRING_PROFILES_ACTIVE=local` 与 `SPRING_PROFILES_ACTIVE=intranet` 分别启动打包 JAR。数据库、Redis、ES 和模型均定向本机，独立 schema、频道与索引。首次提前建会话收到 403，改为等待 readiness UP，并补齐本机夹具的分块请求读取后重跑。 | 两组首页、`GET /api/v1/me` 白名单与双档顺序均通过。各发两回合并核对夹具及 Trace，local 从 deepseek 切到 intranet，intranet 从 intranet 切到 deepseek，均为 VERIFIED。临时 schema 和索引已清理。`git grep`、未跟踪文件、JAR（含嵌套库）与验收日志扫描未发现真实模型密钥，随机注入的测试凭据未出现在响应和日志。未连接真实内网或外部模型，DeepSeekAcceptance 仅编译。 |
+| 2026-12-16 | M7 架构规格升级（v1.4） | 经负责人访谈拍板，升级 `docs/agnes-java-spec.md` 至 v1.4 并同步 `AGENTS.md`、`docs/REVIEWER.md`、`docs/PROGRESS.md`：1. 新增独立子模块 `astra-mcp`，引入 Spring AI 官方 `spring-ai-starter-mcp-server-webmvc` 提供无状态 Streamable HTTP `POST /mcp`，复用 `X-Rlzy-Id` / `rlzy_id` 免登录机制；2. 管理后台按工具粒度提供“允许 MCP 暴露”开关（默认关闭，覆盖内置与声明式 HTTP 工具，写工具开启纳入审批兜底规则覆盖强校验，L4 工资条严守零金额明文红线）；3. 采用分层记账（只读写 `mcp_call_audits`，写操作创建 `loop_id='astra.mcp'` 零外部 LLM 专属账本会话返回 `PENDING_APPROVAL` 并由内置 `astra_approval_status_get` 轮询回执）；4. 配套 `astra-web` 管理后台开关与审计页面 | 文档修订就绪，待 Codex 从 `M7-1` 开始按切片推进并逐轮验收 |
+| 2026-12-16 | M7-1 | 按 §11.2 扩展至 23 张核心表。审批配置锁内检查 astra.mcp 路由与工具启用状态，开关和管理审计原子提交。按数据库时间独立分批清理调用审计，配置永久保留。 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-server -am -Dtest=DbMigrationTest,DbRetentionCleanupTest,DbApprovalCoverageTest,McpAdminIntegrationTest,RetentionJobIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test` 13 项全过，零跳过。真库覆盖零外键、保留期、启停双向约束、ADMIN 权限和审计查询。 |
+| 2026-12-16 | M7-2 | astra-mcp 独立引入官方 starter。SDK 无状态传输按请求注入不可变身份，动态复核版本、角色、范围，复用脱敏和 UTF-8 输出守卫。仅写调用审计。 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-server -am -Dtest=McpIntegrationTest,McpAdminIntegrationTest,ToolGateTest -Dsurefire.failIfNoSpecifiedTests=false test` 6 项全过，零跳过，覆盖真实 JSON-RPC、路径切换与禁用、热发布、L4 和只读零会话。 |
+| 2026-12-16 | M7-3 | 首事件冻结单工具快照，创建事务直接推进至 PARKED 并关联审计，审批后由原调度器持租约恢复。本地桥无远程模型与日报，Web 会话只读，申请人按审批号或会话号查脱敏回执。跨会话复核本人未知围栏。 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-server -am -Dtest=McpWriteIntegrationTest,DbEventStoreTest,DbSessionRuntimeTest,ToolGateTest,ReconciliationIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test` 13 项全过，零跳过。覆盖预检、审计失败整体回滚、双副本 Redis 唤醒、旧修订执行、原键查单、对账、拒绝、过期和越权轮询。 |
+| 2026-12-16 | M7-4 | Vue 3 管理面板展示来源、修订、角色、L4 和写入风险，按显式布尔值更新开关，审计按人员、工具、调用结果分页并关联审批与会话状态。MCP 会话只读。同步 application.yml、.env.example 与 Helm，端点默认开启，业务工具逐项默认关闭。 | `npm --prefix astra-web test && npm --prefix astra-web run build` 47 项全过（新增 5 项），构建成功。另用 Vue 内存渲染器挂载面板，验证风险提示、禁用与开启开关、本人审批跳链。`helm lint --strict deploy/helm` 通过，模板验证自定义路径、关闭端点及拒绝 /api/ 下路径。 |
+| 2026-12-16 | M7-4 全量回归与制品 | 在本机 openGauss 5.1.0 A 模式隔离 schema、Redis 6.2.20、ES 7.17.24 下实跑，HRMS 与模型使用本地夹具，未访问真实内网网关或外部模型。 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 用时 4 分 27 秒，13 个项目成功。Maven 与 64 份 Surefire 报告一致，261 项通过（新增 7 项），失败、错误、跳过、编译警告均为 0。PolicySearchConfigurationTest 的两条启动 WARN 来自预期的错误配置用例。`mvn -B -ntp -Pweb -DskipTests package` 成功，12 个模块 JAR 中仅 astra-server 含 Main-Class 和 BOOT-INF，内含 astra-mcp 普通 JAR。5 份静态资源和 3 份 YAML 与构建输入逐字节一致。 |
+| 2026-12-16 | M7-4 依赖与数据核查 | `mvn -B -ntp -pl astra-protocol,astra-spi,astra-ledger,astra-core -am dependency:tree -Dscope=compile` 确认内核无 Spring、MCP SDK 和存储框架依赖。全工程仅 astra-mcp 直接引入 MCP starter。 | DbMigrationTest 真库核验 23 张核心表和索引，含 Mock 表的业务 schema 外键数为 0。扫描 2 份 DDL 与 17 份 Mapper XML，未发现物理外键、禁用方言、空串等值判断或参数拼接。生产 Java 扫描未发现业务 SQL 或全局 SSL 设置。 |
+| 2026-12-16 | M7-4 脱敏核查 | 检查 Git 跟踪及未跟踪文件、验收日志、模块 JAR 和 142 个内嵌库，按密钥特征和本地非示例凭据比对，未检出项目凭据泄漏。 | MCP 切片通过日志及全量日志均未检出测试手机号或私密备注标记。PEM 扫描命中的 3 个完整块均为同一份 Netty 内置材料，netty-handler 4.1.130.Final 与 Maven 缓存逐字节一致。未向工作区写入真实密钥。 |
+| 2026-12-16 | M7 独立审查修复（1 Blocker、2 Major、3 Minor） | 轮询改用扁平 Schema，至少提供一项，双参在本人名下联合匹配。运行时改用普通事务，首次审批与审计原子提交，建会话时核对预检修订。回执保留 receipt_id 和 receiptId，整数转字符串，过滤手机号与自由文本。无参调用接受 null，关闭 MCP 后匿名请求返回 404。停用底层工具保留授权并停止披露与执行，重新启用时在配置锁内校验兜底。 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true -pl astra-server -am -Dtest=McpWriteIntegrationTest,McpAdminIntegrationTest,McpIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test` 8 项通过，零跳过。真库验证另一连接持有审批配置锁时仍可提交、审计失败回滚、单参和匹配双参成功、空对象 E_RELATION、本人两单错配 E_FORBIDDEN、12 位流水与 19 位整数雪花号保真、停用后缺兜底无法恢复。 |
+| 2026-12-16 | M7 复审前全量回归 | 新增 1 项真库并发与轮询集成测试，扩展已有的真实 HTTP 回执、端点开关和后台审批覆盖用例。全量日志未检出 MCP 测试手机号和私密备注标记。 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 用时 4 分 34 秒，13 个项目成功，64 份 Surefire XML 与 Maven 汇总均为 262 项通过，失败、错误、跳过和编译警告均为 0。`npm --prefix astra-web test && npm --prefix astra-web run build` 47 项通过，零跳过，Vite 构建成功。未提交，交独立 Reviewer 复审。 |

@@ -67,6 +67,14 @@ public final class DbEventStore implements EventStore {
         read.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     }
 
+    /** 新会话尚未提交，只有创建事务能看见首事件和后续预演。严禁将此句柄用于已发布会话。 */
+    public DbEventStore forCreationTransaction() {
+        var handle = new DbEventStore(sqlSession, manager, null, coordinator, notifications);
+        handle.read.setPropagationBehavior(TransactionDefinition.PROPAGATION_MANDATORY);
+        handle.write.setPropagationBehavior(TransactionDefinition.PROPAGATION_MANDATORY);
+        return handle;
+    }
+
     /** 返回绑定已取得的租约令牌的写入句柄，续期沿用同一代际。 */
     public DbEventStore withLease(WriterLease lease) {
         return new DbEventStore(sqlSession, manager, Objects.requireNonNull(lease), coordinator, notifications);

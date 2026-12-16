@@ -45,13 +45,13 @@
 
 ---
 
-## 3. 代码目录怎么分工？（把 12 个文件夹分成 4 层就懂了）
+## 3. 代码目录怎么分工？（把 13 个文件夹分成 4 层就懂了）
 
 不要被根目录下一堆 `astra-xxx` 吓到，它们其实是按**“四层分工”**摆好的：
 
 ```mermaid
 flowchart TD
-    A["第 4 层：门面层（跟浏览器打交道）<br/>astra-web（前端 Vue3 网页） + astra-server（后端接口与任务调度）"]
+    A["第 4 层：门面层（跟浏览器及外部 Agent 打交道）<br/>astra-web（前端 Vue3 网页） + astra-server（后端接口与任务调度） + astra-mcp（对外受控 MCP 服务）"]
     B["第 3 层：外接手脚层（连外部软件）<br/>astra-store-db（GaussDB 账本与 Redis 通知） | astra-model-springai（连大模型）<br/>astra-search-es7（用 Spring ElasticsearchTemplate 搜制度） | astra-hr（16个HR工具与人事接口）"]
     C["第 2 层：安全大脑层（管流程与权限，纯 Java）<br/>astra-core（核心安全管控） + astra-loop-default（步骤推进器） + astra-spi（接口标准）"]
     D["第 1 层：记账本底层（最基础的数据格式，纯 Java）<br/>astra-protocol（事件格式、加密、哈希） + astra-ledger（记账与防篡改检查）"]
@@ -71,7 +71,7 @@ flowchart TD
 - **Redis Pub/Sub 负责通知。** 处理请求的服务和员工网页连接的服务可能是两个副本。一个副本提交账本事务后，通过 [RedisBroadcast.java](../astra-store-db/src/main/java/com/company/hrms/astra/store/db/notify/RedisBroadcast.java) 通知其他副本。订阅恢复后，[SseHub.java](../astra-server/src/main/java/com/company/hrms/astra/server/stream/SseHub.java) 按事件序号 `seq` 从数据库补拉遗漏的事件，重新计算审批待办数，再通过 SSE 更新网页。广播中不含工资条明文。
 - **Elasticsearch 7.17 负责搜制度。** [Es7VectorStore.java](../astra-search-es7/src/main/java/com/company/hrms/astra/search/es7/Es7VectorStore.java) 通过 Spring `ElasticsearchTemplate` 先按权限和分类筛选，再分别查找“关键词匹配”和“意思相近”的段落。应用按两份结果中的排名合并排序（RRF），取前 5 条。[Es7ClientConfiguration.java](../astra-search-es7/src/main/java/com/company/hrms/astra/search/es7/Es7ClientConfiguration.java) 统一设置 `compatible-with=7` 协议头，批量写入保留 NDJSON 格式。
 
-本地默认开启 `astra.db.init-schema`，启动时可重复执行[核心建表脚本](../astra-store-db/src/main/resources/schema/astra-schema.sql)（21 张表）和 [Mock HRMS 建表脚本](../astra-store-db/src/main/resources/schema/mock-hrms-schema.sql)（8 张表）。全库不设物理外键。清理过期会话时，应用在同一事务里先删关联的子表记录，最后删会话主记录。生产 Helm 默认关闭自动建表，由 DBA 预先执行脚本。
+本地默认开启 `astra.db.init-schema`，启动时可重复执行[核心建表脚本](../astra-store-db/src/main/resources/schema/astra-schema.sql)（v1.4 扩展为 23 张表）和 [Mock HRMS 建表脚本](../astra-store-db/src/main/resources/schema/mock-hrms-schema.sql)（8 张表）。全库不设物理外键。清理过期会话时，应用在同一事务里先删关联的子表记录，最后删会话主记录。生产 Helm 默认关闭自动建表，由 DBA 预先执行脚本。
 
 ---
 

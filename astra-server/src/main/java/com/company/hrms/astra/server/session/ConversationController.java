@@ -8,6 +8,7 @@ import com.company.hrms.astra.server.runtime.SessionRunner;
 import com.company.hrms.astra.server.runtime.SessionRuntimeFactory;
 import com.company.hrms.astra.server.stream.SseHub;
 import com.company.hrms.astra.spi.SpiChecks;
+import com.company.hrms.astra.store.db.DbMcpCatalog;
 import com.company.hrms.astra.store.db.mapper.SessionMapper.RunState;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.CacheControl;
@@ -46,6 +47,7 @@ public final class ConversationController {
     public ResponseEntity<Accepted> messages(@PathVariable String id, @RequestBody Message body, HttpServletRequest request) {
         var identity = RlzyIdentityFilter.requireIdentity(request);
         var session = views.owned(id, identity.actor());
+        requireConversation(session.loopId());
         var kind = body.kind();
         if (kind == null) {
             kind = session.runState() == RunState.IDLE ? InboxManager.Kind.PROMPT : InboxManager.Kind.FOLLOW_UP;
@@ -62,6 +64,7 @@ public final class ConversationController {
     public ResponseEntity<Cancelled> cancel(@PathVariable String id, HttpServletRequest request) {
         var identity = RlzyIdentityFilter.requireIdentity(request);
         var session = views.owned(id, identity.actor());
+        requireConversation(session.loopId());
         boolean requested = runtimes.commands(session, identity).cancel();
         if (requested) {
             runner.wake(session.sessionKey(), trace(request));
@@ -76,6 +79,13 @@ public final class ConversationController {
         SpiChecks.require(after >= 0, "after");
         var emitter = streams.open(id, SessionController.actor(request), cursor(after, last), trace(request));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("X-Accel-Buffering", "no").body(emitter);
+    }
+
+    private static void requireConversation(String loopId) {
+        // MCP 会话只允许原审批链推进，禁止通过 Web 追问或取消改变既定申请。
+        if (DbMcpCatalog.MCP_ID.equals(loopId)) {
+            throw new AstraException(ErrorCode.E_FORBIDDEN, "MCP 会话仅供查看");
+        }
     }
 
     private static long cursor(long after, String last) {

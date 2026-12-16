@@ -32,11 +32,17 @@ public final class RlzyIdentityFilter extends OncePerRequestFilter {
     private final IdentityDirectory directory;
     private final ObjectMapper json;
     private final Settings settings;
+    private final boolean mcpEnabled;
+    private final String mcpEndpoint;
 
     public RlzyIdentityFilter(IdentityDirectory directory, ObjectMapper json,
                               @Value("${astra.identity.header-name}") String header,
                               @Value("${astra.identity.param-name}") String parameter,
-                              @Value("${astra.identity.signature-verification-enabled:false}") boolean requireSignature) {
+                              @Value("${astra.identity.signature-verification-enabled:false}") boolean requireSignature,
+                              @Value("${astra.mcp.enabled:true}") boolean mcpEnabled,
+                              @Value("${astra.mcp.endpoint}") String mcpEndpoint) {
+        this.mcpEnabled = mcpEnabled;
+        this.mcpEndpoint = mcpEndpoint;
         this.directory = directory;
         this.json = json;
         settings = new Settings(header, parameter, requireSignature);
@@ -44,7 +50,9 @@ public final class RlzyIdentityFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getServletPath().startsWith("/api/v1/");
+        String path = request.getServletPath();
+        boolean mcpRequest = mcpEnabled && (path.equals(mcpEndpoint) || path.startsWith(mcpEndpoint + "/"));
+        return !path.startsWith("/api/v1/") && !mcpRequest;
     }
 
     @Override

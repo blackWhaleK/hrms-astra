@@ -5,6 +5,7 @@ import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.protocol.JcsCanonicalizer;
 import com.company.hrms.astra.protocol.Sha256;
+import com.company.hrms.astra.spi.hrms.HrmsGateway.WriteOperation;
 import com.company.hrms.astra.spi.model.ModelToolCall;
 import com.company.hrms.astra.spi.scope.DataScope;
 import com.company.hrms.astra.spi.tool.ToolDef;
@@ -37,19 +38,30 @@ public final class ToolGate {
             throw new AstraException(ErrorCode.E_FORBIDDEN, "工具对当前身份或回合不可用");
         }
         ObjectNode args = validate(batch, tool, call.rawArguments());
-        String target = args.has(TARGET) ? args.path(TARGET).textValue() : input.actor().rlzyId();
-        var operation = binding.operation();
-        boolean allowed = operation == null ? input.scope().allowsTarget(target)
-                : operation.allows(input.scope(), target, args);
-        if (!allowed || (tool.meta().sensitivity() == com.company.hrms.astra.spi.tool.Sensitivity.L4
-                && !input.actor().rlzyId().equals(target))) {
-            throw new AstraException(ErrorCode.E_DATA_SCOPE, "目标员工超出管辖范围");
-        }
+        String target = requireScope(binding, input.actor(), input.scope(), args);
         var execution = execution(binding, call, args, target);
         if (!tool.meta().readOnly() && UncertainEffectFence.blocked(batch.state(), execution)) {
             throw new AstraException(ErrorCode.E_VERIFICATION_REQUIRED, "上一笔相同申请结果未确认，请先核验");
         }
         return execution;
+    }
+
+    /** 在创建账本前和实际执行前使用相同的目标校验，防止新入口漏掉部门与薪酬限制。 */
+    public static String requireScope(AgentRevision.Tool binding, Actor actor, DataScope scope, ObjectNode args) {
+        var tool = binding.definition();
+        String target = args.has(TARGET) ? args.path(TARGET).textValue() : actor.rlzyId();
+        var operation = binding.operation();
+        boolean allowed = operation == null ? scope.allowsTarget(target)
+                : operation.allows(scope, target, args);
+        if (!allowed || (tool.meta().sensitivity() == com.company.hrms.astra.spi.tool.Sensitivity.L4
+                && !actor.rlzyId().equals(target))) {
+            throw new AstraException(ErrorCode.E_DATA_SCOPE, "目标员工超出管辖范围");
+        }
+        if (operation == null && args.has(WriteOperation.TARGET_DEPT_ID)
+                && !scope.allowsDepartment(args.path(WriteOperation.TARGET_DEPT_ID).textValue())) {
+            throw new AstraException(ErrorCode.E_DATA_SCOPE, "目标部门超出管辖范围");
+        }
+        return target;
     }
 
     static ToolExecution restore(Actor actor, AgentRevision revision, ModelToolCall call) {
@@ -61,8 +73,17 @@ public final class ToolGate {
 
     private static ToolExecution execution(AgentRevision.Tool binding, ModelToolCall call, ObjectNode args, String target) {
         // 显式本人与省略目标具有相同业务语义，生成同一个围栏键。
-        String hash = Sha256.hex(JcsCanonicalizer.canonicalize(args.deepCopy().put(TARGET, target)));
+        String hash = argumentsHash(args, target);
         return new ToolExecution(binding, call.toolUseId(), args, new ToolExecution.Target(target, hash));
+    }
+
+    private static String argumentsHash(ObjectNode args, String target) {
+        return Sha256.hex(JcsCanonicalizer.canonicalize(args.deepCopy().put(TARGET, target)));
+    }
+
+    /** 新会话预检与单会话执行必须使用同一规范化键，避免更换会话绕过未知结果保护。 */
+    public static String fenceKey(String name, ObjectNode args, String target) {
+        return UncertainEffectFence.key(name, argumentsHash(args, target));
     }
 
     public static boolean visible(ToolDef tool, Actor actor) {

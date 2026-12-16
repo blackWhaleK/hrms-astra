@@ -38,7 +38,8 @@ public final class DbRetentionCleanup {
         long sessions = purgeBatches(batchSize, () -> deleteSessions(cutoff, batchSize));
         long blobs = purgeBatches(batchSize, () -> Batch.removed(mapper.deleteExpiredBlobs(cutoff, batchSize)));
         long audit = purgeBatches(batchSize, () -> Batch.removed(mapper.deleteExpiredAudit(cutoff, batchSize)));
-        return new Result(sessions, blobs, audit);
+        long mcp = purgeBatches(batchSize, () -> Batch.removed(mapper.deleteExpiredMcpAudit(cutoff, batchSize)));
+        return new Result(sessions, blobs, audit, mcp);
     }
 
     private Batch deleteSessions(OffsetDateTime cutoff, int batchSize) {
@@ -92,6 +93,6 @@ public final class DbRetentionCleanup {
     }
 
     /** 本轮已提交的清理数量，可用于日志和仅包含聚合值的运行指标。 */
-    public record Result(long sessions, long blobs, long auditLogs) {
+    public record Result(long sessions, long blobs, long auditLogs, long mcpAudits) {
     }
 }

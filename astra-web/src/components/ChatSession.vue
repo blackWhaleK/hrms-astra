@@ -17,6 +17,7 @@ const props = defineProps({
 })
 const { summary, timeline, previews, runState, status, error, forbidden, loading, load, send, cancel } =
   useConversation(props.rlzyId, props.sessionKey)
+const mcp = computed(() => summary.value?.loopId === 'astra.mcp')
 const modelNotice = useModelLockNotice(inject(modelProviderKey).selected, runState)
 const states = { IDLE: '空闲', RUNNING: '运行中', PARKED: '等待审批' }
 const connections = { connecting: '正在建立会话连接', reconnecting: '正在恢复会话连接' }
@@ -31,16 +32,17 @@ const agent = computed(() => props.agentNames.get(summary.value?.agentId) ?? sum
         <p v-if="agent" class="section-note">{{ agent }}</p>
       </div>
       <div class="inline-controls">
-        <ModelSwitcher v-if="embedded" />
+        <ModelSwitcher v-if="embedded && !mcp" />
         <span class="state-pill" :data-state="runState" role="status">{{ states[runState] }}</span>
         <a v-if="!embedded" class="context-link" :href="traceHref(sessionKey)">查看 Trace</a>
       </div>
     </header>
-    <p v-if="modelNotice" class="chat-connection section-note" role="status">{{ modelNotice }}</p>
+    <p v-if="modelNotice && !mcp" class="chat-connection section-note" role="status">{{ modelNotice }}</p>
     <p v-if="connections[status]" class="chat-connection section-note" role="status">{{ connections[status] }}</p>
     <p v-if="error" class="chat-connection form-error" role="alert">{{ error }}</p>
     <ChatTimeline :timeline="timeline" :previews="previews" :rlzy-id="rlzyId" :decision-id="decisionId" />
-    <MessageComposer :run-state="runState" :client-id="clientId" :send="send" :cancel="cancel" />
+    <p v-if="mcp" class="chat-connection section-note">MCP 写操作会话仅供查看，审批结果会自动更新。</p>
+    <MessageComposer v-else :run-state="runState" :client-id="clientId" :send="send" :cancel="cancel" />
   </section>
   <section v-else class="surface chat-empty" aria-label="会话加载状态">
     <p v-if="loading" role="status">正在加载会话…</p>

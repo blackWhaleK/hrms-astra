@@ -3,6 +3,7 @@ import { computed, onScopeDispose } from 'vue'
 import { ADMIN_SECTIONS, adminHref } from '../admin.js'
 import { createApi } from '../api.js'
 import CatalogPanel from './admin/CatalogPanel.vue'
+import McpPanel from './admin/McpPanel.vue'
 import PluginPanel from './admin/PluginPanel.vue'
 import PolicyPanel from './admin/PolicyPanel.vue'
 import ApprovalConfigPanel from './admin/ApprovalConfigPanel.vue'
@@ -28,6 +29,7 @@ const versioned = computed(() => ['agents', 'skills', 'tools'].includes(props.se
          :aria-current="section === key ? 'page' : undefined">{{ label }}</a>
     </nav>
     <CatalogPanel v-if="versioned" :key="section" :type="section" :api="api" />
+    <McpPanel v-else-if="section === 'mcp'" :api="api" :rlzy-id="rlzyId" />
     <PluginPanel v-else-if="section === 'plugins'" :api="api" />
     <PolicyPanel v-else-if="section === 'policies'" :api="api" />
     <ApprovalConfigPanel v-else-if="section === 'approval'" :api="api" />

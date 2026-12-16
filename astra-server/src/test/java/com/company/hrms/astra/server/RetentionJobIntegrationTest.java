@@ -34,6 +34,10 @@ class RetentionJobIntegrationTest {
                         VALUES ('RL000001', 'FIXTURE', 'test', 'expired', '{}', NOW() - INTERVAL '40 days')
                         """).update();
 
+                jdbc.sql("""
+                        INSERT INTO mcp_call_audits (trace_id, rlzy_id, tool_name, read_only, outcome, created_at)
+                        VALUES ('test', 'RL000001', 'hr_my_profile', TRUE, 'SUCCESS', NOW() - INTERVAL '40 days')
+                        """).update();
                 var rival = new RetentionLockProvider(application.getBean(RetentionMapper.class), "rival");
                 var job = application.getBean(RetentionJob.class);
                 var held = rival.lock(lockConfiguration()).orElseThrow();
@@ -48,6 +52,8 @@ class RetentionJobIntegrationTest {
                 assertThat(expiredAuditCount(jdbc)).isZero();
                 assertThat(application.getBean(MeterRegistry.class).get("astra.retention.deleted")
                         .tag("table", "audit_logs").counter().count()).isEqualTo(1);
+                assertThat(application.getBean(MeterRegistry.class).get("astra.retention.deleted")
+                        .tag("table", "mcp_call_audits").counter().count()).isEqualTo(1);
                 assertThat(rival.lock(lockConfiguration())).isEmpty();
             }
         }

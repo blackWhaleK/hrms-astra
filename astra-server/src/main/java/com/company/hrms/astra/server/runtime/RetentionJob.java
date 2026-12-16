@@ -24,6 +24,7 @@ public class RetentionJob {
     private final Counter deletedSessions;
     private final Counter deletedBlobs;
     private final Counter deletedAudit;
+    private final Counter deletedMcp;
     private final Timer duration;
 
     public RetentionJob(DbRetentionCleanup cleanup, MeterRegistry meters,
@@ -36,6 +37,7 @@ public class RetentionJob {
         deletedSessions = meters.counter("astra.retention.deleted", "table", "sessions");
         deletedBlobs = meters.counter("astra.retention.deleted", "table", "content_blobs");
         deletedAudit = meters.counter("astra.retention.deleted", "table", "audit_logs");
+        deletedMcp = meters.counter("astra.retention.deleted", "table", "mcp_call_audits");
         duration = meters.timer("astra.retention.duration");
     }
 
@@ -47,7 +49,8 @@ public class RetentionJob {
         deletedSessions.increment(result.sessions());
         deletedBlobs.increment(result.blobs());
         deletedAudit.increment(result.auditLogs());
-        LOG.info("retentionCleanup sessionKey=- rlzyId=- traceId=- sessions={} contentBlobs={} auditLogs={}",
-                result.sessions(), result.blobs(), result.auditLogs());
+        deletedMcp.increment(result.mcpAudits());
+        LOG.info("retentionCleanup sessionKey=- rlzyId=- traceId=- sessions={} contentBlobs={} auditLogs={} mcpAudits={}",
+                result.sessions(), result.blobs(), result.auditLogs(), result.mcpAudits());
     }
 }

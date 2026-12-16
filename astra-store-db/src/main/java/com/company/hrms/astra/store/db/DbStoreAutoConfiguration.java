@@ -1,9 +1,11 @@
 package com.company.hrms.astra.store.db;
 
+import com.company.hrms.astra.spi.plugin.AstraPlugin;
 import com.company.hrms.astra.store.db.approval.DbApprovalStore;
 import com.company.hrms.astra.store.db.mapper.ApprovalMapper;
 import com.company.hrms.astra.store.db.mapper.ContentBlobMapper;
 import com.company.hrms.astra.store.db.mapper.ExtensionCatalogMapper;
+import com.company.hrms.astra.store.db.mapper.McpMapper;
 import com.company.hrms.astra.store.db.mapper.MockHrmsDataMapper;
 import com.company.hrms.astra.store.db.mapper.MockHrmsOrganizationMapper;
 import com.company.hrms.astra.store.db.mapper.PolicyDocumentMapper;
@@ -12,12 +14,14 @@ import com.company.hrms.astra.store.db.mapper.SessionMapper;
 import com.company.hrms.astra.store.db.mapper.WriterLeaseMapper;
 import com.company.hrms.astra.store.db.notify.DbNotifications;
 import com.company.hrms.astra.store.db.typehandler.IsoDateTypeHandler;
+import javax.sql.DataSource;
 import org.apache.ibatis.annotations.Mapper;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.mybatis.spring.annotation.MapperScan;
 import org.mybatis.spring.boot.autoconfigure.MybatisAutoConfiguration;
 import org.mybatis.spring.boot.autoconfigure.MybatisProperties;
 import org.mybatis.spring.boot.autoconfigure.SqlSessionFactoryBeanCustomizer;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -37,7 +41,6 @@ import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.io.IOException;
-import javax.sql.DataSource;
 
 /** 将 GaussDB 存储接入 Spring Boot 提供的 MyBatis 会话和事务管理。 */
 @AutoConfiguration(after = DataSourceTransactionManagerAutoConfiguration.class, before = MybatisAutoConfiguration.class)
@@ -110,8 +113,15 @@ public class DbStoreAutoConfiguration {
     }
 
     @Bean
-    DbApprovalStore dbApprovalStore(ApprovalMapper approvals, PlatformTransactionManager manager, DbNotifications notifications) {
-        return new DbApprovalStore(approvals, manager, notifications);
+    DbMcpCatalog dbMcpCatalog(McpMapper mapper, ExtensionCatalogMapper extensions, ApprovalMapper approvals,
+                              ObjectProvider<AstraPlugin> plugins) {
+        return new DbMcpCatalog(mapper, extensions, approvals, plugins);
+    }
+
+    @Bean
+    DbApprovalStore dbApprovalStore(ApprovalMapper approvals, PlatformTransactionManager manager,
+                                    DbNotifications notifications, DbMcpCatalog mcp) {
+        return new DbApprovalStore(approvals, manager, notifications, mcp);
     }
 
     @Bean

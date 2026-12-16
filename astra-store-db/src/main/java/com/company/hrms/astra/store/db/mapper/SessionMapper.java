@@ -19,7 +19,8 @@ public interface SessionMapper {
     Optional<SessionRow> lock(@Param("sessionKey") String sessionKey);
 
     int create(@Param("start") Event start, @Param("agentId") String agentId,
-               @Param("lastAgentRevision") int lastAgentRevision, @Param("title") String title);
+               @Param("lastAgentRevision") int lastAgentRevision, @Param("title") String title,
+               @Param("loopId") String loopId);
 
     int advance(@Param("sessionKey") String sessionKey, @Param("expectedSeq") long expectedSeq,
                 @Param("update") HeadUpdate update);
@@ -36,12 +37,12 @@ public interface SessionMapper {
 
     /** 会话列表、授权及调度共用的持久化快照。 */
     record Summary(String sessionKey, @JsonProperty("owner_rlzy_id") String ownerRlzyId,
-                   String agentId, String title, String status,
+                   String agentId, String loopId, String title, String status,
                    RunState runState, int lastAgentRevision, long headSeq, Instant createdAt, Instant lastActivityAt) {
     }
 
     /** 从会话行恢复链头与写入所需的元数据。 */
-    record SessionRow(long headSeq, String headDigest, int lastAgentRevision, String status, String deptId, String agentId) {
+    record SessionRow(long headSeq, String headDigest, int lastAgentRevision, String status, String deptId, String agentId, String loopId) {
         public SessionRow {
             Objects.requireNonNull(status);
         }

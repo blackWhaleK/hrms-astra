@@ -1,3 +1,9 @@
+{{- if not (kindIs "bool" .Values.mcp.enabled) -}}
+  {{- fail "mcp.enabled must be a boolean" -}}
+{{- end -}}
+{{- if or (not (regexMatch "^(/[a-zA-Z0-9_-]+)+$" .Values.mcp.endpoint)) (hasPrefix "/api/" .Values.mcp.endpoint) -}}
+  {{- fail "mcp.endpoint must be an absolute path outside /api/ without a trailing slash" -}}
+{{- end -}}
 {{- $replicas := .Values.replicaCount -}}
 {{- if and .Values.autoscaling.enabled .Release.IsUpgrade -}}
   {{- with lookup "apps/v1" "Deployment" .Release.Namespace .Release.Name -}}
@@ -68,6 +74,10 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            - name: ASTRA_MCP_ENABLED
+              value: {{ .Values.mcp.enabled | quote }}
+            - name: ASTRA_MCP_ENDPOINT
+              value: {{ .Values.mcp.endpoint | quote }}
             - name: ASTRA_DEV_SWITCHER
               value: "false"
             - name: DB_HOST

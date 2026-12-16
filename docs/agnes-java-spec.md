@@ -1,9 +1,9 @@
-# HRMS Astra：企业级 HR Agent 运行时规格说明书（v1.3 企业内网实机联调与双模型热切版）
+# HRMS Astra：企业级 HR Agent 运行时规格说明书（v1.4 企业内网实机联调、双模型热切与受控 MCP Server 对外赋能版）
 
 > **参考开源项目**：[`AgnesAI-Labs/agnes-harness`](https://github.com/AgnesAI-Labs/agnes-harness)（TypeScript，Apache-2.0）
 > **目标业务域**：自研人力资源管理系统（HRMS）智能助手与受控业务办理平台
-> **技术基线**：JDK 17 + Spring Boot 3.5.9 + Spring AI 1.1.2 + GaussDB 505（集中式 `A` 模式 / 本地 openGauss 5.1） + Redis 6.2.20 + Elasticsearch 7.x（Spring Data Elasticsearch Template，支持无 Embedding 纯 BM25 与混合检索双模式） + 双模型网关热切换（DeepSeek / 内网 `xzAiGateway`） + Vue 3 + Kubernetes
-> **文档状态**：v1.3（针对公司内网实机中间件与总行智能平台模型网关完成定稿：缓存锁定 Redis `6.2.20`；提供 `local` / `intranet` 双 Profile 配置文件一键切换；支持无 Embedding 接口下的 ES 7.x 原生增强 BM25 制度检索模式；支持行内智能平台 `/xzgateway/api/v1/chat` 协议、独立 SSL 证书跳过及前端页面与 DeepSeek 模型的回合级动态切换）
+> **技术基线**：JDK 17 + Spring Boot 3.5.9 + Spring AI 1.1.2（含官方 MCP Server WebMVC） + GaussDB 505（集中式 `A` 模式 / 本地 openGauss 5.1） + Redis 6.2.20 + Elasticsearch 7.x（Spring Data Elasticsearch Template，支持无 Embedding 纯 BM25 与混合检索双模式） + 双模型网关热切换（DeepSeek / 内网 `xzAiGateway`） + Vue 3 + Kubernetes
+> **文档状态**：v1.4（在 v1.3 内网中间件与双模型热切定稿基础上，新增 `astra-mcp` 受控 MCP Server 对外赋能模块：基于 `spring-ai-starter-mcp-server-webmvc` 提供无状态 Streamable HTTP `POST /mcp` 端点，复用 `X-Rlzy-Id` / `rlzy_id` 免登录身份解析，支持管理后台按工具粒度配置 MCP 暴露开关、分层审计记账与写操作异步审批状态轮询闭环）
 
 ---
 
@@ -15,7 +15,8 @@
 | v1.0 | 收敛 `rlzy_id` 免登录直传模型、补齐完整 SQL DDL、K8s 跨副本 SSE 推送、L4 薪酬加密隔离与试点方案 |
 | v1.1 | 1. **新增三阶双层插件体系**：`AstraPlugin` 代码插件包 + 版本化 `Skill` 技能包 + **后台零代码声明式 HTTP API 工具**；<br>2. **新增全链路版本控制与“回合级锁定、新回合升级”机制**；<br>3. **二次核对 `agnes-harness` 源码补齐 7 项关键机制**：`op.state` 程序计数器、`inbox` 安全边界消息入队、`uncertain-effect-fence`、`verifierT0`、写工具参数错误粘性熔断、连续重复调用提醒、分段式 System Prompt 组装与单步推理请求留痕 |
 | v1.2 | 1. **GaussDB 505（集中式 `A` 模式）深度适配**：存储模块重命名为 `astra-store-db`，使用华为 `gaussdbjdbc` 驱动（本地采用 `enmotech/opengauss-lite:5.1.0` `A` 模式镜像）；移除 Flyway，改为幂等基线 SQL 脚本与 `astra.db.init-schema` 开关；**全库严禁物理外键（移除全部 `REFERENCES` 与 `ON DELETE CASCADE`）**；彻底消除 `ON CONFLICT`、`JSONB` 运算符、PG 数组、`A` 模式空串转 `NULL` 及 `DATE` 带时分秒等方言隐患；<br>2. **Redis 跨副本实时广播**：移除 PG `LISTEN/NOTIFY`，改用内网标配 `spring-boot-starter-data-redis`（`StringRedisTemplate` + `RedisMessageListenerContainer`）实现跨 Pod SSE 推送与审批唤醒；<br>3. **Spring Data Elasticsearch Template 统一调用**：`astra-search-es7` 改用官方 `spring-boot-starter-data-elasticsearch` 的 `ElasticsearchOperations` / `ElasticsearchTemplate`（配置 `compatible-with=7` 协议头兼容内网 ES 7.x） |
-| **v1.3（当前）** | 1. **Redis 版本对齐 `6.2.20` 与双环境配置切换**：本地 Compose 锁定 `redis:6.2.20-alpine`；建立 `application-local.yml`（本地调试）与 `application-intranet.yml`（公司内网 GaussDB `128.1.1.86:8000` / ES `128.0.28.103:9200` Basic Auth / Redis `128.0.29.44:6379` `db=11`）双 Profile 一键切换机制；<br>2. **无 Embedding 接口下的 ES 7.x 原生增强 BM25 模式**：新增 `astra.es7.retrieval-mode: bm25 \| hybrid`，内网默认 `bm25` 模式彻底解耦远程 Embedding 接口依赖，依靠“大模型检索词改写 + ES 7 权限前置过滤 + 多字段权重 BM25 与 `match_phrase` 短语加权”直接完成制度检索，后续开通 Embedding 可一键切回 `hybrid`；<br>3. **行内智能网关（`xzAiGateway` V1.6）接入与双模型页面热切**：支持 `/xzgateway/api/v1/chat` 协议、15 个行内公共请求头、独立 `HttpClient` SSL 证书校验跳过，并与外网 DeepSeek 模型共管于多模型注册表，支持 Web 页面一键切换（回合级锁定，新回合生效） |
+| v1.3 | 1. **Redis 版本对齐 `6.2.20` 与双环境配置切换**：本地 Compose 锁定 `redis:6.2.20-alpine`；建立 `application-local.yml`（本地调试）与 `application-intranet.yml`（公司内网 GaussDB `128.1.1.86:8000` / ES `128.0.28.103:9200` Basic Auth / Redis `128.0.29.44:6379` `db=11`）双 Profile 一键切换机制；<br>2. **无 Embedding 接口下的 ES 7.x 原生增强 BM25 模式**：新增 `astra.es7.retrieval-mode: bm25 \| hybrid`，内网默认 `bm25` 模式彻底解耦远程 Embedding 接口依赖，依靠“大模型检索词改写 + ES 7 权限前置过滤 + 多字段权重 BM25 与 `match_phrase` 短语加权”直接完成制度检索，后续开通 Embedding 可一键切回 `hybrid`；<br>3. **行内智能网关（`xzAiGateway` V1.6）接入与双模型页面热切**：支持 `/xzgateway/api/v1/chat` 协议、15 个行内公共请求头、独立 `HttpClient` SSL 证书校验跳过，并与外网 DeepSeek 模型共管于多模型注册表，支持 Web 页面一键切换（回合级锁定，新回合生效） |
+| **v1.4（当前）** | 1. **新增 `astra-mcp` 受控 MCP Server 模块**：引入 Spring AI 官方 `spring-ai-starter-mcp-server-webmvc`，对外暴露无状态 Streamable HTTP 统一端点 `POST /mcp`（天然适配 K8s 多副本无粘性部署），复用 `X-Rlzy-Id` / `rlzy_id` 免登录身份识别；<br>2. **管理后台按工具粒度 MCP 暴露开关与动态发现**：新增 `mcp_tool_exposures` 表，管理员可按需勾选允许 MCP 暴露的工具（覆盖内置插件工具与已发布声明式 HTTP 工具，默认全部关闭），`tools/list` 按“已启用 MCP 暴露 + 当前 `rlzy_id` 角色可见性”动态裁剪；L4 工资条强制守住零明文红线；<br>3. **分层记账与写操作异步审批闭环**：只读 MCP 调用写入轻量脱敏表 `mcp_call_audits`（纳入 90 天保留清理）；写操作自动创建 `loop_id = 'astra.mcp'` 专属账本会话（零外部大模型依赖，100% 复用审批中心、Redis 跨副本唤醒、幂等查单与人工对账），触发审批立即返回 `PENDING_APPROVAL`，并提供内置只读 MCP 工具 `astra_approval_status_get` 轮询审批进度与最终回执；配套 `astra-web` 管理后台开关与审计页面 |
 
 ---
 
@@ -65,6 +66,7 @@
 | D11 | 插件与扩展机制 | **代码插件 + 版本化 Skill + 声明式 HTTP 工具** | 研发可按 `AstraPlugin` 模块扩展；管理员可在后台零代码配置新 HRMS HTTP 接口工具与业务 SOP |
 | D12 | 版本控制与锁定 | **不可变版本发布 + 新回合自动平滑升级** | 提示词、工具集、Skill 均带版本号支持回滚；运行中及 `PARKED` 回合锁定原版本，`IDLE` 开启新回合时自动切换至最新发布版 |
 | D13 | 运行基础设施 | **Kubernetes 多副本 + Redis 6.2.20 + 双 Profile 配置** | GaussDB `writer_leases` 租约锁保证单会话单写者 + Redis `6.2.20` Pub/Sub（`StringRedisTemplate`，支持密码与指定 `database`）跨 Pod 广播；`local` / `intranet` 双配置文件一键切换 |
+| D14 | 对外 MCP Server 赋能 | **无状态 Streamable HTTP（`/mcp`）+ 后台工具级开关 + 分层记账 + 写操作异步审批闭环** | 新增 `astra-mcp` 模块并引入 `spring-ai-starter-mcp-server-webmvc`；复用 `X-Rlzy-Id` / `rlzy_id` 免登录身份识别；管理后台按工具粒度勾选允许 MCP 暴露（默认关闭）；只读调用写轻量审计表 `mcp_call_audits`，写操作创建 `loop_id='astra.mcp'` 专属账本会话返回 `PENDING_APPROVAL` 并由内置 `astra_approval_status_get` 轮询回执 |
 
 ---
 
@@ -95,7 +97,8 @@
 | Session Code Generation Pin（进程内多代际 JS 代码并存） | **调整为“配置版本快照回合级锁定 + 新回合自动升级”** | 契合服务端多副本部署：进行中/待审批回合锁定启动时的配置快照，空闲会话开启新回合自动平滑升级至最新版 |
 | 本地守护进程、CLI/TUI、文件锁、SQLite | **替换为 K8s 无状态多副本 + GaussDB + Redis** | GaussDB 数据库租约锁 + Redis Pub/Sub（`StringRedisTemplate`）跨节点实时总线 |
 | 命令行执行（`exec`）、Seatbelt 沙箱、本地文件读写、MHS 硬件协议、Computer Use、语音、Agent 自写代码插件 | **明确舍弃** | 首期聚焦纯粹的企业 HR 业务 API 与知识库场景，消除宿主机执行风险 |
-| MCP 客户端、子 Agent（Subagent）、跨会话长期偏好记忆、Sys1 旁路小模型验证 | **预留 SPI，归入二期** | 首期架构留好扩展口，不阻塞核心 HR 助手交付 |
+| 对外 MCP Server（向外部 Agent 暴露受控 HR 工具） | **v1.4 落地（`astra-mcp` 模块）** | 基于无状态 Streamable HTTP（`POST /mcp`），完整继承 Astra 身份识别、`DataScope`、L4 零明文红线与写操作审批闭环 |
+| MCP 客户端（消费外部第三方 MCP Server）、子 Agent（Subagent）、跨会话长期偏好记忆、Sys1 旁路小模型验证 | **预留 SPI，归入后续阶段** | 留好扩展口，不阻塞核心 HR 助手与对外 MCP 服务交付 |
 
 ---
 
@@ -108,11 +111,13 @@ flowchart TB
   subgraph Client["接入层"]
     HRMS_Portal["自研 HRMS 门户页面"]
     WebUI["Astra Web 工作台 (Vue 3)\n对话台 / 审批中心 / Trace 检视器 / 插件与版本管理后台"]
+    ExtAgent["外部 Agent / 多智能体平台\n(MCP Streamable HTTP 客户端)"]
   end
 
   subgraph K8s["Kubernetes 集群: astra-server 多副本"]
     Auth["RlzyIdentityFilter\n解析 X-Rlzy-Id / rlzy_id + 5min 身份缓存"]
     API["REST Controllers & SseHub\n(Redis Pub/Sub 跨副本推送)"]
+    McpSrv["Astra MCP Server (astra-mcp)\nPOST /mcp 无状态 Streamable HTTP"]
     Runner["SessionRunner\nDB 租约锁 + astra-loop 线程池 + 优雅停机"]
     subgraph Kernel["Astra Core 受控运行时内核"]
       Inbox["Inbox 安全边界入队/出队"]
@@ -141,6 +146,8 @@ flowchart TB
 
   HRMS_Portal -->|"透传 rlzy_id"| WebUI
   WebUI -->|"REST + SSE"| Auth --> API --> Runner --> Kernel
+  ExtAgent -->|"POST /mcp (X-Rlzy-Id)"| Auth --> McpSrv
+  McpSrv -->|"只读校验 & 轻量审计 / 写操作建 MCP 账本会话"| Gate & Runner
   API <--> REDIS
   Runner <--> REDIS
   Kernel --> DB
@@ -169,7 +176,8 @@ hrms-astra (parent pom)
 ├── astra-search-es7        # 制度检索：基于 Spring Data Elasticsearch (ElasticsearchTemplate + compatible-with=7 + Basic Auth) 的 ES 7.x BM25 / Hybrid 双模检索
 ├── astra-hr                # HR 插件包：实现 AstraPlugin，分装档案/考勤假期/薪酬/团队管理子包、DataScope/FieldMask、MockHrmsGateway
 ├── astra-store-db          # 关系库存储（GaussDB 505 A 模式 / openGauss 5.1）：MyBatis + XML Mapper、无外键幂等建表、DB 租约锁、Redis 通知总线、90 天清理
-├── astra-server            # 服务入口：Spring Boot 3.5.9 主程序、RlzyIdentityFilter、会话/审批/插件与版本管理 API、全局异常处理
+├── astra-mcp               # 受控 MCP Server：基于 spring-ai-starter-mcp-server-webmvc 暴露无状态 Streamable HTTP (/mcp)、动态工具目录、分层审计与异步审批查询桥接
+├── astra-server            # 服务入口：Spring Boot 3.5.9 主程序、RlzyIdentityFilter、会话/审批/插件/MCP 与版本管理 API、全局异常处理
 ├── astra-web               # Web 工作台：Vue 3 极简少依赖（纯 JS + 原生 CSS，对话、审批、Trace、插件/提示词版本中心）
 ├── astra-testkit           # 测试套件：内存账本、脚本化假模型、故障注入网关、Loop 与哈希链一致性测试
 └── deploy/helm             # K8s 部署：Helm Chart
@@ -182,7 +190,7 @@ hrms-astra (parent pom)
 ### 4.1 关键依赖版本锁定
 - **JDK**：`17`
 - **Spring Boot**：`3.5.9`
-- **Spring AI BOM**：`1.1.2`（引入 `spring-ai-starter-model-openai`）
+- **Spring AI BOM**：`1.1.2`（`astra-model-springai` 引入 `spring-ai-starter-model-openai`；`astra-mcp` 引入 `spring-ai-starter-mcp-server-webmvc`）
 - **关系型数据库驱动（GaussDB）**：`${gaussdb.jdbc.groupId}:gaussdbjdbc:${gaussdb.jdbc.version}`（父 POM 默认配置公网中央库可用的 `com.huaweicloud.gaussdb:gaussdbjdbc:506.0.0.b058` 连接本地 `enmotech/opengauss-lite:5.1.0`，企业内网可通过 Maven 属性一键切换为私服 `com.huawei.gaussdb:gaussdbjdbc` 505 版本；**彻底移除 `org.postgresql:postgresql` 与 Flyway**）
 - **持久层 ORM**：`org.mybatis.spring.boot:mybatis-spring-boot-starter:3.0.4`（官方原生 MyBatis，`@Mapper` 接口 + `classpath:mapper/*.xml` 分离）
 - **跨副本通知与缓存**：`org.springframework.boot:spring-boot-starter-data-redis`（对接 **Redis `6.2.20`**，本地镜像锁定 `redis:6.2.20-alpine`，支持密码认证与指定 `database` 索引，`StringRedisTemplate` + `RedisMessageListenerContainer`）
@@ -210,6 +218,27 @@ hrms-astra (parent pom)
    - 用户在 Web 页面点击模型切换按钮后，所选 `modelProvider` 随消息入队 `inbox`；
    - **模型档位优先覆盖规则**：在 `NEXT_TURN` 开启新回合（`turn/start`）时，内核按所选 `modelProvider`（未显式指定时取服务端 `default-provider`）解析对应的模型档位配置，**直接使用该模型档位配置文件中声明的 `model` 与 `streamingEnabled` 覆盖 `AgentRevision.primaryModel`**（无需管理员到后台逐个修改并重新发布预置 Agent 版本；仅在纯内存单测未配置多模型档位注册表时回退使用 `AgentRevision` 自带的 `model`）；
    - **同一回合的多步工具循环及 `PARKED` 审批挂起恢复（`approval-resume`）期间严格沿用本回合锁定的 `{modelProvider, model}`**，回合完结回到 `IDLE` 后下一回合即可平滑切换至新选模型；`request/header` 与 `cost/ledger` 记录真实调用的 `modelProvider` 与 `model`，`cost_daily` 按真实调用的 `model` 汇总。
+
+### 4.3 Spring AI MCP Server 接入边界与动态受控架构（v1.4 新增）
+
+1. **模块单向依赖与协议模式固定**：
+   - 新增独立子模块 `astra-mcp`（包名 `com.company.hrms.astra.mcp`），仅在 `astra-mcp/pom.xml` 引入 `org.springframework.ai:spring-ai-starter-mcp-server-webmvc`（版本由父 POM `spring-ai-bom:1.1.2` 统一纳管），由 `astra-server` 依赖装配；`astra-protocol`、`astra-spi`、`astra-ledger`、`astra-core` **严禁**引入任何 Spring AI 或 MCP SDK 依赖；
+   - 统一采用 **无状态 Streamable HTTP** 协议（`spring.ai.mcp.server.protocol: STATELESS`，默认暴露 `POST /mcp`），不在进程内存维护有状态 SSE 会话，天然适配 Kubernetes 多副本无粘性负载均衡。
+2. **`rlzy_id` 免登录身份复用与传输上下文透传**：
+   - 扩展 `RlzyIdentityFilter` 使其同时拦截 `/api/v1/**` 与 MCP 端点路径（默认 `/mcp` 及 `/mcp/**`），完全复用现有的 `X-Rlzy-Id` 请求头 / `rlzy_id` 参数免登录解析、5 分钟身份目录缓存与 `X-Trace-Id` 生成；缺少或无法解析有效 `rlzy_id` 时在 Filter 层直接返回 `401 Unauthorized`（`E_FORBIDDEN`）；
+   - 通过 `McpTransportContextExtractor<ServerRequest>`（或基于底层 `WebMvcStatelessServerTransport` 的请求上下文绑定）将 Filter 已解析的 `Identity(actor, dataScope)` 与 `traceId` 注入每次 MCP 请求的 `McpTransportContext`，**严禁**依赖跨线程不安全的全局静态变量存储请求身份。
+3. **动态工具目录裁剪（绕开静态全局注册表限制）**：
+   - 由于 Spring AI 默认 `@McpTool` / 静态 `ToolCallback` 注册表是全局共享的，无法按每个请求的 `rlzy_id` 角色实时裁剪 `tools/list`，也无法零延迟响应后台开关与声明式 HTTP 工具热发布——`astra-mcp` 须基于 `spring-ai-starter-mcp-server-webmvc` 底层提供的 `WebMvcStatelessServerTransport` + 官方 `io.modelcontextprotocol.sdk`（`McpStatelessServerHandler` / `McpSchema`）构建动态工具路由层；
+   - 每次收到 `tools/list` 时，实时合并“已启用内置 `AstraPlugin` 代码工具 + 已启用且已发布的声明式 HTTP 工具（`active_revision`）”并与 `mcp_tool_exposures(enabled = true)` 取交集，再按当前请求 `Actor.roles()` 过滤 `ToolMeta.requiredRoles`（对 `outward` 写工具同时复核存在可用审批兜底规则）；
+   - 当当前员工存在任一可见的已暴露 MCP 写工具（或本人名下存在 MCP 发起的审批单）时，自动向其额外披露内置只读状态查询工具 **`astra_approval_status_get`**（用于轮询异步审批与最终业务回执，无需管理员单独勾选开关）。
+4. **分层执行、L4 零明文守卫与零外部 LLM 的写操作审批闭环**：
+   - **只读工具（`readOnly == true`，含内置与声明式 HTTP 只读工具）**：先复核该工具当前已开启 MCP 暴露且角色可见，执行入参 JSON Schema 校验、`DataScope` 校验、`32KB` 输出体积截断；若为 **L4 机密工具（如 `hr_payslip`）**，严格复用 `ToolDef` 的 `confidentialHandler` 铁律——**仅向外部 Agent 返回固定安全摘要与工作台查看引导，绝不解密或返回 `uiDetails` 中的任何薪资金额数字**；调用结束后写入轻量脱敏表 `mcp_call_audits`（不创建 `sessions` 空会话）；
+   - **受控写工具（`readOnly == false`）**：
+     - 先在预检层校验工具已开启 MCP 暴露、角色可见、入参符合 JSON Schema 及目标人员/部门满足 `DataScope`（不满足时直接拒绝并记入 `mcp_call_audits`，不创建脏会话、不产生 `effect/intent`）；
+     - 预检通过后，自动创建一个 `loop_id = 'astra.mcp'` 的专属账本会话（标题带 `[MCP]` 前缀，绑定冻结了该工具当前精确版本快照的受控内部修订；普通 Web 对话左侧历史列表 `listOwned` 过滤仅展示 `loop_id = 'astra.default'` 以免刷屏，但本人仍可通过审批单跳链或会话详情/Trace 查看完整哈希链审计）；
+     - **`loop_id = 'astra.mcp'` 确定性无模型推进**：`SessionRuntimeFactory` 识别 `loop_id == 'astra.mcp'` 时装配本地确定性 `McpBridgeModelAdapter`（**零远程 DeepSeek / `xzAiGateway` 调用、零 `cost_daily` Token 计费污染**）——首步确定性产出本次请求的单个 `ModelToolCall`，交由内核标准 `ToolBatchRunner` + `ToolGate` + `DecisionService` 命中审批组落账 `decision/state(PENDING)` 并进入 `PARKED`，立即向外部 Agent 返回结构化 JSON：`{status: "PENDING_APPROVAL", approvalId, sessionKey, toolName, summary, approvalPath, expiresAt}`，同时在 `mcp_call_audits` 记录关联的 `session_key`；
+     - **审批唤醒与续跑**：审批组成员在现有 Web 审批中心点击“同意/驳回”后，完全复用现有 `ApprovalController` + Redis Pub/Sub `SessionRunner.wake(sessionKey)` 跨副本抢占租约续跑——同意则经 `EffectRuntime` 执行写工具（自动享受 `effect/intent`、`Idempotency-Key`、超时原键查单、`UncertainEffectFence` 与管理员人工对账），下一步由 `McpBridgeModelAdapter` 直接以 `STOP` 闭合 `turn/end`（回到 `IDLE`）；
+   - **内置审批状态轮询工具（`astra_approval_status_get`）**：接收 `approvalId`（`decisionId`）或 `sessionKey`，**强制校验会话 `owner_rlzy_id` 必须等于当前请求 `actor.rlzyId`**（严禁跨人窥探他人审批单与回执），从账本折叠投影返回最新状态：`PENDING_APPROVAL` / `APPROVED_RUNNING` / `COMPLETED`（附脱敏后的工具执行业务回执）/ `REJECTED`（附驳回状态）/ `EXPIRED` / `UNCERTAIN_RECONCILIATION`（等待管理员人工对账） / `FAILED`。
 
 ---
 
@@ -490,7 +519,7 @@ sequenceDiagram
    - **零 PG 高版本专属语法**：**严禁**使用 `INSERT ... ON CONFLICT`、`WITH ... AS MATERIALIZED`、`FOR UPDATE ... SKIP LOCKED`、`PG_NOTIFY`、`LISTEN` 及 PG 11+ 内置 `SHA256()` 函数；幂等写入与更新统一在事务/锁保护下使用标准 `UPDATE` + `INSERT`（或预查幂等）实现。
    - **用量实时汇总替代数据库复杂视图**：原依赖 JSONB 正则提取的 `astra_usage_ledger_entries` 视图彻底移除，`cost_daily` 由应用层在追加 `turn/start`（非 `approval-resume`）与 `cost/ledger` 事件的**同一个数据库事务**内直接按上海时区业务日（`'YYYY-MM-DD'`）执行标准 `UPDATE`（若影响行数为 0 则 `INSERT`，并发唯一键冲突回退 `UPDATE`）原子累加。
 
-### 11.2 核心数据库表结构（`astra-schema.sql`，21 张表，零外键）
+### 11.2 核心数据库表结构（`astra-schema.sql`，23 张表，零外键）
 
 ```sql
 -- ============================================================
@@ -788,13 +817,41 @@ CREATE TABLE IF NOT EXISTS shedlock (
     locked_at  TIMESTAMPTZ  NOT NULL,
     locked_by  VARCHAR(255) NOT NULL
 );
+
+-- ============================================================
+-- 5. 受控 MCP Server 工具暴露开关与调用审计（v1.4 新增，无物理外键）
+-- ============================================================
+CREATE TABLE IF NOT EXISTS mcp_tool_exposures (
+    tool_name  VARCHAR(64)  PRIMARY KEY,
+    enabled    BOOLEAN      NOT NULL DEFAULT FALSE,
+    updated_by VARCHAR(64)  NOT NULL,
+    updated_at TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS mcp_call_audits (
+    id          BIGSERIAL    PRIMARY KEY,
+    trace_id    VARCHAR(64)  NOT NULL,
+    rlzy_id     VARCHAR(64)  NOT NULL,
+    dept_id     VARCHAR(64),
+    tool_name   VARCHAR(64)  NOT NULL,
+    read_only   BOOLEAN      NOT NULL,
+    outcome     VARCHAR(32)  NOT NULL,                           -- SUCCESS | REJECTED | PARKED | FAILED
+    error_code  VARCHAR(64),
+    session_key VARCHAR(64),                                     -- 写操作进入账本会话时记录关联 session_key
+    decision_id VARCHAR(64),                                     -- 触发审批挂起时记录关联 decision_id
+    duration_ms BIGINT       NOT NULL DEFAULT 0,
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_mcp_audits_created ON mcp_call_audits (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_mcp_audits_actor   ON mcp_call_audits (rlzy_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_mcp_audits_tool    ON mcp_call_audits (tool_name, created_at DESC);
 ```
 
 *(注：`mock-hrms-schema.sql` 中的 8 张 `mock_hrms_*` 表同样移除全部 `REFERENCES` 外键，`start_date / end_date / work_date / pay_month` 统一改为 `VARCHAR(10)`，`arguments` 改为 `TEXT`。)*
 
 ### 11.3 3 个月（90 天）保留期清理规则（应用层显式事务级联）
-- 每日凌晨 `02:15`（`ShedLock` 互斥）按批锁定已静止且超过 90 天未活动的 `sessions`，**在同一个数据库事务内由 MyBatis 显式依次删除子表记录**（`writer_leases` -> `inbox_commands` -> `decisions_index` -> `registers` -> `events`），最后删除 `sessions` 主表行（不依赖数据库物理级联删除）；同时回收 `last_seen_at` 超过 90 天且无活跃会话引用的 `content_blobs` 及超 90 天的 `audit_logs`；
-- **配置与版本资产永久保留**：`agents / agent_revisions`、`skills / skill_revisions`、`declarative_tools / declarative_tool_revisions`、`policy_documents`、`approval_groups / rules` 以及部门级脱敏汇总表 `cost_daily` 不受 90 天会话清理影响。
+- 每日凌晨 `02:15`（`ShedLock` 互斥）按批锁定已静止且超过 90 天未活动的 `sessions`（含普通对话会话与已完结的 `loop_id = 'astra.mcp'` 会话），**在同一个数据库事务内由 MyBatis 显式依次删除子表记录**（`writer_leases` -> `inbox_commands` -> `decisions_index` -> `registers` -> `events`），最后删除 `sessions` 主表行（不依赖数据库物理级联删除）；同时回收 `last_seen_at` 超过 90 天且无活跃会话引用的 `content_blobs`、超 90 天的 `audit_logs` 以及超 90 天的 `mcp_call_audits`；
+- **配置与版本资产永久保留**：`agents / agent_revisions`、`skills / skill_revisions`、`declarative_tools / declarative_tool_revisions`、`mcp_tool_exposures`、`policy_documents`、`approval_groups / rules` 以及部门级脱敏汇总表 `cost_daily` 不受 90 天会话清理影响。
 
 ---
 
@@ -821,6 +878,32 @@ CREATE TABLE IF NOT EXISTS shedlock (
 | **Skill 技能库** | `GET/POST /api/v1/admin/skills`<br>`PUT /api/v1/admin/skills/{id}/draft`<br>`POST /api/v1/admin/skills/{id}/publish`<br>`POST /api/v1/admin/skills/{id}/rollback` | 编写业务 SOP 技能草稿、发布新版本、查看历史版本 Diff、一键回滚 |
 | **Agent 与提示词版本** | `GET/POST /api/v1/admin/agents`<br>`PUT /api/v1/admin/agents/{id}/draft`（支持 `expectedUpdatedAt` 防多人编辑冲突）<br>`POST /api/v1/admin/agents/{id}/preview-prompt`（实时预览拼接后的分段提示词与工具表）<br>`POST /api/v1/admin/agents/{id}/publish`（冻结生成新 `AgentRevision`）<br>`GET /api/v1/admin/agents/{id}/revisions` & `/diff?from=2&to=3`<br>`POST /api/v1/admin/agents/{id}/rollback`（切换 `active_revision` 指针） | 完整的 Agent 提示词与工具集草稿保存、分段预览、发布上线、版本历史对比与秒级回滚 |
 | **审批组/制度/对账** | `/api/v1/admin/approval-groups`、`/approval-rules`、`/policy-documents`、`/reconcile/{decisionId}`、`/usage`、`/audit` | 审批组配置、ES7 制度上传与重索引、未知结果人工对账、审计与统计 |
+| **MCP 对外赋能管理（v1.4）** | `GET /api/v1/admin/mcp/tools`<br>`PUT /api/v1/admin/mcp/tools/{toolName}/exposure`<br>`GET /api/v1/admin/mcp/audits` | 查看全部可暴露工具（内置 + 声明式 HTTP）及其风险/敏感度元数据与当前 MCP 开关；按工具切换允许 MCP 暴露（写工具启用时同事务校验审批兜底规则覆盖并记 `audit_logs`）；分页筛选查询脱敏 MCP 调用审计记录 |
+
+### 12.3 MCP Server 对外协议契约（v1.4 新增）
+
+- **协议端点与认证**：
+  - 端点：`POST /mcp`（无状态 Streamable HTTP，JSON-RPC 2.0，支持 `application/json` 响应）；
+  - 身份传递：调用方在 HTTP Header 携带 `X-Rlzy-Id: <rlzy_id>`（或 Query `?rlzy_id=<rlzy_id>`），由 `RlzyIdentityFilter` 统一校验并绑定可信 `Actor` 与 `DataScope`；未携带或身份无效直接返回 HTTP `401`（`E_FORBIDDEN`）。
+- **支持的 MCP 方法**：
+  1. `initialize` / `notifications/initialized` / `ping`：遵循 MCP Streamable HTTP 规范返回服务名 `hrms-astra`、版本及 `tools` capability；
+  2. `tools/list`：动态返回当前已开启 MCP 暴露（`mcp_tool_exposures.enabled = true`）、底层插件/声明式工具已启用、且当前 `rlzy_id` 角色满足 `requiredRoles` 的工具列表（含完整 JSON Schema 与描述），并在存在可见写工具或本人历史 MCP 审批单时附带 `astra_approval_status_get`；
+  3. `tools/call`：
+     - **只读工具成功**：返回 `CallToolResult(isError = false, content = [TextContent(jsonOrText)])`（超 `32KB` 自动截断；L4 工资条仅返回固定安全摘要与在 Astra Web 工作台解锁查看的提示，**严禁包含任何具体金额**）；
+     - **写工具命中审批挂起**：返回 `CallToolResult(isError = false, content = [TextContent(json)])`，JSON 结构固定包含：
+       ```json
+       {
+         "status": "PENDING_APPROVAL",
+         "approvalId": "dec_...",
+         "sessionKey": "ses_...",
+         "toolName": "hr_leave_apply",
+         "summary": "【请假申请】...",
+         "approvalPath": "/#/approvals",
+         "expiresAt": "2026-12-17T..."
+       }
+       ```
+     - **审批状态与回执查询（`astra_approval_status_get`）**：入参 `{ "approvalId": "dec_..." }`（或 `{ "sessionKey": "ses_..." }`），校验会话 `owner_rlzy_id == actor.rlzyId` 后返回 `{ "status": "PENDING_APPROVAL" | "APPROVED_RUNNING" | "COMPLETED" | "REJECTED" | "EXPIRED" | "UNCERTAIN_RECONCILIATION" | "FAILED", "approvalId": "...", "sessionKey": "...", "toolName": "...", "receipt": { ... } }`；
+     - **权限/参数/围栏/未暴露拦截**：业务校验拒绝（工具未开启 MCP 暴露、角色无权、`E_DATA_SCOPE`、JSON Schema 不合法、`E_VERIFICATION_REQUIRED` 未知围栏拦截等）统一返回结构化错误 `CallToolResult(isError = true, content = [TextContent("...")])` 并在 `mcp_call_audits` 记录 `REJECTED` 与 `errorCode`（日志与响应均严格脱敏）。
 
 ---
 
@@ -836,6 +919,7 @@ CREATE TABLE IF NOT EXISTS shedlock (
 4. **管理后台（新增“插件与版本中心”）**：
    - **Agent 编排与版本发布台**：左侧编辑角色提示词、勾选可调用的代码工具/声明式工具、绑定 Skill，右侧实时预览完整分段提示词；顶部提供“保存草稿”、“发布新版本（填 Changelog）”、“历史版本 Diff 与一键回滚”按钮；
    - **插件与工具工厂**：代码插件开关页 + **可视化声明式 HTTP 工具配置器**（表单配置路径模板、JSON Schema、响应提取与审批摘要模板）+ **Skill 编辑器**；
+   - **MCP 对外暴露与审计中心（v1.4 新增）**：统一列出所有内置插件工具与已发布声明式 HTTP 工具，展示来源、读写属性、敏感级别（对写工具标注“需走审批组异步确认”、对 L4 工具标注“仅返回安全摘要，零金额明文”）及“允许 MCP 暴露”开关；下方提供脱敏 MCP 调用审计筛选列表（支持按 `rlzy_id`、工具名、结果状态检索，写操作可直接关联查看对应审批单/会话状态）；
    - **审批组管理 / HR 制度库（ES7）/ 异常对账与审计看板**。
 
 ---
@@ -859,6 +943,9 @@ CREATE TABLE IF NOT EXISTS shedlock (
 | 大模型连续胡乱传错写工具参数 | 第 2 次 Schema 校验失败后触发 `tool-argument-recovery` 本回合粘性禁用该写工具，保护下游 HRMS |
 | 大模型陷入重复查同一接口死循环 / 把工具当文本输出 | `repeat-reminder` 自动注入打断提示；`VerifierT0` 捕获格式偏离自动触发 1 次内部修正 |
 | 历史账本记录被数据库直连篡改 | `astra-ledger-jcs-sha256-v1` 哈希链断裂，抛 `E_LEDGER_INTEGRITY`，会话置为 `FAULTED` 只读锁定 |
+| 外部 Agent 通过 MCP 调用未开启暴露开关或超出 `rlzy_id` 角色/`DataScope` 的工具 | `tools/list` 不披露该工具；强行 `tools/call` 在产生任何 `effect/intent` 或脏会话前直接拦截返回 `isError=true` 并记 `mcp_call_audits(REJECTED)` |
+| 外部 Agent 通过 MCP 调用写工具触发审批、跨副本唤醒或下游超时 | 创建 `loop_id='astra.mcp'` 专属账本会话（不调用外部大模型）立即返回 `PENDING_APPROVAL`；审批通过后任意存活 Pod 经 Redis 唤醒执行写工具，超时自动走原幂等键查单与 `UncertainEffectFence` 对账；仅申请人本人可通过 `astra_approval_status_get` 查到最终状态与脱敏回执 |
+| 管理员尝试为无审批兜底规则的写工具开启 MCP 暴露，或删除已被开启 MCP 暴露写工具依赖的兜底审批规则 | 在同一审批配置互斥锁事务内拒绝变更并提示受影响的 MCP 写工具，杜绝写操作无审批裸奔 |
 
 ---
 
@@ -871,6 +958,9 @@ CREATE TABLE IF NOT EXISTS shedlock (
 | **M2：审批组、受控写操作与跨副本恢复** | 第 5–6 周 | 后台审批组/规则引擎、请假与补卡写工具、`PARKED` 挂起与跨 Pod Redis Pub/Sub 唤醒、幂等查单与人工对账 |
 | **M3：Web 工作台（含插件与版本中心）与 K8s** | 第 7–8 周 | `astra-web`（对话、审批台、带分段 Prompt Diff 的 Trace 视图、Agent/Skill/声明式工具版本发布与回滚后台）、90 天清理、Helm Chart |
 | **M4：自研 HRMS 真实接口适配与部门试点** | 第 9–10 周 | 贵方实现 `HttpHrmsGateway`（或直接用后台声明式 HTTP 工具挂载新接口）、导入正式制度文档、种子部门（员工自助 + 请假/补卡）灰度上线 |
+| **M5：企业内网基础设施全面适配重构** | 第 11 周 | `astra-store-db` 适配集中式 GaussDB 505（`A` 模式，零物理外键、去 Flyway）、Redis Pub/Sub 跨副本广播、Spring `ElasticsearchTemplate`（`compatible-with=7`） |
+| **M6：双配置切换、无 Embedding BM25 与双模型网关热切** | 第 12 周 | Redis `6.2.20`、`local` / `intranet` 双 Profile、ES7 纯原生增强 `bm25` 模式、行内 `xzAiGateway` 协议适配（独立 SSL 跳过）与前端模型热切 |
+| **M7：受控 MCP Server 对外赋能（v1.4）** | 第 13 周 | `astra-mcp` 模块（`spring-ai-starter-mcp-server-webmvc` 无状态 Streamable HTTP `POST /mcp`）、后台工具级 MCP 暴露开关、分层审计记账、写操作异步审批挂起与 `astra_approval_status_get` 轮询闭环、`astra-web` 管理后台 MCP 面板 |
 
 ---
 
@@ -887,6 +977,16 @@ spring:
     name: hrms-astra
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:local}
+  ai:
+    mcp:
+      server:
+        enabled: ${ASTRA_MCP_ENABLED:true}
+        name: hrms-astra
+        version: 1.4.0
+        protocol: STATELESS
+        type: SYNC
+        streamable-http:
+          mcp-endpoint: ${ASTRA_MCP_ENDPOINT:/mcp}
 
 mybatis:
   mapper-locations: classpath*:mapper/*.xml
@@ -895,6 +995,9 @@ mybatis:
 
 astra:
   pod-name: ${ASTRA_POD_NAME:${HOSTNAME:local-node-1}}
+  mcp:
+    enabled: ${ASTRA_MCP_ENABLED:true}
+    endpoint: ${ASTRA_MCP_ENDPOINT:/mcp}
   identity:
     header-name: X-Rlzy-Id
     param-name: rlzy_id

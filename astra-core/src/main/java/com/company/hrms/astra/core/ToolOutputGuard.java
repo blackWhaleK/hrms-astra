@@ -6,7 +6,8 @@ import com.company.hrms.astra.spi.tool.ToolMeta;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Pattern;
 
-final class ToolOutputGuard {
+/** 无状态输出守卫，供对话和外部调用共用同一 UTF-8 字节上限与不可信信封。 */
+public final class ToolOutputGuard {
     private static final Pattern CONTROL = Pattern.compile(
             "(?im)^[\\t ]*(?:\\[(?:system|assistant|developer|tool|repeat reminder)\\]|(?:system|assistant|developer|tool)\\s*:)");
     private static final String TRUNCATED = "…[truncated]";
@@ -14,7 +15,7 @@ final class ToolOutputGuard {
     private ToolOutputGuard() {
     }
 
-    static String render(String toolName, String text, Trust trust, String reminder) {
+    public static String render(String toolName, String text, Trust trust, String reminder) {
         String start = trust == Trust.UNTRUSTED ? "<untrusted_tool_data tool=\"" + toolName + "\">\n" : "";
         String end = trust == Trust.UNTRUSTED ? "\n</untrusted_tool_data>" : "";
         String body = trust == Trust.UNTRUSTED ? sanitize(text) : text;

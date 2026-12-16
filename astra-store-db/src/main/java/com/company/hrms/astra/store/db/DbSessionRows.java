@@ -30,7 +30,8 @@ final class DbSessionRows {
         var agent = start.data().path("agentId");
         DbValues.require(EventTypes.SESSION_START.equals(start.type()) && agent.isTextual()
                 && !agent.textValue().isBlank(), "GaussDB 会话首事件缺少 agentId");
-        mapper.create(start, agent.textValue(), NO_PINNED_REVISION, start.data().path("title").textValue());
+        mapper.create(start, agent.textValue(), NO_PINNED_REVISION, start.data().path("title").textValue(),
+                start.data().path("loopId").asText("astra.default"));
     }
 
     void advance(SessionRow previous, PreparedAppend prepared) {
