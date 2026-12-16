@@ -77,7 +77,7 @@ public final class RoutingModelAdapter implements ModelAdapter, ModelProviderCat
         }
 
         private ModelAdapter openAi(Binder binder, String prefix) {
-            // 每个档位独享端点和凭据。避免 OpenAI、向量网关和行内客户端互相继承认证配置。
+            // 每个档位独享端点和凭据。避免 OpenAI、向量网关和公司内客户端互相继承认证配置。
             var api = OpenAiApi.builder().baseUrl(binder.bind(prefix + ".base-url", String.class).get())
                     .apiKey(binder.bind(prefix + ".api-key", String.class).get())
                     .completionsPath(binder.bind(prefix + ".completions-path", String.class).orElse("/v1/chat/completions"))

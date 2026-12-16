@@ -15,7 +15,7 @@
 | v1.0 | 收敛 `rlzy_id` 免登录直传模型、补齐完整 SQL DDL、K8s 跨副本 SSE 推送、L4 薪酬加密隔离与试点方案 |
 | v1.1 | 1. **新增三阶双层插件体系**：`AstraPlugin` 代码插件包 + 版本化 `Skill` 技能包 + **后台零代码声明式 HTTP API 工具**；<br>2. **新增全链路版本控制与“回合级锁定、新回合升级”机制**；<br>3. **二次核对 `agnes-harness` 源码补齐 7 项关键机制**：`op.state` 程序计数器、`inbox` 安全边界消息入队、`uncertain-effect-fence`、`verifierT0`、写工具参数错误粘性熔断、连续重复调用提醒、分段式 System Prompt 组装与单步推理请求留痕 |
 | v1.2 | 1. **GaussDB 505（集中式 `A` 模式）深度适配**：存储模块重命名为 `astra-store-db`，使用华为 `gaussdbjdbc` 驱动（本地采用 `enmotech/opengauss-lite:5.1.0` `A` 模式镜像）；移除 Flyway，改为幂等基线 SQL 脚本与 `astra.db.init-schema` 开关；**全库严禁物理外键（移除全部 `REFERENCES` 与 `ON DELETE CASCADE`）**；彻底消除 `ON CONFLICT`、`JSONB` 运算符、PG 数组、`A` 模式空串转 `NULL` 及 `DATE` 带时分秒等方言隐患；<br>2. **Redis 跨副本实时广播**：移除 PG `LISTEN/NOTIFY`，改用内网标配 `spring-boot-starter-data-redis`（`StringRedisTemplate` + `RedisMessageListenerContainer`）实现跨 Pod SSE 推送与审批唤醒；<br>3. **Spring Data Elasticsearch Template 统一调用**：`astra-search-es7` 改用官方 `spring-boot-starter-data-elasticsearch` 的 `ElasticsearchOperations` / `ElasticsearchTemplate`（配置 `compatible-with=7` 协议头兼容内网 ES 7.x） |
-| v1.3 | 1. **Redis 版本对齐 `6.2.20` 与双环境配置切换**：本地 Compose 锁定 `redis:6.2.20-alpine`；建立 `application-local.yml`（本地调试）与 `application-intranet.yml`（公司内网 GaussDB `xxx.x.x.xx:8000` / ES `xxx.x.x.xx:9200` Basic Auth / Redis `xxx.x.x.xx:6379` `db=11`）双 Profile 一键切换机制；<br>2. **无 Embedding 接口下的 ES 7.x 原生增强 BM25 模式**：新增 `astra.es7.retrieval-mode: bm25 \| hybrid`，内网默认 `bm25` 模式彻底解耦远程 Embedding 接口依赖，依靠“大模型检索词改写 + ES 7 权限前置过滤 + 多字段权重 BM25 与 `match_phrase` 短语加权”直接完成制度检索，后续开通 Embedding 可一键切回 `hybrid`；<br>3. **行内智能网关（`xzAiGateway` V1.6）接入与双模型页面热切**：支持 `/xzgateway/api/v1/chat` 协议、15 个行内公共请求头、独立 `HttpClient` SSL 证书校验跳过，并与外网 DeepSeek 模型共管于多模型注册表，支持 Web 页面一键切换（回合级锁定，新回合生效） |
+| v1.3 | 1. **Redis 版本对齐 `6.2.20` 与双环境配置切换**：本地 Compose 锁定 `redis:6.2.20-alpine`；建立 `application-local.yml`（本地调试）与 `application-intranet.yml`（公司内网 GaussDB `xxx.x.x.xx:8000` / ES `xxx.x.x.xx:9200` Basic Auth / Redis `xxx.x.x.xx:6379` `db=11`）双 Profile 一键切换机制；<br>2. **无 Embedding 接口下的 ES 7.x 原生增强 BM25 模式**：新增 `astra.es7.retrieval-mode: bm25 \| hybrid`，内网默认 `bm25` 模式彻底解耦远程 Embedding 接口依赖，依靠“大模型检索词改写 + ES 7 权限前置过滤 + 多字段权重 BM25 与 `match_phrase` 短语加权”直接完成制度检索，后续开通 Embedding 可一键切回 `hybrid`；<br>3. **公司内智能网关（`xzAiGateway` V1.6）接入与双模型页面热切**：支持 `/xzgateway/api/v1/chat` 协议、15 个公司内公共请求头、独立 `HttpClient` SSL 证书校验跳过，并与外网 DeepSeek 模型共管于多模型注册表，支持 Web 页面一键切换（回合级锁定，新回合生效） |
 | **v1.4（当前）** | 1. **新增 `astra-mcp` 受控 MCP Server 模块**：引入 Spring AI 官方 `spring-ai-starter-mcp-server-webmvc`，对外暴露无状态 Streamable HTTP 统一端点 `POST /mcp`（天然适配 K8s 多副本无粘性部署），复用 `X-Rlzy-Id` / `rlzy_id` 免登录身份识别；<br>2. **管理后台按工具粒度 MCP 暴露开关与动态发现**：新增 `mcp_tool_exposures` 表，管理员可按需勾选允许 MCP 暴露的工具（覆盖内置插件工具与已发布声明式 HTTP 工具，默认全部关闭），`tools/list` 按“已启用 MCP 暴露 + 当前 `rlzy_id` 角色可见性”动态裁剪；L4 工资条强制守住零明文红线；<br>3. **分层记账与写操作异步审批闭环**：只读 MCP 调用写入轻量脱敏表 `mcp_call_audits`（纳入 90 天保留清理）；写操作自动创建 `loop_id = 'astra.mcp'` 专属账本会话（零外部大模型依赖，100% 复用审批中心、Redis 跨副本唤醒、幂等查单与人工对账），触发审批立即返回 `PENDING_APPROVAL`，并提供内置只读 MCP 工具 `astra_approval_status_get` 轮询审批进度与最终回执；配套 `astra-web` 管理后台开关与审计页面 |
 
 ---
@@ -54,7 +54,7 @@
 | 编号 | 决策维度 | 最终结论 | 架构落地方式 |
 | --- | --- | --- | --- |
 | D1 | 关系型数据库 | **GaussDB 505（集中式，`A` 兼容模式）** | 本地调试使用 `enmotech/opengauss-lite:5.1.0`（`A` 模式）；禁用物理外键、禁用 Flyway、禁用 PG 高版本专属方言，承载事件账本、寄存器投影、分布式会话租约、版本快照、审批组与 Mock HRMS 数据 |
-| D2 | 大模型与向量网关 | **双轨模型网关可热切**（DeepSeek OpenAI 协议 + 行内 `xzAiGateway` 协议） | 外网调试走 Spring AI `OpenAiChatModel`（DeepSeek）；内网走 `XzGatewayModelAdapter`（`/xzgateway/api/v1/chat` + 15 个公共头 + 独立 SSL 证书跳过）；支持前端页面切换按钮与回合级锁定 |
+| D2 | 大模型与向量网关 | **双轨模型网关可热切**（DeepSeek OpenAI 协议 + 公司内 `xzAiGateway` 协议） | 外网调试走 Spring AI `OpenAiChatModel`（DeepSeek）；内网走 `XzGatewayModelAdapter`（`/xzgateway/api/v1/chat` + 15 个公共头 + 独立 SSL 证书跳过）；支持前端页面切换按钮与回合级锁定 |
 | D3 | 工具执行边界 | **首期仅接业务 API** | 不设本地 Shell/容器沙箱/本地文件工具；支持 Java 代码工具与后台声明式 HTTP API 工具 |
 | D4 | 审批机制 | **指定审批组，由管理后台配置** | 后台维护审批组（成员存 `rlzy_id`）及优先级路由规则，写操作挂起等待组内成员或签 |
 | D5 | 目标业务系统 | **自研 HRMS**（先模拟数据开发，后续适配） | 抽象 `HrmsGateway` SPI；内置持久化 `MockHrmsGateway`，预留 `HttpHrmsGateway` |
@@ -172,7 +172,7 @@ hrms-astra (parent pom)
 ├── astra-core              # 运行时内核：SessionRunner、InboxManager、EffectRuntime、UncertainEffectFence、ToolGate、
 │                           #             PromptComposer、RevisionPinResolver、DeclarativeHttpToolExecutor、VerifierT0、Compaction
 ├── astra-loop-default      # 默认循环：基于 LoopContext 与 op.state 的可恢复五阶段 ReAct 驱动
-├── astra-model-springai    # 模型适配：多模型路由（RoutingModelAdapter）、Spring AI OpenAiChatModel（DeepSeek）+ 行内 XzGatewayModelAdapter（独立 SSL 跳过）
+├── astra-model-springai    # 模型适配：多模型路由（RoutingModelAdapter）、Spring AI OpenAiChatModel（DeepSeek）+ 公司内 XzGatewayModelAdapter（独立 SSL 跳过）
 ├── astra-search-es7        # 制度检索：基于 Spring Data Elasticsearch (ElasticsearchTemplate + compatible-with=7 + Basic Auth) 的 ES 7.x BM25 / Hybrid 双模检索
 ├── astra-hr                # HR 插件包：实现 AstraPlugin，分装档案/考勤假期/薪酬/团队管理子包、DataScope/FieldMask、MockHrmsGateway
 ├── astra-store-db          # 关系库存储（GaussDB 505 A 模式 / openGauss 5.1）：MyBatis + XML Mapper、无外键幂等建表、DB 租约锁、Redis 通知总线、90 天清理
@@ -203,13 +203,13 @@ hrms-astra (parent pom)
 2. **只传 Schema 不传执行体**：传给 `OpenAiChatOptions.toolCallbacks(...)` 的包装对象仅用于向大模型序列化 JSON Schema，其 `call()` 方法直接抛防御性异常，所有工具调用提议统一交由 Astra `Core` 的 `ToolGate` 调度；
 3. **流式降级开关**：支持按 Agent 或模型档位配置 `streamingEnabled: true | false`，应对部分内网网关流式分片拼接 `tool_calls` 不规范的情况；
 4. **账本即唯一上下文**：不使用 Spring AI 的 `ChatMemory` 或 `QuestionAnswerAdvisor`，所有对话历史与制度检索均作为显式账本事件记录与投影；
-5. **行内智能平台网关（`xzAiGateway` V1.6）协议适配与独立 SSL 证书跳过（v1.3 新增）**：
+5. **公司内智能平台网关（`xzAiGateway` V1.6）协议适配与独立 SSL 证书跳过（v1.3 新增）**：
    - **多模型路由注册表（`RoutingModelAdapter`）**：统一在 `astra.llm.providers` 下纳管 `deepseek`（`protocol: openai`，走 `SpringAiModelAdapter`）与 `intranet`（`protocol: xz-gateway`，走基于 JDK 17 `HttpClient` 的 `XzGatewayModelAdapter`），默认激活项由 `astra.llm.default-provider` 指定；
-   - **网关地址与隔离级 SSL 证书跳过**：`XzGatewayModelAdapter` 请求固定发往 `POST {base-url}{chat-path}`（默认 `/xzgateway/api/v1/chat`）。当 `ssl-skip-verify: true` 时，**仅在构建该适配器私有的 `java.net.http.HttpClient` 时注入信任行内自签证书的 `SSLContext` 并按需关闭主机名校验**——**严禁调用 `SSLContext.setDefault(...)` 修改 JVM 全局 TLS 上下文**，确保外网 `deepseek` 等标准 HTTPS 调用依然执行严格证书校验；
-   - **15 项行内公共请求报文头动态注入（严格对齐《智能平台大模型应用服务接入手册 V1.6》§3.1.1）**：
+   - **网关地址与隔离级 SSL 证书跳过**：`XzGatewayModelAdapter` 请求固定发往 `POST {base-url}{chat-path}`（默认 `/xzgateway/api/v1/chat`）。当 `ssl-skip-verify: true` 时，**仅在构建该适配器私有的 `java.net.http.HttpClient` 时注入信任公司内自签证书的 `SSLContext` 并按需关闭主机名校验**——**严禁调用 `SSLContext.setDefault(...)` 修改 JVM 全局 TLS 上下文**，确保外网 `deepseek` 等标准 HTTPS 调用依然执行严格证书校验；
+   - **15 项公司内公共请求报文头动态注入（严格对齐《智能平台大模型应用服务接入手册 V1.6》§3.1.1）**：
      - 静态/配置化头：`reqSysId`、`sourSysId`、`servId`（文本生成默认 `"1001"`）、`subServId`（模型号或 `appId`）、`bizScenario`（测试/生产场景 ID）、`branchId`（非必填，有值才发）、`userIdType`（默认 `"1"`）、`info`（非必填，有值才发）、`Authorization`（`"Bearer " + accessCode`）、`enableThinking`（`"false"` / `"true"`）；
      - 身份透传与每次请求动态头（**固定使用 `Asia/Shanghai` 时区**，防止容器 UTC 跨日导致流水号校验失败）：**`userId` 固定直接传当前会话/调用员工的 `rlzyId`**（由 `ModelRequest` 显式携带调用人 `rlzyId` 传入适配器）；`reqDate`（`yyyyMMdd`）、`reqTime`（`HH:mm:ss.SSS`）、`reqSeqNo`（保证当日唯一的纯字母数字流水号）、`globSeqNo`（全局业务流水号）；
-     - 应答头核验与脱敏排障：读取应答头 `rspCode`（存在且非 `"0000"` 时按网关失败处理并映射 `AstraException(E_SEAM_MISSING)`），日志可记录 `reqSeqNo`、`rspSeqNo`、`rspCode` 方便与总行平台联调，**严禁在任何日志或异常消息中输出 `Authorization` / `accessCode`**；
+     - 应答头核验与脱敏排障：读取应答头 `rspCode`（存在且非 `"0000"` 时按网关失败处理并映射 `AstraException(E_SEAM_MISSING)`），日志可记录 `reqSeqNo`、`rspSeqNo`、`rspCode` 方便与平台联调，**严禁在任何日志或异常消息中输出 `Authorization` / `accessCode`**；
    - **请求/响应体边界兼容保护（对齐 §3.2.1）**：
      - 请求体剔除网关未声明的 `"n"` 字段；校验 `temperature` 满足 `(0, 1.0]`（严禁传 `0`）且不与 `top_p` 同时覆盖；`stream=true` 且开启 `include-stream-usage` 时携带 `stream_options.include_usage=true`，`stream=false` 时剔除 `stream_options`；
      - 响应体同时兼容标准 OpenAI `tool_calls` 与手册样例中的旧版 `function_call`（自动合成为 `ModelToolCall`）；`finish_reason` 完整兼容 `normal`、`stop`、`tool_calls`、`function_call`、`length`、`content_filter` 与 `safe`（当命中 `safe` 或 `flag == 1` 内容安全算子拦截时，保留网关友好提示正文并以 `STOP` 正常收敛回合，不误判为系统崩溃）；
@@ -959,7 +959,7 @@ CREATE INDEX IF NOT EXISTS idx_mcp_audits_tool    ON mcp_call_audits (tool_name,
 | **M3：Web 工作台（含插件与版本中心）与 K8s** | 第 7–8 周 | `astra-web`（对话、审批台、带分段 Prompt Diff 的 Trace 视图、Agent/Skill/声明式工具版本发布与回滚后台）、90 天清理、Helm Chart |
 | **M4：自研 HRMS 真实接口适配与部门试点** | 第 9–10 周 | 贵方实现 `HttpHrmsGateway`（或直接用后台声明式 HTTP 工具挂载新接口）、导入正式制度文档、种子部门（员工自助 + 请假/补卡）灰度上线 |
 | **M5：企业内网基础设施全面适配重构** | 第 11 周 | `astra-store-db` 适配集中式 GaussDB 505（`A` 模式，零物理外键、去 Flyway）、Redis Pub/Sub 跨副本广播、Spring `ElasticsearchTemplate`（`compatible-with=7`） |
-| **M6：双配置切换、无 Embedding BM25 与双模型网关热切** | 第 12 周 | Redis `6.2.20`、`local` / `intranet` 双 Profile、ES7 纯原生增强 `bm25` 模式、行内 `xzAiGateway` 协议适配（独立 SSL 跳过）与前端模型热切 |
+| **M6：双配置切换、无 Embedding BM25 与双模型网关热切** | 第 12 周 | Redis `6.2.20`、`local` / `intranet` 双 Profile、ES7 纯原生增强 `bm25` 模式、公司内 `xzAiGateway` 协议适配（独立 SSL 跳过）与前端模型热切 |
 | **M7：受控 MCP Server 对外赋能（v1.4）** | 第 13 周 | `astra-mcp` 模块（`spring-ai-starter-mcp-server-webmvc` 无状态 Streamable HTTP `POST /mcp`）、后台工具级 MCP 暴露开关、分层审计记账、写操作异步审批挂起与 `astra_approval_status_get` 轮询闭环、`astra-web` 管理后台 MCP 面板 |
 
 ---

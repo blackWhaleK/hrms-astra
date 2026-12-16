@@ -26,7 +26,7 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
-/** 行内文本生成客户端。实例可跨会话复用，流水、身份、工具分片和诊断均限定在单次请求内。 */
+/** 公司内文本生成客户端。实例可跨会话复用，流水、身份、工具分片和诊断均限定在单次请求内。 */
 public final class XzGatewayModelAdapter implements ModelAdapter {
     private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyyMMdd", Locale.ROOT);
@@ -78,9 +78,9 @@ public final class XzGatewayModelAdapter implements ModelAdapter {
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            throw new AstraException(ErrorCode.E_SEAM_MISSING, "行内网关调用中断", diagnostic, interrupted);
+            throw new AstraException(ErrorCode.E_SEAM_MISSING, "公司内网关调用中断", diagnostic, interrupted);
         } catch (IOException cause) {
-            throw new AstraException(ErrorCode.E_SEAM_MISSING, "行内网关通信失败", diagnostic, cause);
+            throw new AstraException(ErrorCode.E_SEAM_MISSING, "公司内网关通信失败", diagnostic, cause);
         }
     }
 

@@ -148,7 +148,7 @@ final class XzChatResponse {
         // 安全算子可能在最后一帧才拦截。此时绝不能把前面已收集的调用交给工具门卫。
         if (blocked) {
             // 流式中途拦截时已推送的正文无法撤回，保留正文使最终消息和增量一致，仅空正文补提示。
-            // 行内联调需确认网关是否会先下发部分正文、再返回 safe 或 flag=1，以及是否自带替换文案。
+            // 公司内联调需确认网关是否会先下发部分正文、再返回 safe 或 flag=1，以及是否自带替换文案。
             if (text.toString().isBlank()) {
                 text.setLength(0);
                 text.append(BLOCKED);
@@ -189,7 +189,7 @@ final class XzChatResponse {
     }
 
     private AstraException failure() {
-        return new AstraException(ErrorCode.E_SEAM_MISSING, "行内网关响应失败或不完整", diagnostic);
+        return new AstraException(ErrorCode.E_SEAM_MISSING, "公司内网关响应失败或不完整", diagnostic);
     }
 
     private static final class Call {

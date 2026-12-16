@@ -15,7 +15,7 @@ import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.Map;
 
-/** 仅供显式选择跳过校验的行内客户端使用，不更改默认信任链和其他连接的主机名策略。 */
+/** 仅供显式选择跳过校验的公司内客户端使用，不更改默认信任链和其他连接的主机名策略。 */
 final class XzGatewayTls extends X509ExtendedTrustManager {
     static void configure(HttpClient.Builder client) {
         try {
@@ -25,7 +25,7 @@ final class XzGatewayTls extends X509ExtendedTrustManager {
             parameters.setEndpointIdentificationAlgorithm("");
             client.sslContext(context).sslParameters(parameters);
         } catch (GeneralSecurityException cause) {
-            throw new AstraException(ErrorCode.E_SEAM_MISSING, "行内网关 TLS 初始化失败", Map.of(), cause);
+            throw new AstraException(ErrorCode.E_SEAM_MISSING, "公司内网关 TLS 初始化失败", Map.of(), cause);
         }
     }
 
