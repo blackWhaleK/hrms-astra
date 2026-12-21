@@ -1,3 +1,0 @@
-com.company.hrms.astra.hr.config.HrGatewayAutoConfiguration
-com.company.hrms.astra.hr.config.HttpHrmsGatewayAutoConfiguration
-com.company.hrms.astra.hr.config.HrRuntimeAutoConfiguration

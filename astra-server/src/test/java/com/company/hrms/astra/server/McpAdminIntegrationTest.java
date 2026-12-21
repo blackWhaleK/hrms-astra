@@ -30,7 +30,7 @@ class McpAdminIntegrationTest {
             client.get(ROOT + "/tools", EMPLOYEE, 403);
             client.get(ROOT + "/audits", EMPLOYEE, 403);
             client.put(PATH, EMPLOYEE, ON, 403);
-            assertThat(client.get(ROOT + "/tools", ADMIN, 200)).hasSize(16)
+            assertThat(client.get(ROOT + "/tools", ADMIN, 200)).hasSize(17)
                     .allMatch(row -> !row.get("exposed").asBoolean());
             assertThat(client.put(PATH, ADMIN, ON, 200).path("exposed").asBoolean()).isTrue();
             assertThat(client.delete(RULE, ADMIN, 409).toString()).contains("astra.mcp", NAME);

@@ -131,6 +131,10 @@ public final class DbExtensionCatalog {
         });
     }
 
+    public void refreshDefaultName(AgentHeader agent, String previousName) {
+        mapper.refreshDefaultName(agent, previousName);
+    }
+
     public void refreshInitialAllowedRoles(AgentHeader agent, List<String> oldRoles, Publication publication) {
         mapper.refreshInitialAllowedRoles(agent, oldRoles, publication.rlzyId());
     }

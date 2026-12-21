@@ -19,7 +19,7 @@
         </dependency>
         <dependency>
             <groupId>${project.groupId}</groupId>
-            <artifactId>astra-hr</artifactId>
+            <artifactId>astra-extend</artifactId>
         </dependency>
         <dependency>
             <groupId>${project.groupId}</groupId>

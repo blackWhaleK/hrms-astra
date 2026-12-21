@@ -9,7 +9,7 @@
 
 | 文件路径 | 作用说明 | 读写规则 |
 | --- | --- | --- |
-| `docs/agnes-java-spec.md` | **系统架构与业务规格说明书（v1.4 企业内网实机联调、双模型热切与受控 MCP Server 对外赋能版）** | **唯一设计事实源**。未经人类明确批准，不得偏离其中的表结构、状态机与安全红线 |
+| `docs/agnes-java-spec.md` | **系统架构与业务规格说明书（v1.5 多业务系统扩展层 `astra-extend`、招聘简历扩展与按场景独立端点 MCP 服务版）** | **唯一设计事实源**。未经人类明确批准，不得偏离其中的表结构、状态机与安全红线 |
 | `docs/内网模型接口协议.md` | **智能平台大模型应用服务接入手册（V1.6）** | 公司内 `xzAiGateway`（`/xzgateway/api/v1/chat`）请求头、报文格式与错误码唯一契约依据 |
 | `docs/PROGRESS.md` | **里程碑推进看板与变更记录** | 每次任务开始前必读；每完成一个可验证子任务后必须更新勾选状态 |
 | `docker-compose.yml` / `.env` | 本地 openGauss 5.1（`A` 模式）、Redis `6.2.20` 与 Elasticsearch 7.17 编排配置 | M0 阶段无需启动容器即可纯内存跑通单测；联调存储、通知与检索时按需启动 |
@@ -50,8 +50,10 @@
   - 将存储模块统一重命名为 `astra-store-db`，适配集中式 GaussDB 505（`A` 模式，本地采用 `enmotech/opengauss-lite:5.1.0`），移除全部物理外键与 Flyway，切换跨副本广播为 Redis `StringRedisTemplate`，并将 `astra-search-es7` 切换为 Spring Data Elasticsearch `ElasticsearchTemplate`。
 - **M6：内网双配置切换、Redis `6.2.20`、无 Embedding 制度检索与双模型网关热切**
   - 将本地缓存锁定为 `redis:6.2.20-alpine` 并建立 `local` / `intranet` 双环境配置文件一键切换（含 ES Basic Auth 与 Redis 指定 `database`）；在 `astra-search-es7` 支持无外部 Embedding 接口的纯 ES 7.x 原生增强 `bm25` 检索模式（可与 `hybrid` 配置切换）；按 `docs/内网模型接口协议.md` 实现内网 `xzAiGateway` 适配器（含 15 个动态公共请求头与**仅限该客户端实例**的 SSL 证书校验跳过），打通 DeepSeek 与内网模型的页面一键切换与回合级模型锁定。
-- **M7：受控 MCP Server 对外赋能（无状态 Streamable HTTP、后台工具级开关、分层审计与异步审批闭环）**
-  - 新增独立子模块 `astra-mcp`（引入官方 `spring-ai-starter-mcp-server-webmvc`，保持 `astra-core` 零外部框架依赖），暴露无状态 Streamable HTTP 端点 `POST /mcp` 并复用 `X-Rlzy-Id` / `rlzy_id` 免登录身份解析；在管理后台按工具粒度提供“允许 MCP 暴露”开关（默认关闭，写工具纳入审批兜底规则覆盖强校验，L4 工资条严守零薪资明文红线）；采用分层记账（只读写 `mcp_call_audits`，写操作创建 `loop_id='astra.mcp'` 零外部 LLM 专属账本会话返回 `PENDING_APPROVAL` 并由内置 `astra_approval_status_get` 轮询回执），并完成 `astra-web` 管理后台开关与审计页面闭环。
+- **M7：受控 MCP Server 对外赋能（无状态 Streamable HTTP、后台开关、分层审计与异步审批闭环）**
+  - 新增独立子模块 `astra-mcp`（引入官方 `spring-ai-starter-mcp-server-webmvc`，保持 `astra-core` 零外部框架依赖），复用 `X-Rlzy-Id` / `rlzy_id` 免登录身份解析、L4 工资条零薪资明文红线、分层记账（只读写 `mcp_call_audits`，写操作创建 `loop_id='astra.mcp'` 零外部 LLM 专属账本会话返回 `PENDING_APPROVAL` 并由内置 `astra_approval_status_get` 轮询回执）。
+- **M8：多业务系统扩展层（`astra-extend` + 招聘简历扩展）、“场景”概念统一与按场景独立端点 MCP 服务（v1.5）**
+  - 将原 `astra-hr` 模块重命名为多业务系统扩展层 `astra-extend`，在 `com.company.hrms.astra.hr` 同级新增 `com.company.hrms.astra.recruit` 招聘扩展包（轻量双模式 `RecruitGateway`：`mock` 纯内存确定性数据不建模拟表 + `http` 适配预留；新增 `recruit_recent_resumes` 查询上海时区近 30 天简历工具，极简可选 `keyword` 入参，`MANAGER / HRBP / ADMIN` 部门隔离与手机号脱敏）；将界面文案与预置“助手”统一升级为“xxx场景”（新增 `招聘管理场景` `recruit-talent`，存量未手工改名的旧出厂名称启动幂等平滑升级，底层 `agents / agent_id` 保持兼容）；将 MCP 服务升级为按场景独立端点 `POST /mcp/{agentId}` + 纯场景级暴露开关 `mcp_scene_exposures`（仅暴露该场景当前 `active_revision` 绑定的工具集，写会话与审计直接关联 `agent_id`）。
 
 ### 2.3 本地构建与环境命令参考
 - **编译与全量单测**：`mvn clean test`

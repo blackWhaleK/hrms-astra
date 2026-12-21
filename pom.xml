@@ -24,7 +24,7 @@
         <module>astra-loop-default</module>
         <module>astra-model-springai</module>
         <module>astra-search-es7</module>
-        <module>astra-hr</module>
+        <module>astra-extend</module>
         <module>astra-store-db</module>
         <module>astra-mcp</module>
         <module>astra-server</module>
@@ -91,7 +91,7 @@
             </dependency>
             <dependency>
                 <groupId>${project.groupId}</groupId>
-                <artifactId>astra-hr</artifactId>
+                <artifactId>astra-extend</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

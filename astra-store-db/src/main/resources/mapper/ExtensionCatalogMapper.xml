@@ -192,6 +192,13 @@
         WHERE NOT EXISTS (SELECT 1 FROM agents WHERE agent_id = #{agent.agentId})
     </insert>
 
+    <!-- 比较和改名在同一次更新完成，避免覆盖并发改名。保留发布人、草稿和修订指针。 -->
+    <update id="refreshDefaultName">
+        UPDATE agents
+        SET name = #{agent.name}, updated_at = GREATEST(CLOCK_TIMESTAMP(), updated_at + INTERVAL '1 microsecond')
+        WHERE agent_id = #{agent.agentId} AND name = #{previousName}
+    </update>
+
     <!-- 只更新仍采用上一版出厂入口角色的初始 Agent，保留管理员的编辑和已发布修订。 -->
     <update id="refreshInitialAllowedRoles">
         UPDATE agents a

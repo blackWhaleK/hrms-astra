@@ -77,6 +77,25 @@ class ApplicationProfilesTest {
     }
 
     @Test
+    void bothProfilesDefaultToMockRecruitmentAndAcceptHttpOverrides() {
+        for (String profile : new String[]{"local", "intranet"}) {
+            var defaults = load(Map.of("SPRING_PROFILES_ACTIVE", profile));
+            assertThat(defaults.getProperty("astra.recruit.mode")).isEqualTo("mock");
+            assertThat(defaults.getProperty("astra.recruit.timeout-ms")).isEqualTo("10000");
+            assertThat(defaults.getProperty("astra.recruit.allowed-hosts")).contains("recruit-api.internal.company.com");
+            assertThat(defaults.getProperty("astra.recruit.service-token")).isEmpty();
+            var http = load(Map.of("SPRING_PROFILES_ACTIVE", profile, "ASTRA_RECRUIT_MODE", "http",
+                    "RECRUIT_API_BASE_URL", "http://localhost:9999", "RECRUIT_ALLOWED_HOSTS", "localhost",
+                    "RECRUIT_TIMEOUT_MS", "300", "RECRUIT_SERVICE_TOKEN", "test-token"));
+            assertThat(http.getProperty("astra.recruit.mode")).isEqualTo("http");
+            assertThat(http.getProperty("astra.recruit.base-url")).isEqualTo("http://localhost:9999");
+            assertThat(http.getProperty("astra.recruit.allowed-hosts")).isEqualTo("localhost");
+            assertThat(http.getProperty("astra.recruit.timeout-ms")).isEqualTo("300");
+            assertThat(http.getProperty("astra.recruit.service-token")).isEqualTo("test-token");
+        }
+    }
+
+    @Test
     void bothProfilesAcceptModelEnvironmentOverrides() {
         for (String profile : new String[]{"local", "intranet"}) {
             var env = load(Map.of("SPRING_PROFILES_ACTIVE", profile, "ASTRA_LLM_DEFAULT_PROVIDER", "intranet",

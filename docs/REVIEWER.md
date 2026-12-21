@@ -7,7 +7,7 @@
 ## 1. 你的角色与协作边界
 
 在这个项目中，研发采用 **“Codex 编码实现 + 你（Reviewer）独立审查把关”** 的双角色模式：
-- **唯一设计基准**：`docs/agnes-java-spec.md`（v1.4 企业内网实机联调、双模型热切与受控 MCP Server 对外赋能版）及 `docs/内网模型接口协议.md`（公司内智能平台网关 V1.6 协议）
+- **唯一设计基准**：`docs/agnes-java-spec.md`（v1.5 多业务系统扩展层 `astra-extend`、招聘简历扩展与按场景独立端点 MCP 服务版）及 `docs/内网模型接口协议.md`（公司内智能平台网关 V1.6 协议）
 - **编码规范基准**：`AGENTS.md`
 - **进度跟踪看板**：`docs/PROGRESS.md`
 - **基本原则**：**默认只审不改**。除非用户明确要求你直接动手修改，否则不要直接改业务代码（避免与另一个终端里的 Codex 产生工作区冲突）；你的职责是精准揪出隐患、实跑测试验真，并生成一段**可直接复制发给 Codex 的修复或推进指令**。
@@ -20,7 +20,7 @@
 - **工作区路径**：`/Users/Admin/JavaProjects/hrms-astra`（macOS Apple Silicon `arm64`）
 - **JDK & Maven**：Temurin JDK `17.0.21.1` + Apache Maven `3.10.2`（Maven 安装在 `/Users/Admin/Library/apache-maven-3.10.2`，调用 `run_command` 跑 `mvn` 若遇沙箱拦截，设置 `BypassSandbox: true` 即可）
 - **本地容器**：已安装 `/Applications/OrbStack.app`，本机 Compose 运行 openGauss 5.1.0（`enmotech/opengauss-lite:5.1.0`，`A` 兼容模式，`localhost:5432/hrms_astra`）、Redis `6.2.20`（`redis:6.2.20-alpine`，`localhost:6379`）与 Elasticsearch 7.17.24（`localhost:9200`）。直接执行 `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 即可跑通全量单元与真库集成测试。
-- **已完成里程碑基线**：`M0 ~ M6` 已完成；当前进入 **M7：受控 MCP Server 对外赋能（无状态 Streamable HTTP、后台工具级开关、分层审计与异步审批闭环）**。
+- **已完成里程碑基线**：`M0 ~ M7` 已完成；当前进入 **M8：多业务系统扩展层（`astra-extend` + 招聘简历扩展）、“场景”概念统一与按场景独立端点 MCP 服务（v1.5）**。
 
 ---
 
@@ -136,6 +136,22 @@
 - **`astra-web` 管理后台与全量交付合规（`M7-4`）**：
   - 管理后台 MCP 面板是否保持 Vue 3 纯 JS + 原生 CSS 零新增重型第三方依赖，清晰标注写工具与 L4 工具风险标签，并完成开关切换与脱敏审计筛选？
   - `.env.example`、`application.yml`、`deploy/helm` 是否同步且通过 `helm lint --strict` 与单 JAR `-Pweb` 打包核验？
+
+### M8 阶段（`astra-extend` 多业务扩展层 / `recruit` 近一个月简历扩展 / “场景”概念统一 / 按场景独立端点 `POST /mcp/{agentId}`）
+- **`astra-extend` 模块重构与 `recruit` 招聘简历扩展（`M8-1`）**：
+  - Maven 子模块与坐标是否干净地从 `astra-hr` 重命名为 `astra-extend`，且 `astra-protocol`、`astra-spi`、`astra-ledger`、`astra-core` 依然保持零反向/框架依赖？
+  - `com.company.hrms.astra.recruit` 是否与 `com.company.hrms.astra.hr` 同级并按 `model / gateway / plugin / config` 清晰分层？`astra.recruit.mode=mock | http` 是否符合轻量双模式要求（`MockRecruitGateway` 使用基于注入 `Clock` 的纯内存确定性数据、**零新增数据库模拟表**，`HttpRecruitGateway` 含 `RestClient` + Resilience4j + `allowed-hosts` SSRF 防护 + `X-Rlzy-Id` 透传）？
+  - `recruit_recent_resumes` 是否严格遵守极简 Schema（`additionalProperties: false`，仅可选 `keyword`）、固定上海时区 `[today.minusDays(30), today]` 时间窗过滤（排除超 30 天样本）、`MANAGER / HRBP / ADMIN` 角色限制（`EMPLOYEE` 不可见/不可调）、按部门范围隔离（经理本部门、HRBP 分管部门、管理员全量）以及候选人手机号 `FieldMask` 脱敏？
+  - 预置名称是否已更新为 `员工自助场景`、`部门经理场景`、`HRBP 专员场景` 并新增 `recruit-talent`（`招聘管理场景`），且对存量库中未手工改名的旧出厂“xxx助手”记录支持幂等平滑改名（不破坏用户自定义名称与历史修订快照）？
+- **按场景独立端点 `POST /mcp/{agentId}` 与纯场景级暴露开关（`M8-2`）**：
+  - `astra-schema.sql` 是否将暴露表收敛为零物理外键的 `mcp_scene_exposures(agent_id)`，并在 `mcp_call_audits` 增加 `agent_id` 列与索引（保持核心表 23 张、0 外键、GaussDB `A` 模式 100% 兼容，兼容 90 天保留清理）？
+  - `POST {astra.mcp.endpoint}/{agentId}` 路由是否严密：未认证请求返回 `401`（`E_FORBIDDEN`），裸 `/mcp`、多层路径或未注册的未知 `{agentId}` 返回 `404`（严禁未知路径字符串写入 `mcp_call_audits`）？
+  - `tools/list` 与 `tools/call` 是否严格校验该场景已开启 MCP 暴露（`mcp_scene_exposures.enabled=true`）、场景已启用、调用人角色同时满足场景 `allowed_roles` 与工具 `requiredRoles`，且**仅披露和允许调用该场景当前 `active_revision` 绑定的工具集**（底层插件或声明式工具停用时即时停止披露与执行；L4 工资条严守零金额明文红线）？
+  - 开启场景 MCP 暴露及修改审批配置时，是否在同一审批配置事务互斥锁内校验该场景下所有 `outward` 写工具均具备覆盖该 `agentId` 的可用审批兜底规则并记录 `audit_logs`？
+  - MCP 写操作创建的专属账本会话是否绑定真实场景 **`agent_id = {agentId}`** + **`loop_id = 'astra.mcp'`**（全程零远程大模型调用、零 `cost_daily` 污染、直接复用该场景审批规则），且 `astra_approval_status_get` 同时强制校验 `owner_rlzy_id == actor.rlzyId` 与 `sessions.agent_id == 当前端点 agentId`（防跨人及跨场景串查）？
+- **`astra-web` 全站“场景”文案统一、管理后台场景级 MCP 面板与全量交付（`M8-3`）**：
+  - `astra-web` 是否保持零新增重型依赖，将管理后台“场景编排”、对话页场景选择器、审批规则、Trace 版本提示等统一改为“场景”（对话气泡中 AI 发言角色仍保留“助手”），并在 MCP 面板按场景展示开关、专属接入地址 `/mcp/{agentId}`、生效版本工具风险标签及支持按场景筛选审计？
+  - 配置模板、Helm Chart、单可执行 JAR（`-Pweb`）打包与项目文档是否全部同步且全量测试 100% 通过？
 
 ---
 

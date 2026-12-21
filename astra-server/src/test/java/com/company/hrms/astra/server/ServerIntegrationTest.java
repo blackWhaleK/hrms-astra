@@ -595,7 +595,9 @@ class ServerIntegrationTest {
         assertThat(profile.path("dataScope").asText()).isEqualTo("SELF");
         assertThat(profile.path("agents").get(0).path("activeRevision").asInt()).isEqualTo(1);
         assertThat(profile.path("devSwitcher").path("identities")).hasSize(35);
-        assertThat(client.get("/api/v1/me?rlzy_id=" + ADMIN, null, 200).path("agents")).hasSize(3);
+        assertThat(client.get("/api/v1/me?rlzy_id=" + ADMIN, null, 200).path("agents")).hasSize(4)
+                .extracting(row -> row.path("name").asText())
+                .containsExactlyInAnyOrder("员工自助场景", "部门经理场景", "HRBP 专员场景", "招聘管理场景");
         var configuredAdmin = client.get("/api/v1/me", "RL000010", 200);
         assertThat(configuredAdmin.path("roles").toString()).contains("ADMIN", "EMPLOYEE");
         assertThat(configuredAdmin.path("dataScope").asText()).isEqualTo("ALL");

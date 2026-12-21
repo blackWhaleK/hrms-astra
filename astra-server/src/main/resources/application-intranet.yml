@@ -32,6 +32,12 @@ astra:
     auth:
       header: ${HRMS_SERVICE_AUTH_HEADER:Authorization}
       token: ${HRMS_SERVICE_TOKEN:}
+  recruit:
+    mode: ${ASTRA_RECRUIT_MODE:mock}
+    base-url: ${RECRUIT_API_BASE_URL:http://recruit-api.internal.company.com}
+    allowed-hosts: ${RECRUIT_ALLOWED_HOSTS:recruit-api.internal.company.com,xxx.x.x.xx,localhost}
+    timeout-ms: ${RECRUIT_TIMEOUT_MS:10000}
+    service-token: ${RECRUIT_SERVICE_TOKEN:}
   es7:
     uris: ${ES7_URIS:http://xxx.x.x.xx:9200}
     index-alias: astra_policy_chunks
