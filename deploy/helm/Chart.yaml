@@ -1,7 +1,7 @@
 apiVersion: v2
 name: hrms-astra
-description: HRMS Astra 多副本服务
+description: HRMS Astra 多副本服务（v1.5 场景级 MCP 与招聘扩展）
 type: application
-version: 0.1.0
+version: 0.2.0
 appVersion: "0.1.0-SNAPSHOT"
 kubeVersion: ">=1.23.0-0"

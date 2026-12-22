@@ -11,7 +11,7 @@ docker build -t hrms-astra:0.1.0-SNAPSHOT .
 
 公网构建使用华为 GaussDB JDBC 506.0.0.b058。内网构建可给 Maven 命令追加 `-Dgaussdb.jdbc.groupId=com.huawei.gaussdb -Dgaussdb.jdbc.version=505.2.1.SPC0800`。
 
-使用 A 模式数据库和普通业务账号。Chart 默认 `gaussdb.initSchema: false`，上线前请在同一业务 schema 依次执行 [核心建表脚本](../../astra-store-db/src/main/resources/schema/astra-schema.sql) 和 [Mock 建表脚本](../../astra-store-db/src/main/resources/schema/mock-hrms-schema.sql)。有建表权限的开发环境可设为 `true` 在启动时幂等执行。Redis 启用密码时在同一 Secret 中提供 `REDIS_PASSWORD`。通道默认按命名空间和发布名隔离，共享账本的所有副本须使用相同的 `redis.channelPrefix`。
+使用 A 模式数据库和普通业务账号。Chart 默认 `gaussdb.initSchema: false`，上线前请在同一业务 schema 依次执行 [MCP 幂等升级脚本](../../astra-store-db/src/main/resources/schema/upgrade-mcp-v1.4-to-v1.5.sql)、[核心建表脚本](../../astra-store-db/src/main/resources/schema/astra-schema.sql) 和 [Mock 建表脚本](../../astra-store-db/src/main/resources/schema/mock-hrms-schema.sql)。有建表权限的开发环境可设为 `true` 在启动时幂等执行。Redis 启用密码时在同一 Secret 中提供 `REDIS_PASSWORD`。通道默认按命名空间和发布名隔离，共享账本的所有副本须使用相同的 `redis.channelPrefix`。
 
 部署时在站点 values 中设置镜像仓库与标签、GaussDB、Redis 6.2.20、ES7、模型网关、HRMS 和入口域名。`existingSecret` 指向同命名空间中的 Secret，包含 `DB_PASSWORD` 和 `ASTRA_DETAILS_AES_KEY`。所有副本共享同一个 Base64 编码的 32 字节 AES 密钥。默认使用 mock HRMS。`hrms.mode=http` 启用[标准 REST 适配契约](../../docs/hrms-http-integration.md)，需要服务鉴权时在同一 Secret 添加 `HRMS_SERVICE_TOKEN`。身份由可信 HRMS 接入层提供，生产 Ingress 应位于该信任边界内。
 
@@ -33,8 +33,15 @@ Chart 默认从两个副本启动，依靠集群资源指标 API 按 CPU 扩缩�
 
 应用指标包括 `astra.runner.active`、`astra.runner.queued`、`astra.runner.leases`、`astra.sse.connections`、`astra.retention.deleted` 和 `astra.retention.duration`。保留期任务默认按上海时间每日 02:15 执行，`retention` 可覆盖保留天数、Cron 和时区。
 
-## 受控 MCP 接入
+## 招聘网关
 
-默认启用无状态 Streamable HTTP 的 `POST /mcp`，工具默认全部关闭。通过 `mcp.enabled`、`mcp.endpoint` 分别设置 `ASTRA_MCP_ENABLED`、`ASTRA_MCP_ENDPOINT`。变更路径时同步更新网关路由。现有 Ingress 使用根路径前缀，须在可信网关完成认证，剥离外部传入的 `X-Rlzy-Id` 和 `rlzy_id`，仅注入已验证的人员标识。禁止将服务直接暴露到不可信网络。
+`recruit.mode`（`ASTRA_RECRUIT_MODE`）默认 `mock`，使用内存简历，无需建表。切换 `http` 时，填写 `recruit.baseUrl`（`RECRUIT_API_BASE_URL`）和逗号分隔的精确主机白名单 `recruit.allowedHosts`（`RECRUIT_ALLOWED_HOSTS`）。网关向该地址追加 `/resumes/recent` 并发送 POST。超时由 `recruit.timeoutMs`（`RECRUIT_TIMEOUT_MS`）设置，默认 10000 毫秒。需要 Bearer 鉴权时，只在 `existingSecret` 添加可选键 `RECRUIT_SERVICE_TOKEN`，值中省略 Bearer 前缀。
 
-升级前先在业务库执行幂等的 `astra-schema.sql`。客户端发送 `Content-Type: application/json` 和 `Accept: application/json, text/event-stream`。管理员在“管理后台 → MCP 对外暴露”按工具授权，写工具需要有效的兜底审批组规则。收到 `PENDING_APPROVAL` 后，申请人用 `approvalId` 或 `sessionKey` 调用 `astra_approval_status_get` 轮询，避免重复提交。关闭端点不会清除授权配置和在途审批单。
+## 按场景接入 MCP
+
+服务版本为 `1.5.0`。默认启用无状态 Streamable HTTP，`mcp.enabled` 和 `mcp.endpoint` 分别映射到 `ASTRA_MCP_ENABLED` 和 `ASTRA_MCP_ENDPOINT`。后者只配置前缀，默认路由为 `POST /mcp/{agentId}`。例如前缀设为 `/internal/mcp` 后，招聘客户端要连接 `POST /internal/mcp/recruit-talent`。变更时同步更新网关与客户端。已认证请求访问裸前缀、未知场景或多层子路径会收到 404。
+
+1. 从 v1.4 升级前停旧副本，备份业务库并按上文顺序执行脚本。升级脚本会移除旧工具授权，历史审计归入 `astra.mcp`，各场景默认关闭。开启自动初始化时服务按相同顺序执行。避免新旧副本混跑。
+2. 在可信网关认证，剥离外部传入的 `X-Rlzy-Id` 和 `rlzy_id`，仅注入已验证的人员标识。Ingress 使用根路径前缀，禁止直连不可信网络。客户端发送 `Content-Type: application/json` 和 `Accept: application/json, text/event-stream`。
+3. 在“场景编排”核对生效版本和允许角色，再到“MCP 场景暴露”逐场景授权。用 `GET /api/v1/admin/mcp/scenes` 检查端点及工具，写工具须有适用于该场景的审批兜底。发布和回滚会改变对外工具集。
+4. 写操作收到 `PENDING_APPROVAL` 后，由申请人在原场景端点用 `approvalId` 或 `sessionKey` 调用 `astra_approval_status_get`。撤销场景暴露后本人仍可查历史申请。关闭服务总开关会停止所有端点，包括轮询，授权和在途审批保留。

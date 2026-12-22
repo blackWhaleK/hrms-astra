@@ -7,9 +7,9 @@
 
 ## 当前状态概览
 
-- **当前所处里程碑**：M8 多业务系统扩展层（`astra-extend` + 招聘简历扩展）、“场景”概念统一与按场景独立端点 MCP 服务（v1.5）
-- **下一步待办任务**：**M8-3**（工作台场景文案、MCP 管理面板、配置文档与全链路验收，尚未开始）
-- **基础设施状态**：JDK 17、Maven 3.10、OrbStack 已就绪。M8-2 审查修复后全量通过 282 项 Java 测试，前端仍为 M7 基线（本轮未改动、未重跑，旧 MCP 管理面板待 M8-3 对接新 API），openGauss 5.1.0（A 模式）、Redis 6.2.20、Elasticsearch 7.17.24 均为 `healthy`。
+- **当前所处里程碑**：M8（v1.5）开发与本地验收完成，待独立 Reviewer 复审。
+- **下一步待办任务**：复审基于 `5b98c21` 的 M8-3 工作区变更，由负责人统一提交。
+- **基础设施状态**：JDK 17、Maven 3.10.2、Node 24.20.0、Helm 3.17.3。OrbStack 的 openGauss 5.1.0（A 模式）、Redis 6.2.20、Elasticsearch 7.17.24 均为 `healthy`。前端 51 项、Java 282 项通过，单 JAR 与 Helm 验收通过。
 
 ---
 
@@ -122,7 +122,7 @@
 ### M8：多业务系统扩展层（`astra-extend` + 招聘简历扩展）、“场景”概念统一与按场景独立端点 MCP 服务（v1.5）
 - [x] **M8-1**（`astra-extend` 模块重构 + `recruit` 招聘简历扩展 + 预置“xxx场景”统一）：按规格 §3.2 / §6.1 / §8.1 / §8.3 将原 `astra-hr` 模块目录及 Maven `artifactId` 重命名为 `astra-extend`（同步父子 `pom.xml`，保持内核四模块零外部依赖）；在与 `com.company.hrms.astra.hr` 同级新建 `com.company.hrms.astra.recruit`（`model / gateway / plugin / config` 分层），支持 `astra.recruit.mode=mock | http` 轻量双模式（`MockRecruitGateway` 采用基于上海时区 `Clock` 的纯内存确定性近 30 天与超 30 天对照简历数据，**零新增数据库模拟表**；`HttpRecruitGateway` 预留 `RestClient` + Resilience4j + `allowed-hosts` SSRF 白名单 + `X-Rlzy-Id` 透传），注册 `recruit.resume` 插件与只读工具 `recruit_recent_resumes`（极简可选 `keyword` 入参、固定 `[today.minusDays(30), today]` 时间窗、`MANAGER / HRBP / ADMIN` 角色与部门级范围隔离、`FieldMask` 候选人手机号掩码）；将预置 3 个助手显示名称统一改为 `员工自助场景`、`部门经理场景`、`HRBP 专员场景`（支持存量未手工改名的旧出厂名称启动幂等平滑迁移，底层 `agents / agent_id` 保持不变），并新增预置 `recruit-talent`（`招聘管理场景`）绑定 `recruit_recent_resumes`，通过全量单测与真库回归
 - [x] **M8-2**（`astra-store-db` + `astra-mcp` + `astra-server` 按场景独立端点 `POST /mcp/{agentId}` 与纯场景级开关重构）：按规格 §4.3 / §11.2 / §12.2 / §12.3 在 `astra-schema.sql` 将 MCP 暴露表收敛为零物理外键的 `mcp_scene_exposures(agent_id)`，在 `mcp_call_audits` 增加 `agent_id` 列与 `idx_mcp_audits_agent` 索引（保持 23 张核心表、零外键、GaussDB `A` 模式兼容与 90 天保留清理）；重构 `DbMcpCatalog`、`DbApprovalStore` 与 `AdminMcpController`（`GET /api/v1/admin/mcp/scenes`、`PUT /api/v1/admin/mcp/scenes/{agentId}/exposure`、`GET /api/v1/admin/mcp/audits` 支持 `agentId` 筛选，审批配置互斥锁内校验场景写工具审批兜底并记 `audit_logs`）；将 MCP 路由升级为无状态 Streamable HTTP `POST {astra.mcp.endpoint}/{agentId}`（未认证 `401`；裸 `/mcp`、多层子路径及未知 `{agentId}` 返回 `404` 不写脏审计），`tools/list` 与 `tools/call` 严格按该场景 `mcp_scene_exposures.enabled` + `agents.enabled` + 场景 `allowed_roles` + 当前 `active_revision` 绑定工具集（及底层插件/声明式工具启用状态与工具 `requiredRoles`）实时动态裁剪（L4 严守零金额明文红线）；写操作创建 `agent_id={agentId}` 且 `loop_id='astra.mcp'` 的零外部 LLM 专属账本会话（直接复用该场景审批路由规则），`astra_approval_status_get` 同时校验本人 `owner_rlzy_id` 与当前端点 `agent_id` 双重隔离，完成真实 HTTP JSON-RPC 与双副本唤醒集成测试
-- [ ] **M8-3**（`astra-web` 全站“场景”文案统一、管理后台场景级 MCP 面板、配置/文档同步与全链路验收）：按规格 §13 / §17.1 在 `astra-web`（Vue 3 纯 JS + 原生 CSS，零新增重型依赖）将管理后台“Agent 编排”及对话页场景选择器、审批规则、Trace 版本提示、用量统计统一呈现为“场景”（保留对话消息流中 AI 发言者角色“助手”称呼）；重构 `McpPanel.vue` 与 `McpAudits.vue` 按场景展示暴露开关、专属接入地址 `POST /mcp/{agentId}`、生效版本包含的工具与风险/L4 标签及按场景筛选调用审计；同步 `application*.yml`、`.env.example`、`deploy/helm`、`README.md`、`docs/mcp-tool-guide.md`、`docs/LEARNING_GUIDE.md`，完成前后端全量测试、单可执行 JAR（`-Pweb`）打包、Helm 严格校验与安全合规扫描
+- [x] **M8-3**（`astra-web` 全站“场景”文案统一、管理后台场景级 MCP 面板、配置/文档同步与全链路验收）：按规格 §13 / §17.1 在 `astra-web`（Vue 3 纯 JS + 原生 CSS，零新增重型依赖）将管理后台“Agent 编排”及对话页场景选择器、审批规则、Trace 版本提示、用量统计统一呈现为“场景”（保留对话消息流中 AI 发言者角色“助手”称呼）；重构 `McpPanel.vue` 与 `McpAudits.vue` 按场景展示暴露开关、专属接入地址 `POST /mcp/{agentId}`、生效版本包含的工具与风险/L4 标签及按场景筛选调用审计；同步 `application*.yml`、`.env.example`、`deploy/helm`、`README.md`、`docs/mcp-tool-guide.md`、`docs/LEARNING_GUIDE.md`，完成前后端全量测试、单可执行 JAR（`-Pweb`）打包、Helm 严格校验与安全合规扫描
 
 ---
 
@@ -279,3 +279,9 @@
 | 2026-12-22 | M8-2 审查修复 · 保留场景标识 [x] | 管理端创建场景时在写入前拒绝 astra. 前缀，防止与历史桥接会话及审计共用标识。 | 开启 failOnWarning 定向运行 AdminCatalogIntegrationTest，3 项通过。验证系统前缀返回 400 E_RELATION 且未生成草稿，相近合法前缀可用。 |
 | 2026-12-22 | M8-2 审查修复 · 修订与端点边界 [x] | 真实场景首事件必须含有效的正整数修订，否则加载执行体前拒绝并返回 E_LEDGER_INTEGRITY。保留 M7 虚拟场景缺省修订兼容。目录构造器与路由共用固定路径检查，MCP 关闭时仍生效。 | 开启 failOnWarning 定向运行 DbMcpCatalogTest、SessionRuntimeFactoryTest、McpWriteIntegrationTest、McpIntegrationTest，11 项通过。 |
 | 2026-12-22 | M8-2 审查修复 · 全量回归 [x] | 1 项 Blocker、2 项 Major 与 2 项 Minor 已修复。升级脚本仅清理当前业务 schema 的旧工具开关表，复跑 DbMigrationTest 6 项通过。3 份 SQL 脚本、17 份 Mapper XML 静态检查及 `git diff --check` 通过。未修改 astra-web，未提交。 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 用时 5 分 01 秒，13 个项目成功。Maven 与 68 份 Surefire XML 均确认 282 项通过（新增 5 项），失败、错误、跳过、编译警告和 SDK 弃用提示均为 0。运行时 2 条 WARN 和 3 条 ERROR 已核对为非法检索配置、模拟 401、缺少审批兜底的预期负例。 |
+| 2026-12-22 | M8-3 工作台文案 [x] | 对话、Trace、场景编排、审批、用量与审计统一展示场景，保留助手发言者、agents 资源及修订字段。 | 前端 49 项与 Vite 构建通过，含 Vue 服务端渲染断言。Maven 开启 failOnWarning 定向运行 astra-ledger 及上游，88 项通过。 |
+| 2026-12-22 | M8-3 场景暴露与审计 [x] | 按场景展示服务端路径、角色、版本、绑定工具与风险。未发布、停用、无兜底时禁止开启，保留撤销入口。审计支持场景与人员、工具、结果联合分页。 | 前端 51 项和 Vite 构建通过，McpAdminIntegrationTest 真库 2 项通过。 |
+| 2026-12-22 | M8-3 配置与接入指南 [x] | MCP 服务版本为 1.5.0，两个 Profile 复用已有招聘网关参数。补全环境示例、Helm 可选 Secret、存量升级顺序及按场景发布、授权、审计与轮询示例。 | ApplicationProfilesTest、McpIntegrationTest 共 9 项通过，含 initialize 版本断言。Helm 3.17.3 严格 lint 通过。 |
+| 2026-12-22 | M8-3 全量回归 [x] | `npm --prefix astra-web test && npm --prefix astra-web run build` 通过 51 项，零新增依赖。另用 Vue 内存渲染器验证面板风险提示、开关守卫、筛选和本人跳链。 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 用时 5 分 03 秒。13 个项目成功，Maven 与 68 份 Surefire XML 均确认 282 项通过，失败、错误、跳过、编译警告均为 0。2 条运行时 WARN 与 3 条 ERROR 对应非法检索配置、模拟 401 和缺少审批兜底的预期负例。 |
+| 2026-12-22 | M8-3 单 JAR [x] | `mvn -B -ntp -Pweb -DskipTests package` 成功。12 个模块 JAR 中仅 astra-server 含 BOOT-INF 和 Boot 启动清单。内嵌静态目录与 dist 的 5 个文件逐字节一致。 | 首次按 Started 日志读目录时预置场景尚未就绪。新建隔离环境，等待 readiness 为 UP 后通过实包 HTTP 验收，覆盖静态资源、4 个场景默认关闭、401/404、招聘角色与部门隔离、手机号掩码、四条件审计、撤销授权，以及指南中以 hr_my_profile 创建、发布和调用演示场景。仅用本地 Mock，已清理临时测试数据。 |
+| 2026-12-22 | M8-3 部署与合规 [x] | `helm lint --strict deploy/helm` 通过。默认、双档模型与自定义前缀及招聘 HTTP、仅内网模型并关闭 MCP 三组 `helm template` 各核验 69 个唯一环境变量及可选 Secret，8 组非法覆盖均被拒绝。文档本地链接和 Shell 语法检查通过。 | 内核四模块编译依赖树与源码边界通过，保留规格内 networknt 校验器。DbMigrationTest 验证 A 模式 23 张核心表、0 外键。3 份 SQL 与 17 份 Mapper XML 未检出禁用方言、空串等值或参数拼接。工作区（排除本地协议）、日志、Web 产物与 JAR 扫描未发现真实项目凭据泄露。既有示例与模拟数据命中未进入日志，Netty 和 Tomcat 的密钥标记来自与 Maven 缓存一致的依赖。git diff --check 通过，未提交。 |

@@ -6,7 +6,7 @@ import { useAdminAction } from '../../composables/useAdminAction.js'
 
 const props = defineProps({ api: { type: Function, required: true }, rlzyId: { type: String, required: true } })
 const { busy, error, run } = useAdminAction()
-const filters = ref({ rlzyId: '', toolName: '', outcome: '' })
+const filters = ref({ agentId: '', rlzyId: '', toolName: '', outcome: '' })
 const applied = ref({})
 const rows = ref([])
 const page = ref(1)
@@ -32,6 +32,7 @@ onMounted(() => load(1, filters.value))
       </div>
     </header>
     <form class="admin-inline admin-filters" @submit.prevent="load(1, filters)">
+      <label>场景标识<input v-model.trim="filters.agentId" placeholder="agentId" maxlength="64" /></label>
       <label>调用人<input v-model.trim="filters.rlzyId" placeholder="rlzy_id" maxlength="64" /></label>
       <label>工具名<input v-model.trim="filters.toolName" placeholder="精确匹配" /></label>
       <label>调用结果<select v-model="filters.outcome">
@@ -46,12 +47,13 @@ onMounted(() => load(1, filters.value))
     <div v-if="rows.length" class="admin-table-scroll">
       <table aria-label="脱敏调用审计">
         <thead><tr>
-          <th scope="col">时间 / 耗时</th><th scope="col">调用人</th><th scope="col">工具 / Trace ID</th>
+          <th scope="col">时间 / 耗时</th><th scope="col">场景</th><th scope="col">调用人</th><th scope="col">工具 / Trace ID</th>
           <th scope="col">调用结果</th><th scope="col">关联记录</th>
         </tr></thead>
         <tbody>
           <tr v-for="row in rows" :key="row.id">
             <td>{{ formatTime(row.createdAt) }}<br /><small>{{ row.durationMs }} ms</small></td>
+            <td>{{ row.agentId }}</td>
             <td>{{ row.rlzy_id }}</td>
             <td><code>{{ row.toolName }}</code><br /><small>{{ row.traceId }}</small></td>
             <td>{{ outcomes[row.outcome] }}<br /><small v-if="row.errorCode">{{ row.errorCode }}</small></td>

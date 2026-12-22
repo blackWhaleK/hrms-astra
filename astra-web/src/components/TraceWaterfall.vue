@@ -30,10 +30,10 @@ function hint(node) {
     <p v-if="!waterfall.turns.length" class="section-note">暂无回合。</p>
     <section v-for="turn in waterfall.turns" :key="turn.number" class="trace-turn">
       <header class="timeline-card-heading">
-        <h3>回合 {{ turn.number }} · v{{ turn.revision }}</h3>
+        <h3>回合 {{ turn.number }} · 场景 v{{ turn.revision }}</h3>
         <span class="section-note">{{ reason(turn) }}</span>
       </header>
-      <p v-if="turn.fromRevision" class="trace-revision">助手配置 v{{ turn.fromRevision }} → v{{ turn.revision }}</p>
+      <p v-if="turn.fromRevision" class="trace-revision">场景配置 v{{ turn.fromRevision }} → v{{ turn.revision }}</p>
       <p class="section-note">
         {{ traceTime(turn.run.first) }} · 活跃 {{ duration(turn.run.elapsed) }}
         <span v-if="turn.paused || turn.pausedMs != null"> · 挂起 {{ turn.paused ? '等待恢复' : duration(turn.pausedMs) }}</span>
@@ -41,7 +41,7 @@ function hint(node) {
 
       <section v-for="step in turn.steps" :key="step.number" class="trace-step">
         <header class="timeline-card-heading">
-          <h4>步骤 {{ step.number }}</h4>
+          <h4>步骤 {{ step.number }} · 场景 v{{ turn.revision }}</h4>
           <span class="section-note">{{ reason(step) }} · {{ duration(step.run.elapsed) }}</span>
         </header>
         <ul v-if="step.nodes.length" class="trace-nodes">

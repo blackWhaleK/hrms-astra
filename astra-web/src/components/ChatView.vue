@@ -79,7 +79,7 @@ onBeforeUnmount(() => lifetime.abort())
     <aside class="surface chat-rail" aria-label="会话管理">
       <form v-if="agents.length" class="chat-create" @submit.prevent="createSession">
         <label>
-          <span>助手</span>
+          <span>场景</span>
           <select v-model="agentId">
             <option v-for="agent in agents" :key="agent.agentId" :value="agent.agentId">{{ agent.name }}</option>
           </select>
@@ -90,7 +90,7 @@ onBeforeUnmount(() => lifetime.abort())
         </button>
         <p v-if="createError" class="form-error" role="alert">{{ createError }}</p>
       </form>
-      <p v-else class="section-note">当前身份没有可用助手。</p>
+      <p v-else class="section-note">当前身份没有可用场景。</p>
 
       <nav class="session-nav" aria-label="历史会话">
         <h2>历史会话</h2>
@@ -99,7 +99,7 @@ onBeforeUnmount(() => lifetime.abort())
           <li v-for="session in sessions" :key="session.sessionKey">
             <a :href="chatHref(session)" :aria-current="session.sessionKey === selection.sessionKey ? 'page' : undefined">
               <strong>{{ session.title }}</strong>
-              <small>{{ agentNames.get(session.agentId) ?? session.agentId }}</small>
+              <small>场景 · {{ agentNames.get(session.agentId) ?? session.agentId }}</small>
             </a>
           </li>
         </ul>

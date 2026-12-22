@@ -4,6 +4,22 @@
 {{- if or (not (regexMatch "^(/[a-zA-Z0-9_-]+)+$" .Values.mcp.endpoint)) (hasPrefix "/api/" .Values.mcp.endpoint) -}}
   {{- fail "mcp.endpoint must be an absolute path outside /api/ without a trailing slash" -}}
 {{- end -}}
+{{- $recruit := .Values.recruit -}}
+{{- if not (has $recruit.mode (list "mock" "http")) -}}
+  {{- fail "recruit.mode 必须为 mock 或 http" -}}
+{{- end -}}
+{{- if not (regexMatch "^[1-9][0-9]*$" (toString $recruit.timeoutMs)) -}}
+  {{- fail "recruit.timeoutMs 必须为正整数" -}}
+{{- end -}}
+{{- if or (hasKey $recruit "serviceToken") (hasKey $recruit "token") (hasKey $recruit "RECRUIT_SERVICE_TOKEN") -}}
+  {{- fail "招聘凭据只能通过 existingSecret 注入" -}}
+{{- end -}}
+{{- if not (regexMatch "^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9_.~-]*)*$" $recruit.baseUrl) -}}
+  {{- fail "recruit.baseUrl 必须是无凭据、无查询串的 HTTP(S) 地址" -}}
+{{- end -}}
+{{- if and (eq $recruit.mode "http") (empty $recruit.allowedHosts) -}}
+  {{- fail "招聘 HTTP 模式需要 recruit.allowedHosts" -}}
+{{- end -}}
 {{- $replicas := .Values.replicaCount -}}
 {{- if and .Values.autoscaling.enabled .Release.IsUpgrade -}}
   {{- with lookup "apps/v1" "Deployment" .Release.Namespace .Release.Name -}}
@@ -128,6 +144,20 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.existingSecret | quote }}
                   key: HRMS_SERVICE_TOKEN
+                  optional: true
+            - name: ASTRA_RECRUIT_MODE
+              value: {{ $recruit.mode | quote }}
+            - name: RECRUIT_API_BASE_URL
+              value: {{ $recruit.baseUrl | quote }}
+            - name: RECRUIT_ALLOWED_HOSTS
+              value: {{ $recruit.allowedHosts | quote }}
+            - name: RECRUIT_TIMEOUT_MS
+              value: {{ $recruit.timeoutMs | quote }}
+            - name: RECRUIT_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret | quote }}
+                  key: RECRUIT_SERVICE_TOKEN
                   optional: true
             - name: ASTRA_ADMIN_IDS
               value: {{ .Values.adminRlzyIds | quote }}

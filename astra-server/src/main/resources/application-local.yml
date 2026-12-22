@@ -32,6 +32,7 @@ astra:
     auth:
       header: ${HRMS_SERVICE_AUTH_HEADER:Authorization}
       token: ${HRMS_SERVICE_TOKEN:}
+  # 招聘独立于 HRMS，mock 不建表。http 可通过 Secret 注入服务令牌。
   recruit:
     mode: ${ASTRA_RECRUIT_MODE:mock}
     base-url: ${RECRUIT_API_BASE_URL:http://recruit-api.internal.company.com}

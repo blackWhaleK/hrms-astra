@@ -23,7 +23,8 @@ const count = new Intl.NumberFormat('zh-CN')
     <header>
       <h2>单步推理 #{{ node.seq }}</h2>
       <p class="section-note">
-        回合 {{ node.turn }} · 步骤 {{ node.step }} · 助手 v{{ node.request.agentRevision }}
+        回合 {{ node.turn }} · 步骤 {{ node.step }} · 场景 v{{ node.request.agentRevision }}
+        <template v-if="node.request.agentId"> · {{ node.request.agentId }}</template>
         <template v-if="node.request.modelProvider"> · {{ node.request.modelProvider }}</template>
         <template v-if="node.request.model"> · {{ node.request.model }}</template>
       </p>

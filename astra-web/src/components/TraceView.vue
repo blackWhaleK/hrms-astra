@@ -54,7 +54,7 @@ onBeforeUnmount(() => controller.abort())
         <option value="">选择历史会话</option>
         <option v-if="sessionKey && !selected" :value="sessionKey">当前选中的会话</option>
         <option v-for="session in sessions" :key="session.sessionKey" :value="session.sessionKey">
-          {{ session.title }} · {{ session.agentId }}
+          {{ session.title }} · 场景 {{ session.agentId }}
         </option>
       </select>
       <span v-if="loading" class="section-note" role="status">正在加载会话…</span>

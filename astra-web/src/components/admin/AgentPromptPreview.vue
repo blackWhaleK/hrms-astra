@@ -43,10 +43,10 @@ onScopeDispose(cancel)
 </script>
 
 <template>
-  <aside class="admin-previews" aria-label="分段提示词与工具预览">
-    <h3>System Prompt 预览</h3>
+  <aside class="admin-previews" aria-label="场景分段提示词与工具预览">
+    <h3>场景提示词预览</h3>
     <p v-if="status" class="section-note" role="status">{{ status }}</p>
-    <p v-else-if="!preview" class="section-note">{{ id ? '填写角色提示词和主模型后自动预览。' : '创建草稿后可预览。' }}</p>
+    <p v-else-if="!preview" class="section-note">{{ id ? '填写场景人设提示词和主模型后自动预览。' : '创建草稿后可预览。' }}</p>
     <template v-else>
       <p class="section-note">运行时上下文使用当前管理员身份预览。</p>
       <details v-for="(section, index) in preview.promptSections" :key="`${section.source}:${section.name}:${index}`" class="admin-detail" open>

@@ -18,7 +18,7 @@ spring:
       server:
         enabled: ${astra.mcp.enabled}
         name: hrms-astra
-        version: 1.4.0
+        version: 1.5.0
         protocol: STATELESS
         type: SYNC
         annotation-scanner:
@@ -81,6 +81,7 @@ management:
 astra:
   mcp:
     enabled: ${ASTRA_MCP_ENABLED:true}
+    # 固定前缀，实际路由为 POST {endpoint}/{agentId}。
     endpoint: ${ASTRA_MCP_ENDPOINT:/mcp}
   pod-name: ${ASTRA_POD_NAME:${HOSTNAME:local-node-1}}
   identity:

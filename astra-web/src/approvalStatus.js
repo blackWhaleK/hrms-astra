@@ -11,6 +11,7 @@ export function approvalLabel(status) {
 }
 
 const tools = {
+  recruit_recent_resumes: '查询近一个月简历',
   hr_policy_search: '检索人事制度',
   hr_payslip: '查询本人工资条',
   hr_my_profile: '查询本人档案',

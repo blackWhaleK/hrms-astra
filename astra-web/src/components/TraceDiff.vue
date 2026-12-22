@@ -19,7 +19,7 @@ watch(() => props.node.seq, seq => {
 }, { immediate: true })
 
 function option(node) {
-  return '#' + node.seq + ' · 回合 ' + node.turn + ' / 步骤 ' + node.step + ' · v' + node.request.agentRevision
+  return '#' + node.seq + ' · 回合 ' + node.turn + ' / 步骤 ' + node.step + ' · 场景 v' + node.request.agentRevision
 }
 </script>
 
@@ -37,7 +37,7 @@ function option(node) {
         </select>
       </label>
       <div v-if="comparison" :key="baseline.seq + '-' + node.seq" class="trace-inspector-list">
-        <p class="section-note">基准 v{{ baseline.request.agentRevision }} → 当前 v{{ node.request.agentRevision }}</p>
+        <p class="section-note">场景修订 · 基准 v{{ baseline.request.agentRevision }} → 当前 v{{ node.request.agentRevision }}</p>
         <h3>System Prompt 分段对比</h3>
         <p v-if="!comparison.prompts.length" class="section-note">没有可比较的提示词分段。</p>
         <TraceDiffGroup v-for="group in comparison.prompts" :key="group.id" :group="group" />

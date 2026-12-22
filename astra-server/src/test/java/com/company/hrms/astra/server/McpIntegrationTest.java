@@ -50,6 +50,7 @@ class McpIntegrationTest {
                     "capabilities":{},"clientInfo":{"name":"test","version":"1"}}}
                     """, 200);
             assertThat(initialized.at("/result/serverInfo/name").asText()).isEqualTo("hrms-astra");
+            assertThat(initialized.at("/result/serverInfo/version").asText()).isEqualTo("1.5.0");
             assertThat(initialized.at("/result/capabilities/tools").isObject()).isTrue();
             client.rpc("/mcp/" + SELF, EMPLOYEE, """
                     {"jsonrpc":"2.0","method":"notifications/initialized"}

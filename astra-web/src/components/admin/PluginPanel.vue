@@ -17,7 +17,7 @@ function toggle(plugin) {
       method: 'POST', body: { enabled: !plugin.enabled },
     })
     plugins.value = plugins.value.map(item => item.pluginId === row.pluginId ? row : item)
-  }, '已更新插件状态。后续 Agent 发布会采用该状态。')
+  }, '已更新插件状态。后续场景发布会采用该状态。')
 }
 
 onMounted(refresh)

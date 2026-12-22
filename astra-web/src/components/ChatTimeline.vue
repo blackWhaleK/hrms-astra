@@ -55,7 +55,7 @@ watch([rows, viewport, () => props.decisionId], () => {
       </article>
       <p v-else-if="row.kind === 'modelNotice'" class="revision-notice" role="status">{{ row.text }}</p>
       <p v-else-if="row.kind === 'revisionChange'" class="revision-notice">
-        已自动切换至助手配置 v{{ row.toRevision }}
+        已自动切换至场景配置 v{{ row.toRevision }}
       </p>
       <div v-else-if="row.kind === 'toolProgress'" class="timeline-card tool-card">
         <details>

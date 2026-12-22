@@ -2,7 +2,7 @@
 
 跟着本文做完，你会得到一个可供外部 Agent 调用的工具 `hr_my_department`。员工问“我在哪个部门？”，它默认只返回本人部门名称。传入 `{"include_id":true}` 后，才会多返回部门编号。案例使用本地模拟员工，**无需调用大模型，也无需新建业务表**。
 
-Astra 已经提供一个 MCP Server，默认地址是 `POST /mcp`。给它增加一项业务能力，只需让 Astra 发现工具，再由管理员授权。外部客户端用 `tools/list` 发现工具，用 `tools/call` 执行工具。每个工具有独立的名称和开关，共用同一个地址。
+Astra v1.5 按场景提供无状态端点 `POST /mcp/{agentId}`。先注册工具，再在“场景编排”绑定并发布，最后授权整个场景。客户端用 `tools/list` 发现工具，用 `tools/call` 调用。**开关影响该场景生效版本的全部工具**，本教程单独建立只绑定一个工具的演示场景。
 
 | 你要完成的事 | 从哪里开始 |
 | --- | --- |
@@ -13,7 +13,7 @@ Astra 已经提供一个 MCP Server，默认地址是 `POST /mcp`。给它增加
 | 工具找不到、调用被拒或结果不符合预期 | 看[排查表和源码入口](#debug) |
 | 外部平台要添加一条 MCP 连接，或需要独立地址 | 看[连接与部署](#connect) |
 
-> 本文对应 Astra v1.4。案例是教学代码，仓库默认没有安装这个插件。请在开发分支和独立的本地 Mock 环境练习。下文的人员标识只用于本地，生产接入必须由可信网关认证并注入身份。
+> 本文对应 Astra v1.5。案例是教学代码，仓库默认没有安装这个插件。请在开发分支和独立的本地 Mock 环境练习。下文的人员标识只用于本地，生产接入必须由可信网关认证并注入身份。
 
 <a id="step1"></a>
 ## 第 1 步　准备本地环境
@@ -35,12 +35,12 @@ docker compose ps
 | `RL000001`，管理员 | 查询管理目录、切换暴露开关、查审计 |
 | `RL000009`，普通员工 | 从 MCP 发现和调用工具。初始种子数据中属于综合管理部，编号 `D01` |
 
-先记住三个不同的名字。`hrms.department` 是插件 ID，`hr_my_department` 是客户端传的工具名，`/mcp` 是 HTTP 路径。**管理员能在目录看到工具，员工能从 MCP 发现工具，员工能用指定参数成功调用工具**，这三件事需要分别验证。
+先记住三个不同的名字。`hrms.department` 是插件 ID，`hr_my_department` 是客户端传的工具名，`/mcp/demo-department` 是演示场景的 HTTP 路径。**管理员能在目录看到工具，员工能从 MCP 发现工具，员工能用指定参数成功调用工具**，这三件事需要分别验证。
 
 <a id="step2"></a>
 ## 第 2 步　实现工具
 
-新建文件 `astra-hr/src/main/java/com/company/hrms/astra/hr/plugin/HrDepartmentPlugin.java`。保持下面的包名，才能复用同包的 [HrReadTools](../astra-hr/src/main/java/com/company/hrms/astra/hr/plugin/HrReadTools.java)。
+新建文件 `astra-extend/src/main/java/com/company/hrms/astra/hr/plugin/HrDepartmentPlugin.java`。保持下面的包名，才能复用同包的 [HrReadTools](../astra-extend/src/main/java/com/company/hrms/astra/hr/plugin/HrReadTools.java)。
 
 ```java
 package com.company.hrms.astra.hr.plugin;
@@ -95,12 +95,12 @@ public final class HrDepartmentPlugin implements AstraPlugin {
 | `Set.of("EMPLOYEE")` | 哪些角色可以发现和调用 | 满足任一所列角色即可。空集合允许所有已认证角色，管理员身份不会自动绕过角色限制 |
 | `invocation -> ...` | 实际执行的业务代码 | 只读本次请求的 `actor`。按字段构造响应，避免把整个身份对象发给外部 Agent |
 
-**接入真实业务数据时**，可参考 [HrAttendancePlugin](../astra-hr/src/main/java/com/company/hrms/astra/hr/plugin/HrAttendancePlugin.java) 在构造器接收 `HrmsGateway`。查询已有操作可复用 `HrReadTools.fetch`。需要跨人查询时在 Schema 中显式声明 `target_rlzy_id`，由 `ToolGate` 和业务网关共同校验目标。列表和部门汇总还要在数据源按授权范围筛选。返回前按业务使用 [FieldMask](../astra-hr/src/main/java/com/company/hrms/astra/hr/security/FieldMask.java) 或只提取允许字段，`HrReadTools.result` 只标记数据来源，不会自动识别任意 JSON 里的隐私字段。
+**接入真实业务数据时**，可参考 [HrAttendancePlugin](../astra-extend/src/main/java/com/company/hrms/astra/hr/plugin/HrAttendancePlugin.java) 在构造器接收 `HrmsGateway`。查询已有操作可复用 `HrReadTools.fetch`。需要跨人查询时在 Schema 中显式声明 `target_rlzy_id`，由 `ToolGate` 和业务网关共同校验目标。列表和部门汇总还要在数据源按授权范围筛选。返回前按业务使用 [FieldMask](../astra-extend/src/main/java/com/company/hrms/astra/hr/security/FieldMask.java) 或只提取允许字段，`HrReadTools.result` 只标记数据来源，不会自动识别任意 JSON 里的隐私字段。
 
 <a id="step3"></a>
 ## 第 3 步　把插件注册到 Astra
 
-打开 [HrRuntimeAutoConfiguration.java](../astra-hr/src/main/java/com/company/hrms/astra/hr/config/HrRuntimeAutoConfiguration.java)。在文件顶部已有插件导入旁加入下面一行。
+打开 [HrRuntimeAutoConfiguration.java](../astra-extend/src/main/java/com/company/hrms/astra/hr/config/HrRuntimeAutoConfiguration.java)。在文件顶部已有插件导入旁加入下面一行。
 
 ```java
 import com.company.hrms.astra.hr.plugin.HrDepartmentPlugin;
@@ -115,11 +115,11 @@ import com.company.hrms.astra.hr.plugin.HrDepartmentPlugin;
     }
 ```
 
-Spring 启动时会收集 `AstraPlugin` Bean。[HrExtensionCatalog](../astra-hr/src/main/java/com/company/hrms/astra/hr/revision/HrExtensionCatalog.java) 负责解析可执行版本，[DbMcpCatalog](../astra-store-db/src/main/java/com/company/hrms/astra/store/db/DbMcpCatalog.java) 负责汇总工具、开关和审批覆盖。到这里，工具已经能进入管理目录，**对外暴露仍默认关闭**。
+Spring 启动时会收集 `AstraPlugin` Bean。[HrExtensionCatalog](../astra-extend/src/main/java/com/company/hrms/astra/hr/revision/HrExtensionCatalog.java) 负责解析可执行版本，[DbMcpCatalog](../astra-store-db/src/main/java/com/company/hrms/astra/store/db/DbMcpCatalog.java) 负责汇总工具、开关和审批覆盖。到这里，工具已经能进入管理目录，**对外暴露仍默认关闭**。
 
 - 如果只给已有插件加一个工具，把新的 `ToolDef` 加到那个插件的 `tools()` 返回列表即可，无需重复注册 Bean。
-- 工具名全局唯一，使用 1～64 个英文字母、数字、下划线或短横线。`ext_hr_` 前缀留给声明式工具。插件版本使用语义化版本号。升级已有插件前应检查已发布 Agent 和在途审批引用的旧版本。
-- 不要添加 `@Tool`、`@McpTool`、独立 Controller 或静态工具表。Astra 需要逐请求裁剪目录。若还希望 Web 对话里的 Agent 使用新工具，另到“Agent 编排”绑定并发布新修订。
+- 工具名全局唯一，使用 1～64 个英文字母、数字、下划线或短横线。`ext_hr_` 前缀留给声明式工具。插件版本使用语义化版本号。升级已有插件前应检查已发布场景 和在途审批引用的旧版本。
+- 不要添加 `@Tool`、`@McpTool`、独立 Controller 或静态工具表。Astra 需要逐请求裁剪目录。Web 与 MCP 共用场景绑定，单独发布工具不会改变场景当前的工具快照。
 
 ### 给新插件补一个可重复运行的测试
 
@@ -143,10 +143,12 @@ class DepartmentMcpIntegrationTest {
              var model = new MockOpenAiGateway();
              var app = SpringApplication.run(AstraServerApplication.class, infra.arguments(model.url()))) {
             var client = ServerIntegrationTest.api(app);
+            // 仅用于隔离测试库，发布只绑定演示工具的员工自助场景修订。
+            publishSelf(client, TOOL);
             assertThat(list(client, EMPLOYEE).toString()).doesNotContain(TOOL);
             rejected(client, TOOL, "{}", "E_FORBIDDEN");
 
-            expose(client, TOOL, true);
+            expose(client, SELF, true);
             assertThat(list(client, EMPLOYEE).toString()).contains(TOOL);
             var basic = call(client, EMPLOYEE, TOOL, "{}");
             assertThat(text(basic)).contains("综合管理部").doesNotContain("dept_id", "rlzy_id");
@@ -155,19 +157,14 @@ class DepartmentMcpIntegrationTest {
             assertThat(text(full)).contains("综合管理部", "D01");
             rejected(client, TOOL, "{\"target_rlzy_id\":\"RL000001\"}", "E_RELATION");
 
-            expose(client, TOOL, false);
+            expose(client, SELF, false);
             rejected(client, TOOL, "{}", "E_FORBIDDEN");
         }
     }
 }
 ```
 
-本例在 M7 基线额外增加了一个插件和一个工具。同步调整两处全量目录断言，保留原有权限与默认关闭的断言。
-
-| 测试文件 | 在本例中的改动 |
-| --- | --- |
-| [AdminCatalogIntegrationTest.java](../astra-server/src/test/java/com/company/hrms/astra/server/AdminCatalogIntegrationTest.java) | `client.get(plugins, ADMIN, 200)` 的 `hasSize(4)` 改为 `hasSize(5)` |
-| [McpAdminIntegrationTest.java](../astra-server/src/test/java/com/company/hrms/astra/server/McpAdminIntegrationTest.java) | `client.get(ROOT + "/tools", ADMIN, 200)` 的 `hasSize(16)` 改为 `hasSize(17)` |
+本例额外增加一个插件，请将 [AdminCatalogIntegrationTest.java](../astra-server/src/test/java/com/company/hrms/astra/server/AdminCatalogIntegrationTest.java) 中插件列表的 `hasSize(5)` 改为 `hasSize(6)`。注册插件本身不会增加预置场景或修改其工具绑定，保留场景目录的数量和默认关闭断言。
 
 `HrReadToolsTest` 手工构造原有四个插件，未加入新插件时它的计数保持不变。只修改现有插件的读者应按实际变化检查断言。
 
@@ -196,7 +193,7 @@ java -jar astra-server/target/astra-server-0.1.0-SNAPSHOT.jar \
 
 ```bash
 BASE=http://127.0.0.1:8080
-MCP_URL="$BASE/mcp"
+SCENE=demo-department
 ADMIN_ID=RL000001
 EMPLOYEE_ID=RL000009
 TOOL=hr_my_department
@@ -207,23 +204,42 @@ astra_admin() {
 }
 
 astra_expose() {
-  astra_admin -X PUT "$BASE/api/v1/admin/mcp/tools/$1/exposure" \
+  astra_admin -X PUT "$BASE/api/v1/admin/mcp/scenes/$1/exposure" \
     -d "$(jq -nc --argjson enabled "$2" '{enabled:$enabled}')"
 }
 
+astra_publish_demo() {
+  local draft created publication
+  draft=$(jq -nc --arg id "$1" --arg tool "$2" '{
+    id:$id,name:($id + " 演示场景"),allowedRoles:["EMPLOYEE","ADMIN"],
+    draft:{persona:"查询演示",primaryModel:"deepseek-chat",maxSteps:8,
+           streaming:false,tools:[$tool],skills:[]}
+  }') || return 1
+  created=$(astra_admin -X POST "$BASE/api/v1/admin/agents" -d "$draft") || return 1
+  publication=$(echo "$created" | jq -ec '{expectedUpdatedAt:.updatedAt,changelog:"首次发布"}') || return 1
+  astra_admin -X POST "$BASE/api/v1/admin/agents/$1/publish" -d "$publication"
+}
+
 curl -fsS http://127.0.0.1:8081/actuator/health/readiness | jq .status
-astra_admin "$BASE/api/v1/admin/mcp/tools" |
-  jq --arg name "$TOOL" '.[] | select(.toolName == $name) |
-    {toolName,source,revision,enabled,exposed,covered,meta}'
 ```
 
-新环境里应看到 `source="hrms.department"`、`revision="1.0.0"`、`enabled=true`、`exposed=false`。没有输出时，先检查 Bean、包名和启动的 JAR 是否已重新打包。若工具已对外开放，先确认环境和授权归属，不要在共享环境中直接覆盖别人的设置。
+仅验证预置工具时，先设 `TOOL=hr_my_profile`。下面第一行只在独立环境首次创建演示场景时运行。创建失败请先检查标识是否已存在及插件是否打进 JAR。不要覆盖或授权他人的同名场景。也可在“场景编排”创建、绑定并发布。
+
+```bash
+astra_publish_demo "$SCENE" "$TOOL" | jq '{id,activeRevision,enabled}'
+astra_admin "$BASE/api/v1/admin/mcp/scenes" |
+  jq --arg id "$SCENE" '.[] | select(.agentId == $id) |
+    {agentId,name,endpointPath,activeRevision,allowedRoles,enabled,exposed,covered,tools}'
+```
+
+检查 `endpointPath` 为 `/mcp/demo-department`，`activeRevision` 为 1，且 `tools` 只含选定工具。默认 `exposed=false`。
 
 | 字段 | 怎么读 |
 | --- | --- |
-| `enabled` | 底层代码插件或声明式工具是否已启用 |
-| `exposed` | 管理员是否允许该工具对 MCP 客户端开放 |
-| `covered` | 写工具是否具备可用兜底审批规则。只读工具为 `true` |
+| `enabled` / `tools[].enabled` | 场景是否启用 / 底层插件或声明式工具是否启用 |
+| `exposed` | 场景授权，持久化在 `mcp_scene_exposures` |
+| `covered` | 所有写工具是否均有适用于此场景的审批兜底 |
+| `allowedRoles` / `tools[].meta.requiredRoles` | 调用者须同时符合场景和目标工具的角色要求 |
 
 <a id="step5"></a>
 ## 第 5 步　以员工身份连接 MCP，再用管理员身份授权
@@ -232,7 +248,7 @@ astra_admin "$BASE/api/v1/admin/mcp/tools" |
 
 ```bash
 astra_rpc() {
-  curl -sS --fail-with-body "$MCP_URL" \
+  curl -sS --fail-with-body "$BASE/mcp/$SCENE" \
     -H "X-Rlzy-Id: $EMPLOYEE_ID" \
     -H 'Content-Type: application/json' \
     -H 'Accept: application/json, text/event-stream' \
@@ -259,15 +275,15 @@ astra_list
 astra_call "$TOOL" '{}' | jq '.result'
 ```
 
-应看到服务名 `hrms-astra` 和 `tools` 能力。初始化通知返回 HTTP 202，空响应是正常的。首次授权前，列表里找不到 `hr_my_department`，按名称强行调用会得到 `isError=true` 和 `E_FORBIDDEN`。
+应看到服务名 `hrms-astra`、版本 `1.5.0` 和 `tools` 能力。初始化通知返回 HTTP 202，空响应是正常的。首次授权前，列表里找不到 `hr_my_department`，按名称强行调用会得到 `isError=true` 和 `E_FORBIDDEN`。
 
 现在任选一种方式授权。
 
-- **页面操作**　用本地管理员进入[管理后台 → MCP 对外暴露](http://127.0.0.1:8080/?rlzy_id=RL000001#/admin?section=mcp)，搜索 `hr_my_department`，打开“允许 MCP 暴露”。
-- **命令行操作**　运行下方第一行。它发送 `PUT /api/v1/admin/mcp/tools/hr_my_department/exposure`，请求体为 `{"enabled":true}`。这里的 `enabled` 设置的是 MCP 开关，响应中对应 `exposed`。
+- **页面操作**　用本地管理员进入[管理后台 → MCP 场景暴露](http://127.0.0.1:8080/?rlzy_id=RL000001#/admin?section=mcp)，定位 `demo-department` 并核对完整工具清单，打开“允许 MCP 暴露”。
+- **命令行操作**　运行下方第一行。它发送 `PUT /api/v1/admin/mcp/scenes/{agentId}/exposure`，请求体为 `{"enabled":true}`。这里的 `enabled` 设置的是 MCP 开关，响应中对应 `exposed`。
 
 ```bash
-astra_expose "$TOOL" true | jq '{toolName,enabled,exposed}'
+astra_expose "$SCENE" true | jq '{agentId,enabled,exposed}'
 astra_list
 ```
 
@@ -310,10 +326,10 @@ astra_call "$TOOL" '{"target_rlzy_id":"RL000001"}' | jq '.result'
 ## 第 7 步　查审计，关掉开关再验证
 
 ```bash
-astra_admin "$BASE/api/v1/admin/mcp/audits?rlzy_id=$EMPLOYEE_ID&toolName=$TOOL&page=1&size=20" |
-  jq '.[] | {traceId,toolName,outcome,errorCode,durationMs,sessionKey,decisionId}'
+astra_admin "$BASE/api/v1/admin/mcp/audits?agentId=$SCENE&rlzy_id=$EMPLOYEE_ID&toolName=$TOOL&page=1&size=20" |
+  jq '.[] | {traceId,agentId,toolName,outcome,errorCode,durationMs,sessionKey,decisionId}'
 
-astra_expose "$TOOL" false | jq '{toolName,exposed}'
+astra_expose "$SCENE" false | jq '{agentId,exposed}'
 astra_list
 astra_call "$TOOL" '{}' | jq '.result'
 ```
@@ -384,32 +400,35 @@ astra_admin -X POST "$CATALOG/$HTTP_TOOL/test" -d "$TRIAL" | jq .
 PUBLISH=$(echo "$DRAFT" | jq -c '{expectedUpdatedAt:.updatedAt,changelog:"发布办公地点查询"}')
 astra_admin -X POST "$CATALOG/$HTTP_TOOL/publish" -d "$PUBLISH" |
   jq '{id,activeRevision,enabled}'
-astra_expose "$HTTP_TOOL" true | jq '{toolName,exposed}'
+SCENE=demo-office
+astra_publish_demo "$SCENE" "$HTTP_TOOL" | jq '{id,activeRevision,enabled}'
+astra_expose "$SCENE" true | jq '{agentId,exposed}'
 astra_list
 astra_call "$HTTP_TOOL" '{}' | jq -r '.result.content[0].text'
-astra_expose "$HTTP_TOOL" false | jq .exposed
+astra_expose "$SCENE" false | jq .exposed
 ```
 
-看到办公地点和掩码电话后，可停止终端 C。关闭暴露会保留已发布定义，重复练习时从管理后台打开现有工具、编辑草稿并重新发布。声明式工具使用 `ext_hr_` 前缀，只允许 L1～L3。试调只有获准的只读 GET 会访问网络，写请求只做离线预览。
+看到办公地点和掩码电话后，可停止终端 C。关闭暴露会保留已发布定义，重复练习时从管理后台打开现有工具、编辑草稿并重新发布，然后在“场景编排”重新发布场景以更新绑定快照。声明式工具使用 `ext_hr_` 前缀，只允许 L1～L3。试调只有获准的只读 GET 会访问网络，写请求只做离线预览。
 
 <a id="write-tool"></a>
 ## 可选案例 B　从申请到回执，走一遍审批
 
 **仅限隔离 Mock 环境。** 下面会实际创建模拟请假单。用现有 `hr_leave_apply` 先走通审批，再设计新写工具。继续使用第 4、5 步的终端 B。
 
-1. 在“管理后台 → 审批配置”确认有启用的审批组、有效成员和覆盖该工具的兜底规则。申请人部门留空，Agent 范围需适用于 `astra.mcp`。仅绑定普通 Web 助手的规则无法覆盖 MCP。Mock 环境预置了 `mock-hr-approvers`。
-2. 管理员开启暴露，员工只提交一次。示例中 `jq` 会先验证成功标志，再把文本中的审批 JSON 解析成对象。
+1. 在“管理后台 → 审批配置”确认有启用的审批组、有效成员和覆盖该工具的兜底规则。申请人部门留空，场景标识留空或填 `hr-self-service`。MCP 复用该场景的 Web 审批规则。Mock 环境预置了 `mock-hr-approvers`。
+2. 管理员先核对员工自助场景的所有工具，确认演示前开关关闭，再授权整个场景。员工只提交一次。示例中 `jq` 会先验证成功标志，再把文本中的审批 JSON 解析成对象。
 
 ```bash
-astra_expose hr_leave_apply true | jq '{exposed,covered}'
+SCENE=hr-self-service
+astra_expose "$SCENE" true | jq '{exposed,covered}'
 PENDING=$(astra_call hr_leave_apply \
   '{"leave_type":"ANNUAL","start_date":"2026-12-21","end_date":"2026-12-22"}' |
   jq -ec 'select(.result.isError == false) | .result.content[0].text | fromjson |
           select(.status == "PENDING_APPROVAL")')
-echo "$PENDING" | jq '{status,approvalId,sessionKey,toolName,summary,approvalPath,expiresAt}'
+echo "$PENDING" | jq '{status,approvalId,sessionKey,agentId,toolName,summary,approvalPath,expiresAt}'
 ```
 
-3. 看到 `PENDING_APPROVAL` 表示申请已进入审批，尚未执行写入。用模拟审批人 `RL000001` 在工作台“审批中心”处理该单。未打包前端时，可在核对审批号后使用下方接口批准**刚创建、尚未处理**的模拟申请。页面和接口二选一。
+3. 看到 `PENDING_APPROVAL` 表示系统已创建绑定当前场景的 `loop_id=astra.mcp` 会话，无需调用外部模型。申请已进入审批，尚未执行写入。用模拟审批人 `RL000001` 在工作台“审批中心”处理该单。未打包前端时，可在核对审批号后使用下方接口批准**刚创建、尚未处理**的模拟申请。页面和接口二选一。
 
 ```bash
 APPROVAL_ID=$(echo "$PENDING" | jq -er '.approvalId')
@@ -431,13 +450,13 @@ astra_call astra_approval_status_get "$POLL_ARGS" | jq '.result'
 | `REJECTED` / `EXPIRED` / `FAILED` | 已结束，按驳回、过期或执行失败分别处理 |
 | `UNCERTAIN_RECONCILIATION` | 交管理员对账，保留原申请号，不自动补发 |
 
-状态工具由系统自动披露。只要有可见写工具或本人历史 MCP 审批单，就能在目录中看到它。可单传 `approvalId` 或 `sessionKey`，同时传入必须对应同一单。空对象返回 `E_RELATION`，跨人或错配返回 `E_FORBIDDEN`。结束后用 `astra_expose hr_leave_apply false` 关闭演示授权。
+状态工具由系统自动披露。在原场景，只要有可见写工具或本人在该场景有历史 MCP 审批单，就能在目录中看到它。可单传 `approvalId` 或 `sessionKey`，同时传入必须对应同一单。空对象返回 `E_RELATION`，跨人、跨场景或错配返回 `E_FORBIDDEN`。结束后用 `astra_expose "$SCENE" false` 关闭演示授权。服务运行期间，撤销场景授权后本人仍可在原端点查单。
 
 ### 开发自己的写工具时，还要接上哪些环节
 
-1. 参考 [HrWriteTools.leave](../astra-hr/src/main/java/com/company/hrms/astra/hr/plugin/HrWriteTools.java) 定义必填字段、角色和敏感级别。对外写入设 `readOnly=false`、`outward=true`，使用与下游能力一致的幂等策略。声明式写工具仅允许非破坏性 POST。
+1. 参考 [HrWriteTools.leave](../astra-extend/src/main/java/com/company/hrms/astra/hr/plugin/HrWriteTools.java) 定义必填字段、角色和敏感级别。对外写入设 `readOnly=false`、`outward=true`，使用与下游能力一致的幂等策略。声明式写工具仅允许非破坏性 POST。
 2. 新增标准 HRMS 写操作时，在 [HrmsGateway.WriteOperation](../astra-spi/src/main/java/com/company/hrms/astra/spi/hrms/HrmsGateway.java) 定义与工具同名的映射并校验人员、部门范围。补齐 Mock 和真实网关的写入与原键查单，参照 [HTTP 对接契约](hrms-http-integration.md)。新增业务类型先按团队流程确认规格。
-3. 把处理函数注册进插件，或发布声明式工具。处理函数使用内核提供的 `invocation.effectId()`，下游沿用它作为 `Idempotency-Key`。配置审批兜底后再开放 MCP。禁止在预检、试调或申请创建时直接调用下游写接口。
+3. 把处理函数注册进插件，或发布声明式工具。处理函数使用内核提供的 `invocation.effectId()`，下游沿用它作为 `Idempotency-Key`。配置审批兜底，绑定并发布场景后再开放 MCP。禁止在预检、试调或申请创建时直接调用下游写接口。
 4. 用 [McpWriteIntegrationTest](../astra-server/src/test/java/com/company/hrms/astra/server/McpWriteIntegrationTest.java) 验证无权请求不建会话、审批前零写入、驳回不执行、同意只执行一次、超时原键查单、未知结果对账及跨人查询拒绝。写请求使用普通事务原子提交专属会话、首次审批和审计，不要在员工调用路径获取审批配置全局锁。
 
 
@@ -448,30 +467,30 @@ astra_call astra_approval_status_get "$POLL_ARGS" | jq '.result'
 
 | 客户端字段 | 本地示例 |
 | --- | --- |
-| 连接名称 | `astra-hr`，仅供客户端辨认 |
+| 连接名称 | `demo-department`，仅供客户端辨认 |
 | 传输方式 | Streamable HTTP，无状态 |
-| 地址 | `http://127.0.0.1:8080/mcp`。客户端若运行在另一台机器或容器中，请换成它能访问的可信网关地址 |
+| 地址 | `http://127.0.0.1:8080/mcp/demo-department`。客户端若运行在另一台机器或容器中，请换成它能访问的可信网关地址 |
 | 身份 | 仅本地 Mock 直连时设置请求头 `X-Rlzy-Id: RL000009` |
 | 请求格式 | `Content-Type: application/json`，`Accept: application/json, text/event-stream` |
-| 验收 | 开启示例工具，刷新工具列表，确认能看到 `hr_my_department` 及布尔参数 `include_id`。请客户端调用一次，再到审计表核对身份与结果 |
+| 验收 | 授权演示场景，刷新工具列表，确认能看到 `hr_my_department` 及布尔参数 `include_id`。请客户端调用一次，再到审计表核对身份与结果 |
 
-**平台接入前**，确认网关会剥离外部自行传入的 `X-Rlzy-Id` 和 `rlzy_id`，根据已认证的实际使用人注入身份。不要把管理员标识配置为多人共享连接的固定身份。工具目录也应按身份隔离，不能缓存某人的列表供其他人共用。
+**平台接入前**，确认网关会剥离外部自行传入的 `X-Rlzy-Id` 和 `rlzy_id`，根据已认证的实际使用人注入身份。不要把管理员标识配置为多人共享连接的固定身份。工具目录也应按场景与身份隔离，不能缓存某人的列表供其他人共用。
 
 **需要换地址时**，在启动 Astra 的进程中设置 `ASTRA_MCP_ENABLED=true` 和 `ASTRA_MCP_ENDPOINT=/hr/mcp`，移除第 4 步中覆盖它们的命令行参数，重启后同步更新客户端和网关路由。也可在 Helm 设置 `mcp.enabled` 和 `mcp.endpoint`。路径使用固定段，避免 `/api/` 前缀和结尾斜杠。关闭端点可设 `ASTRA_MCP_ENABLED=false`，授权记录仍然保留。
 
-当前每个服务实例只配置一个 MCP 路径。改路径会替换旧路径。若需要另一套独立服务，可单独部署实例并配置独立路由。共用同一业务 schema 的实例会共享工具开关、规则和审计，改连接名或 URL 无法隔离授权。有独立权限边界要求时，请先设计存储和身份隔离方案。参见 [Helm 部署说明](../deploy/helm/README.md)。
+调整前缀后，演示场景的地址变为 `POST /hr/mcp/demo-department`。每个场景都有独立地址。以 [astra-extend](../astra-extend) 的 `recruit` 招聘扩展为例，默认前缀下授权 `recruit-talent` 后，经理、HRBP 或管理员可连接 `POST /mcp/recruit-talent`，调用 `recruit_recent_resumes`，传 `{}` 或 `{"keyword":"Java"}`。返回结果按部门隔离，手机号已掩码。参见 [Helm 部署说明](../deploy/helm/README.md)。
 
 <a id="debug"></a>
 ## 遇到问题，按请求经过的顺序排查
 
 | 现象 | 第一处要查的地方 |
 | --- | --- |
-| HTTP 404 | 查看实际 MCP 开关和路径。默认是 `POST /mcp`，无 `/api/v1` 前缀 |
+| HTTP 404 | 查看实际 MCP 开关和路径。默认是 `POST /mcp/{agentId}`，裸前缀、未知场景或多层子路径均无对应路由 |
 | HTTP 401 / `E_FORBIDDEN` | 检查请求是否携带有效身份。即使 `initialize` 和 `tools/list` 也需要身份 |
 | 管理接口 403 | 确认使用管理员身份。普通员工只能在授权范围内调用 |
-| 管理目录没有工具 | Java 插件检查 Bean 是否装配并打进当前 JAR。HTTP 工具检查是否已发布，仅保存草稿还不够 |
-| 管理目录有，员工列表没有 | 核对 `enabled`、`exposed`、`meta.requiredRoles` 和写工具的 `covered`。停用底层工具会保留授权，但不能继续调用 |
-| 打开写工具或修改规则时收到 409 | 查看 `detail.missingApprovalCoverage`，为受影响的工具补全有效兜底。恢复底层工具时也会重新检查 |
+| 管理目录没有工具 | Java 插件检查 Bean 是否装配并打进当前 JAR。HTTP 工具检查是否已发布，再检查场景生效版本是否绑定该工具 |
+| 管理目录有，员工列表没有 | 核对场景 `allowedRoles`、`enabled`、`exposed`、`meta.requiredRoles` 和写工具的 `covered`。停用底层工具会保留授权，但不能继续调用 |
+| 暴露含写工具的场景或修改规则时收到 409 | 查看 `detail.missingApprovalCoverage`，为受影响的工具补全有效兜底。恢复底层工具时也会重新检查 |
 | `E_RELATION` | 对比 `tools/list` 中的 `inputSchema`，检查属性名、类型和必填项。无参用 `{}`，轮询至少传一个编号 |
 | `E_DATA_SCOPE` | 当前身份无权操作目标员工或部门。不要通过改请求身份规避限制 |
 | `E_VERIFICATION_REQUIRED` | 如果上一笔结果未知，查原申请的最新回执，必要时转人工对账 |

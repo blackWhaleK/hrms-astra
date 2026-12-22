@@ -51,7 +51,7 @@ function removeRule() {
             <option v-for="group in groups" :key="group.groupId" :value="group.groupId">{{ group.name }}</option>
           </select>
         </label>
-        <label>Agent 标识<input v-model.trim="draft.agentId" maxlength="64" placeholder="留空匹配全部" /></label>
+        <label>场景标识<input v-model.trim="draft.agentId" maxlength="64" placeholder="留空匹配全部" /></label>
         <label>工具名<input v-model.trim="draft.toolName" maxlength="64" placeholder="留空匹配全部" /></label>
         <label>申请部门<input v-model.trim="draft.requesterDeptId" maxlength="64" placeholder="留空匹配全部" /></label>
         <label>优先级<input v-model.number="draft.priority" type="number" step="1" required /></label>

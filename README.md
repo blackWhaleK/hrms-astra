@@ -6,20 +6,20 @@
 
 ## 1. 项目概览与模块架构
 
-HRMS Astra 是一套面向企业内部人事场景的受控智能助手系统，支持**独立工作台门户**与 **HRMS `?rlzy_id=...&embed=1` iframe 嵌入**双模式运行，内置 4 个 HR 插件（11 个只读查询工具 + 5 个受控审批写工具）、管理后台（Agent 提示词与版本发布回滚、声明式 HTTP 工具工厂、Skill 库、审批组路由、制度重索引、异常对账）以及单步分段 Prompt Diff 的 Trace 审计台。
+HRMS Astra 是一套面向企业内部人事场景的受控智能工作台，支持**独立工作台门户**与 **HRMS `?rlzy_id=...&embed=1` iframe 嵌入**双模式运行，内置 5 个 HR 与招聘插件（12 个只读查询工具 + 5 个受控审批写工具）、管理后台（场景编排与提示词与版本发布回滚、声明式 HTTP 工具工厂、Skill 库、审批组路由、制度重索引、异常对账）以及单步分段 Prompt Diff 的 Trace 审计台。
 
 ### 1.1 四层单向依赖模块结构
 
 | 层级 | 模块 | 职责说明 |
 | --- | --- | --- |
-| **L4 门面与交付层** | `astra-web`<br>`astra-server`<br>`astra-mcp`<br>`deploy/helm` | Vue 3 极简工作台（纯 JS + 原生 CSS，零重型第三方 UI 库）；Spring Boot `3.5.9` REST/SSE 服务、无状态 MCP 工具端点（`POST /mcp`）、Actuator 独立管理端口（`8081`）与 90 天保留期清理；K8s Helm Chart |
-| **L3 基础设施与业务适配层** | `astra-store-db`<br>`astra-model-springai`<br>`astra-search-es7`<br>`astra-hr` | GaussDB 505 / openGauss 5.1（`A` 模式、全库零物理外键、原生 MyBatis XML）账本存储与 Redis `6.2.20` 跨副本通知；OpenAI/DeepSeek 与公司内 `xzAiGateway` 多模型路由适配器；ES 7.x `bm25`（免向量）/`hybrid` 制度检索；HR 工具集与 `MockHrmsGateway` / `HttpHrmsGateway` |
+| **L4 门面与交付层** | `astra-web`<br>`astra-server`<br>`astra-mcp`<br>`deploy/helm` | Vue 3 极简工作台（纯 JS + 原生 CSS，零重型第三方 UI 库）；Spring Boot `3.5.9` REST/SSE 服务、无状态 MCP 场景端点（`POST /mcp/{agentId}`）、Actuator 独立管理端口（`8081`）与 90 天保留期清理；K8s Helm Chart |
+| **L3 基础设施与业务适配层** | `astra-store-db`<br>`astra-model-springai`<br>`astra-search-es7`<br>`astra-extend` | GaussDB 505 / openGauss 5.1（`A` 模式、全库零物理外键、原生 MyBatis XML）账本存储与 Redis `6.2.20` 跨副本通知；OpenAI/DeepSeek 与公司内 `xzAiGateway` 多模型路由适配器；ES 7.x `bm25`（免向量）/`hybrid` 制度检索；招聘扩展 `recruit`、HR 工具集与 `MockHrmsGateway` / `HttpHrmsGateway` |
 | **L2 纯 Java 内核管控层** | `astra-spi`<br>`astra-core`<br>`astra-loop-default` | 插件/工具/模型/网关 SPI；`InboxManager`、`ToolGate`、副作用三明治（`EffectRuntime`）、`UncertainEffectFence` 未知结果围栏、L4 工资条机密隔离、回合级版本与模型档位锁定（零 Spring/DB 依赖） |
 | **L1 协议与账本基座层** | `astra-protocol`<br>`astra-ledger`<br>`astra-testkit` | 核心领域 `record`、RFC 8785 JCS 规范化、`SHA-256` 哈希链、`AES-256-GCM` 加解密；无副作用纯函数 `Reducer` 与 Timeline / Trace 投影；纯内存端到端测试套件 |
 
 ### 1.2 核心文档导航
 
-- [系统架构与业务规格说明书 v1.4](docs/agnes-java-spec.md)
+- [系统架构与业务规格说明书 v1.5](docs/agnes-java-spec.md)
 - [公司内智能平台大模型应用服务接入手册 V1.6](docs/内网模型接口协议.md)
 - [MCP 工具开发实战（Java 插件、HTTP 工具、授权调用与审批回执）](docs/mcp-tool-guide.md)
 - [自研 HRMS HTTP 接口对接与验收契约](docs/hrms-http-integration.md)
@@ -57,6 +57,17 @@ HRMS Astra 是一套面向企业内部人事场景的受控智能助手系统，
 
 ---
 
+### 2.1 场景、招聘与 MCP（v1.5）
+
+预置员工自助场景（`hr-self-service`）、部门经理场景（`hr-manager-copilot`）、HRBP 专员场景（`hr-bp-workbench`）和招聘管理场景（`recruit-talent`）。已有自定义名称保持不变。场景编排继续使用 `/api/v1/admin/agents`，Web 新回合锁定当时的场景修订和模型。
+
+`astra-extend` 的 `recruit.resume` 插件提供只读工具 `recruit_recent_resumes`。参数为 `{}` 或 `{"keyword":"Java"}`。上海日期从今天往前 30 天到今天，两端均含。经理可查本部门，HRBP 可查分管部门，管理员可查全部，手机号统一掩码。两个 Profile 的 `ASTRA_RECRUIT_MODE` 均默认 `mock`，数据在内存中生成。切换 `http` 时按 [.env.example](.env.example) 配置地址、白名单和超时，可选的 `RECRUIT_SERVICE_TOKEN` 由环境或 Secret 注入。
+
+- MCP 服务版本 `1.5.0`。通过可信网关注入 `X-Rlzy-Id`，连接 `POST /mcp/{agentId}`。例如招聘客户端使用 `POST /mcp/recruit-talent`。前缀由 `ASTRA_MCP_ENDPOINT` 配置。
+- 管理员用 `GET /api/v1/admin/mcp/scenes` 查看完整场景，再用 `PUT /api/v1/admin/mcp/scenes/{agentId}/exposure` 提交 `{"enabled":true}` 或 `{"enabled":false}`。开关存入 `mcp_scene_exposures`，默认关闭。开启前须启用并发布场景，且全部写工具具备审批兜底。每次调用按当前版本、插件状态、角色及数据范围校验。
+- 用 `GET /api/v1/admin/mcp/audits?agentId=recruit-talent` 核对脱敏审计。写操作收到 `PENDING_APPROVAL` 后，申请人回到原场景端点调用 `astra_approval_status_get`。详见 [MCP 实战](docs/mcp-tool-guide.md)。
+- **存量升级**请先停旧副本并备份。幂等升级脚本会清理旧工具开关，历史审计归入 `astra.mcp`。升级后按场景重新核准授权，见 [部署说明](deploy/helm/README.md)。
+
 ## 3. 公司内网实机联调准备清单与操作手册（`intranet` Profile）
 
 工程已内置 `application-intranet.yml`，支持通过 `--spring.profiles.active=intranet`（或环境变量 `SPRING_PROFILES_ACTIVE=intranet`）一键切换内网配置。进入公司内网环境联调前，请按以下 **5 项清单**逐一准备与核对：
@@ -84,7 +95,7 @@ HRMS Astra 是一套面向企业内部人事场景的受控智能助手系统，
 
 | 中间件 | 预置内网默认配置（环境变量可覆盖） | 联调前必查事项 |
 | --- | --- | --- |
-| **GaussDB 505** | `xxx.x.x.xx:8000/hrmsdb`<br>用户：`dbuser`（`DB_URL` / `DB_USER` / `DB_PASSWORD`） | 1. 确认目标库为 **`A` 兼容模式**（Oracle 兼容模式）；<br>2. **建表方式二选一**：<br>　• 若 `dbuser` 账号有建表权限：保持 `ASTRA_DB_INIT_SCHEMA=true`，启动自动幂等建表（全库 **0 物理外键**）；<br>　• 若须由 DBA 预建表：请 DBA 在目标 schema 依次执行 `astra-store-db/src/main/resources/schema/astra-schema.sql`（23 张核心表）与 `mock-hrms-schema.sql`（8 张 Mock 演示表，仅 `mock` 模式需要），启动时设 `ASTRA_DB_INIT_SCHEMA=false`。 |
+| **GaussDB 505** | `xxx.x.x.xx:8000/hrmsdb`<br>用户：`dbuser`（`DB_URL` / `DB_USER` / `DB_PASSWORD`） | 1. 确认目标库为 **`A` 兼容模式**（Oracle 兼容模式）；<br>2. **建表方式二选一**：<br>　• 若 `dbuser` 账号有建表权限：保持 `ASTRA_DB_INIT_SCHEMA=true`，启动自动幂等建表（全库 **0 物理外键**）；<br>　• 若须由 DBA 预建表：请 DBA 在目标 schema 依次执行 `astra-store-db/src/main/resources/schema/` 下的 `upgrade-mcp-v1.4-to-v1.5.sql`、`astra-schema.sql`（23 张核心表）与 `mock-hrms-schema.sql`（8 张 Mock 演示表，仅 `mock` 模式需要），启动时设 `ASTRA_DB_INIT_SCHEMA=false`。 |
 | **Redis 6.2.20** | `xxx.x.x.xx:6379`，**`database: 11`**<br>前缀：`hrms:astra:notify`（`REDIS_HOST` / `REDIS_DB` / `REDIS_PASSWORD`） | 1. 确认密码与 `11` 号库可正常 `AUTH` + `SELECT 11`；<br>2. 确认未禁用 `PUBLISH` / `SUBSCRIBE` 命令（用于多副本 SSE 流与审批唤醒）；<br>3. 若多人共用同一 Redis 实例独立调测，建议各自覆盖不同的 `ASTRA_REDIS_CHANNEL_PREFIX`。 |
 | **Elasticsearch 7.x** | `http://xxx.x.x.xx:9200`<br>用户：`elastic`（`ES7_URIS` / `ES7_USERNAME` / `ES7_PASSWORD`） | 1. 默认已启用 **`ASTRA_ES7_RETRIEVAL_MODE=bm25`**，**无需任何外部 Embedding 向量服务**即可完成制度入库、重索引与检索；<br>2. 确认 `elastic`（或分配的业务账号）对 `astra_policy_chunks*` 索引及别名拥有创建与读写权限（客户端已内置 `compatible-with=7` 协议头并自动按 `ik_max_word -> smartcn -> standard` 降级探测分词器）。 |
 
@@ -146,8 +157,8 @@ java -jar astra-server-0.1.0-SNAPSHOT.jar
 #### （2）现场 6 步冒烟验收清单
 
 1. **探针就绪检查**：访问 `curl http://localhost:8081/actuator/health/readiness`，确认返回 `{"status":"UP"}`（代表 GaussDB 连接与启动审批覆盖自检通过）。
-2. **门户与身份检查**：浏览器打开 `http://localhost:8080`，确认页面正常加载，`GET /api/v1/me` 返回当前 `rlzy_id`、可用 Agent 与已启用模型档位（纯内网单模型下顶部自动隐藏模型切换按钮；双模型开启时可一键切换）。
-3. **ES7 免向量制度检索验收**：新建“员工自助助手”会话，提问 *“年假怎么休？未休完怎么处理？”*，确认触发 `hr_policy_search`（BM25 模式）并在回复下方可点开制度原文出处抽屉。
+2. **门户与身份检查**：浏览器打开 `http://localhost:8080`，确认页面正常加载，`GET /api/v1/me` 返回当前 `rlzy_id`、可用场景 与已启用模型档位（纯内网单模型下顶部自动隐藏模型切换按钮；双模型开启时可一键切换）。
+3. **ES7 免向量制度检索验收**：新建“员工自助场景”会话，提问 *“年假怎么休？未休完怎么处理？”*，确认触发 `hr_policy_search`（BM25 模式）并在回复下方可点开制度原文出处抽屉。
 4. **L4 薪酬机密零进模型验收**：提问 *“查一下我上个月的工资条”*，确认对话流出现加密工资卡、本人点击“解锁明细”可查看金额，且进入 **Trace 视图**核对发往公司内大模型的 `tool/result` 文本中**不含任何具体薪资数字**。
 5. **受控写操作与 Redis 跨副本唤醒验收**：提问 *“帮我申请明天请 1 天年假，去医院体检”*，确认会话进入 `等待审批（PARKED）` 并生成审批卡；切换至审批人身份在“审批中心”点击同意，确认会话经 Redis Pub/Sub 自动唤醒并沿原回合锁定的配置与模型完成落单回复。
 6. **哈希链与费用日报验收**：在 **Trace 视图**确认会话完整性状态为 `VERIFIED`、单步推理展示实际调用的 `intranet` 档位与模型号；切换管理员（默认 `RL000001`）进入“管理后台 -> 用量与审计”，确认当日 Token 消耗已按真实模型号准确归集。

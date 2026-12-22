@@ -8,7 +8,7 @@
 
 ## 1. 一句话看懂：这个项目是干嘛的？
 
-这是一个**给公司内部用的“AI 人事助手”系统**（员工可以在网页上跟它聊天：查考勤、查制度、看工资条、提请假、办补卡）。
+这是一个**给公司内部用的人事与招聘工作台**（员工可以在网页上跟它聊天：查考勤、查制度、看工资条、提请假、办补卡）。
 
 但它和普通的 AI 聊天框有一个本质区别：
 
@@ -30,20 +30,27 @@
 
 | 页面 | 给谁用的 | 能干什么事 |
 | --- | --- | --- |
-| **① 智能对话页** | 全体员工 | 跟 AI 聊天办事；看引用的公司制度原文；点击密码卡解锁自己的工资条；正在回答时还能中途插话（`STEER`） |
+| **① 智能对话页** | 全体员工 | 选择场景后跟 AI 聊天办事；看引用的公司制度原文；点击密码卡解锁自己的工资条；正在回答时还能中途插话（`STEER`） |
 | **② 审批中心** | 领导 / HR | 实时收到下属通过 AI 提交的请假、补卡等申请，点“同意”或“驳回” |
 | **③ 运行透视（Trace）** | 开发者 / 本人 | 像看监控回放一样，看刚才那句回答花了多少秒、耗了多少 Token、每一步给 AI 发了什么提示词，还能对比前后两版的差异 |
-| **④ 管理后台** | 系统管理员 | 不用改代码重启，直接在网页上改 AI 的提示词、开关插件、配置新的 HTTP 接口工具、上传公司制度文档、设审批规则、看费用报表 |
+| **④ 管理后台** | 系统管理员 | 不用改代码重启，在“场景编排”发布提示词和工具版本、按场景授权 MCP、开关插件、配置新的 HTTP 接口工具、上传公司制度文档、设审批规则、看费用报表 |
 
-### AI 目前能帮大家办的 16 件事（在 `astra-hr` 模块里）
+### AI 目前能帮大家办的 17 件事（在 `astra-extend` 模块里）
 
-- **11 个“只看不改”的查询工具**（直接查，不用审批）：
+- **12 个“只看不改”的查询工具**（直接查，不用审批）：
   - **查制度**：搜公司考勤、薪酬、休假规定（`hr_policy_search`）
   - **查人员**：查本人档案、查组织架构、经理搜下属、看下属脱敏档案、HR 看部门人数
   - **查出勤**：查假期余额、休假记录、打卡异常记录、经理看团队今日出勤汇总
   - **查工资**：查本人月度工资条（`hr_payslip`，最高保密级别 **L4**）
+  - **查简历**：招聘管理场景（`recruit-talent`）绑定 `recruit.resume` 的 `recruit_recent_resumes`。传 `{}` 或仅传 `keyword`，按上海日期取今天及此前 30 天的投递。经理看本部门，HRBP 看分管部门，管理员看全部，手机号已掩码。扩展包 `recruit` 默认使用纯内存 Mock，也可独立切换 HTTP 网关。
 - **5 个“会改数据”的申请工具**（全部需要领导审批）：
   - 请假（`hr_leave_apply`）、补卡（`hr_attendance_correction_apply`）、改手机号（`hr_contact_update`）、HR 办新员工入职（`hr_onboarding_create`）、HR 办员工调岗（`hr_transfer_apply`）
+
+### 外部系统如何使用同一场景
+
+在“场景编排”绑定工具并发布。管理员用 `GET /api/v1/admin/mcp/scenes` 查看场景，确认允许角色和写工具审批兜底后，在“MCP 场景暴露”打开开关。开关以场景标识存入 `mcp_scene_exposures`，默认关闭。
+
+客户端按 `POST /mcp/{agentId}` 接入。比如在 `/mcp/recruit-talent` 调用 `tools/list`，有权限的人能看到简历工具。换到 `/mcp/hr-self-service` 就会看到员工自助场景生效版本中的可用工具。每次发现和调用都重新校验权限。只读调用写脱敏审计，写操作进入所属场景的审批流程。申请人在原端点用 `astra_approval_status_get` 查进度。可在“MCP 调用审计”按场景标识筛选记录。
 
 ---
 
@@ -54,7 +61,7 @@
 ```mermaid
 flowchart TD
     A["第 4 层：门面层（跟浏览器及外部 Agent 打交道）<br/>astra-web（前端 Vue3 网页） + astra-server（后端接口与任务调度） + astra-mcp（对外受控 MCP 服务）"]
-    B["第 3 层：外接手脚层（连外部软件）<br/>astra-store-db（GaussDB 账本与 Redis 通知） | astra-model-springai（连大模型）<br/>astra-search-es7（用 Spring ElasticsearchTemplate 搜制度） | astra-hr（16个HR工具与人事接口）"]
+    B["第 3 层：外接手脚层（连外部软件）<br/>astra-store-db（GaussDB 账本与 Redis 通知） | astra-model-springai（连大模型）<br/>astra-search-es7（用 Spring ElasticsearchTemplate 搜制度） | astra-extend（hr 与 recruit 共 17 个工具）"]
     C["第 2 层：安全大脑层（管流程与权限，纯 Java）<br/>astra-core（核心安全管控） + astra-loop-default（步骤推进器） + astra-spi（接口标准）"]
     D["第 1 层：记账本底层（最基础的数据格式，纯 Java）<br/>astra-protocol（事件格式、加密、哈希） + astra-ledger（记账与防篡改检查）"]
 
@@ -67,13 +74,13 @@ flowchart TD
 
 **代码里有一条死规矩**：只许上层调用下层，**第 1、2 层（纯 Java 核心）里绝对不许出现 Spring 或数据库代码**。这样核心逻辑特别干净，一眼就能看明白。
 
-### v1.2 的数据库、通知和搜索各管什么？
+### 数据库、通知和搜索各管什么？
 
 - **GaussDB 负责记账。** 内网使用集中式 GaussDB 505，开发机用 openGauss 5.1.0，两边都采用 `A` 模式（Oracle 兼容）。[DbEventStore.java](../astra-store-db/src/main/java/com/company/hrms/astra/store/db/DbEventStore.java) 把会话事件写进账本。JSON 和列表以标准 JSON 字符串存入 `TEXT`，纯日期以 `YYYY-MM-DD` 存入 `VARCHAR(10)`。
 - **Redis Pub/Sub 负责通知。** 处理请求的服务和员工网页连接的服务可能是两个副本。一个副本提交账本事务后，通过 [RedisBroadcast.java](../astra-store-db/src/main/java/com/company/hrms/astra/store/db/notify/RedisBroadcast.java) 通知其他副本。订阅恢复后，[SseHub.java](../astra-server/src/main/java/com/company/hrms/astra/server/stream/SseHub.java) 按事件序号 `seq` 从数据库补拉遗漏的事件，重新计算审批待办数，再通过 SSE 更新网页。广播中不含工资条明文。
-- **Elasticsearch 7.17 负责搜制度。** [Es7VectorStore.java](../astra-search-es7/src/main/java/com/company/hrms/astra/search/es7/Es7VectorStore.java) 通过 Spring `ElasticsearchTemplate` 先按权限和分类筛选，再分别查找“关键词匹配”和“意思相近”的段落。应用按两份结果中的排名合并排序（RRF），取前 5 条。[Es7ClientConfiguration.java](../astra-search-es7/src/main/java/com/company/hrms/astra/search/es7/Es7ClientConfiguration.java) 统一设置 `compatible-with=7` 协议头，批量写入保留 NDJSON 格式。
+- **Elasticsearch 7.17 负责搜制度。** [Es7VectorStore.java](../astra-search-es7/src/main/java/com/company/hrms/astra/search/es7/Es7VectorStore.java) 通过 Spring `ElasticsearchTemplate` 先按权限和分类筛选。默认的 `bm25` 按关键词和短语匹配，不调用向量服务。启用 `hybrid` 时，再按向量相似度检索，由应用合并两份排序结果（RRF）。[Es7ClientConfiguration.java](../astra-search-es7/src/main/java/com/company/hrms/astra/search/es7/Es7ClientConfiguration.java) 统一设置 `compatible-with=7` 协议头，批量写入保留 NDJSON 格式。
 
-本地默认开启 `astra.db.init-schema`，启动时可重复执行[核心建表脚本](../astra-store-db/src/main/resources/schema/astra-schema.sql)（v1.4 扩展为 23 张表）和 [Mock HRMS 建表脚本](../astra-store-db/src/main/resources/schema/mock-hrms-schema.sql)（8 张表）。全库不设物理外键。清理过期会话时，应用在同一事务里先删关联的子表记录，最后删会话主记录。生产 Helm 默认关闭自动建表，由 DBA 预先执行脚本。
+本地默认开启 `astra.db.init-schema`，启动时先运行 [MCP 幂等升级脚本](../astra-store-db/src/main/resources/schema/upgrade-mcp-v1.4-to-v1.5.sql)，再执行[核心建表脚本](../astra-store-db/src/main/resources/schema/astra-schema.sql)（v1.5 共 23 张表）和 [Mock HRMS 建表脚本](../astra-store-db/src/main/resources/schema/mock-hrms-schema.sql)（8 张表）。全库不设物理外键。清理过期会话时，应用在同一事务里先删关联的子表记录，最后删会话主记录。生产 Helm 默认关闭自动建表，由 DBA 预先执行脚本。
 
 ---
 
@@ -127,7 +134,7 @@ flowchart LR
 ```
 
 **对应的关键源码文件**：
-- 拆分工资条：[HrPayrollPlugin.java](../astra-hr/src/main/java/com/company/hrms/astra/hr/plugin/HrPayrollPlugin.java)（只有 32 行，非常直观）
+- 拆分工资条：[HrPayrollPlugin.java](../astra-extend/src/main/java/com/company/hrms/astra/hr/plugin/HrPayrollPlugin.java)（只有 32 行，非常直观）
 - 前端解锁安全卡：[SecurePayslip.vue](../astra-web/src/components/SecurePayslip.vue)（切走页面自动清空工资数据）
 
 ---
@@ -139,7 +146,7 @@ flowchart LR
 1. **第一步：先挂起等审批（`PARKED` 状态）**
    - 当 AI 提出要调 `hr_leave_apply`（请假工具）时，[ToolBatchRunner.java](../astra-core/src/main/java/com/company/hrms/astra/core/ToolBatchRunner.java#L79-L99) 发现这是一个外部写工具。
    - 它**不会执行请假**，而是生成一张“待审批单”，把当前对话**暂停挂起（`PARKED`）**，释放服务器资源。
-   - 领导在“审批中心”点下**“同意”**后，审批结果先写入 GaussDB。事务提交后，服务通过 Redis Pub/Sub 发出唤醒信号。拿到会话写租约的副本从账本恢复进度，沿用本轮锁定的助手版本继续办理请假。
+   - 领导在“审批中心”点下**“同意”**后，审批结果先写入 GaussDB。事务提交后，服务通过 Redis Pub/Sub 发出唤醒信号。拿到会话写租约的副本从账本恢复进度，沿用本轮锁定的场景版本继续办理请假。
 2. **第二步：调接口前先领“唯一凭证号”，超时绝不盲目重发**
    - 真正调人事系统请假前，[EffectRuntime.java](../astra-core/src/main/java/com/company/hrms/astra/core/EffectRuntime.java) 会先在数据库记一笔：“我准备发起请假了，凭证号是 `effectId-xxx`”。
    - **万一这时候网断了、超时了怎么办？** 人事系统到底建没建单，我们不知道。
@@ -157,7 +164,7 @@ flowchart LR
 | **`rlzyId`** | **员工唯一工号** | 全项目不用账号密码登录，统一靠请求头 `X-Rlzy-Id` 或网址参数识别是谁（禁止写 `userId` / `empId`） |
 | **`Event` / `Reducer`** | **流水账 / 记账员** | 会话里每发生一件事就往 `events` 表追加一行；`Reducer` 负责检查新的一行合不合规矩（见 [Reducer.java](../astra-ledger/src/main/java/com/company/hrms/astra/ledger/Reducer.java)） |
 | **`OpState` (`op.state`)** | **执行进度书签** | 记录当前这轮聊天走到哪一步了（准备问模型？还是正在跑第几个工具？）。服务器断电重启后，看一眼书签就能接着干 |
-| **`AgentRevision`** | **锁定的助手版本号** | 每一轮对话开始时，锁定当时的提示词和工具版本。就算聊到一半管理员在后台改了配置，这一轮也按老规矩跑完，下一轮再换新版 |
+| **`AgentRevision`** | **锁定的场景版本号** | 每一轮对话开始时，锁定当时的提示词和工具版本。就算聊到一半管理员在后台改了配置，这一轮也按老规矩跑完，下一轮再换新版 |
 | **`WriterLease`** | **会话写租约** | 多个副本都可能收到 Redis 唤醒信号，只有持有 GaussDB 有效租约的副本才能推进会话。租约默认有效 30 秒，每 10 秒续期（见 [DbWriterLeases.java](../astra-store-db/src/main/java/com/company/hrms/astra/store/db/DbWriterLeases.java)） |
 
 ---
@@ -170,7 +177,7 @@ flowchart LR
 2. **看有哪些账本事件**：[EventTypes.java](../astra-protocol/src/main/java/com/company/hrms/astra/protocol/EventTypes.java)（31 行，系统一生中会发生的所有动作都在这 22 个名字里）
 3. **看循环怎么转起来**：[DefaultLoopDriver.java](../astra-loop-default/src/main/java/com/company/hrms/astra/loop/defaultloop/DefaultLoopDriver.java)（48 行，AI 循环调度的总开关）
 4. **看权限怎么拦截**：[DataScope.java](../astra-spi/src/main/java/com/company/hrms/astra/spi/scope/DataScope.java)（104 行，员工、经理、HRBP、管理员四种数据范围怎么判断）与 [ToolGate.java](../astra-core/src/main/java/com/company/hrms/astra/core/ToolGate.java)（137 行，调工具前的安检门）
-5. **看 HR 工具怎么写**：[HrAttendancePlugin.java](../astra-hr/src/main/java/com/company/hrms/astra/hr/plugin/HrAttendancePlugin.java)（52 行）和 [HrPayrollPlugin.java](../astra-hr/src/main/java/com/company/hrms/astra/hr/plugin/HrPayrollPlugin.java)（32 行）
+5. **看 HR 工具怎么写**：[HrAttendancePlugin.java](../astra-extend/src/main/java/com/company/hrms/astra/hr/plugin/HrAttendancePlugin.java)（52 行）和 [HrPayrollPlugin.java](../astra-extend/src/main/java/com/company/hrms/astra/hr/plugin/HrPayrollPlugin.java)（32 行）
 6. **亲手断点跑一次（最推荐）**：不用装数据库，直接用 IDE 打开 `astra-testkit/src/test/java` 里的测试类点 Debug 运行，跟着断点走一圈就彻底明白了！
 
 ---
@@ -181,10 +188,10 @@ flowchart LR
 # ① 核心逻辑测试无需启动外部容器
 mvn -pl astra-protocol,astra-spi,astra-ledger,astra-core,astra-loop-default,astra-testkit test
 
-# ② 启动 Docker / OrbStack 后，等待 openGauss、Redis 7 和 Elasticsearch 7.17.24 就绪
+# ② 启动 Docker / OrbStack 后，等待 openGauss、Redis 6.2.20 和 Elasticsearch 7.17.24 就绪
 docker compose up -d --wait
 
-# ③ 配好本地模型和向量服务后，在两个终端分别启动后端与前端
+# ③ 配好本地模型（默认 BM25 无需向量服务）后，在两个终端分别启动后端与前端
 mvn -pl astra-server spring-boot:run
 npm --prefix astra-web run dev
 ```

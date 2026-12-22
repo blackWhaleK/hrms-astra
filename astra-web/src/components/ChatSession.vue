@@ -29,7 +29,7 @@ const agent = computed(() => props.agentNames.get(summary.value?.agentId) ?? sum
     <header class="chat-session-header">
       <div>
         <h2>{{ summary.title }}</h2>
-        <p v-if="agent" class="section-note">{{ agent }}</p>
+        <p v-if="agent" class="section-note">场景 · {{ agent }}</p>
       </div>
       <div class="inline-controls">
         <ModelSwitcher v-if="embedded && !mcp" />

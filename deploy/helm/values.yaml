@@ -39,7 +39,15 @@ networkPolicy:
 
 mcp:
   enabled: true
+  # 仅填写固定前缀，服务自动追加 /{agentId}。
   endpoint: /mcp
+
+# 可选的 RECRUIT_SERVICE_TOKEN 只从 existingSecret 读取。
+recruit:
+  mode: mock
+  baseUrl: https://recruit-api.example.invalid
+  allowedHosts: recruit-api.example.invalid
+  timeoutMs: 10000
 
 existingSecret: hrms-astra-credentials
 gaussdb:

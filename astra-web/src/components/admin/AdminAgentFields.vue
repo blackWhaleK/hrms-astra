@@ -4,7 +4,7 @@ const draft = defineModel({ type: Object, required: true })
 </script>
 
 <template>
-  <label>角色提示词<textarea v-model="draft.persona" class="admin-code" required rows="9" maxlength="65536" /></label>
+  <label>场景人设提示词<textarea v-model="draft.persona" class="admin-code" required rows="9" maxlength="65536" /></label>
   <div class="admin-fields">
     <label>主模型<input v-model.trim="draft.primaryModel" required maxlength="128" /></label>
     <label>每回合最大步骤数<input v-model.number="draft.maxSteps" type="number" min="1" step="1" required /></label>

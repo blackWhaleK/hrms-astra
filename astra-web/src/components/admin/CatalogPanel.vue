@@ -9,7 +9,7 @@ import AgentPromptPreview from './AgentPromptPreview.vue'
 import VersionHistory from './VersionHistory.vue'
 
 const props = defineProps({ api: { type: Function, required: true }, type: { type: String, required: true } })
-const title = { agents: 'Agent 编排', skills: 'Skill 技能库', tools: '声明式 HTTP 工具' }[props.type]
+const title = { agents: '场景编排', skills: 'Skill 技能库', tools: '声明式 HTTP 工具' }[props.type]
 const rows = ref([])
 const entry = ref(null)
 const revisions = ref([])
@@ -163,11 +163,11 @@ onMounted(refresh)
             <fieldset :disabled="busy" class="admin-form-content">
               <template v-if="creating">
                 <div class="admin-fields">
-                  <label>标识<input v-model.trim="header.id" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}" /></label>
-                  <label>显示名称<input v-model.trim="header.name" required maxlength="128" /></label>
+                  <label>{{ type === 'agents' ? '场景标识' : '标识' }}<input v-model.trim="header.id" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}" /></label>
+                  <label>{{ type === 'agents' ? '场景名称' : '显示名称' }}<input v-model.trim="header.name" required maxlength="128" /></label>
                 </div>
                 <template v-if="type === 'agents'">
-                  <label>入口描述<input v-model.trim="header.description" maxlength="512" /></label>
+                  <label>场景描述<input v-model.trim="header.description" maxlength="512" /></label>
                   <fieldset><legend>可用角色</legend>
                     <div class="admin-inline"><label v-for="role in ROLES" :key="role" class="admin-check">
                       <input v-model="header.allowedRoles" type="checkbox" :value="role" /> {{ role }}
