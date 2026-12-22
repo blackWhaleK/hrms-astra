@@ -97,7 +97,7 @@ public final class Reducer {
         var previous = state.decisions().get(event.registerKey());
         var decision = DecisionReducer.reduce(previous, event);
         var request = decision.request();
-        if (request.kind() == DecisionSnapshot.Kind.TOOL_APPROVAL
+        if (request.kind() != DecisionSnapshot.Kind.UNKNOWN_OUTCOME
                 && (previous == null || decision.status() == DecisionSnapshot.Status.CONSUMED)) {
             var turn = TurnReducer.current(state);
             var call = TurnReducer.step(state).calls().get(request.toolUseId());

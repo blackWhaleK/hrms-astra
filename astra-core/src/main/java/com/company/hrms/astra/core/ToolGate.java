@@ -11,6 +11,7 @@ import com.company.hrms.astra.spi.scope.DataScope;
 import com.company.hrms.astra.spi.tool.ToolDef;
 import com.company.hrms.astra.spi.tool.ToolSchema;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.networknt.schema.JsonSchemaException;
@@ -40,7 +41,7 @@ public final class ToolGate {
         ObjectNode args = validate(batch, tool, call.rawArguments());
         String target = requireScope(binding, input.actor(), input.scope(), args);
         var execution = execution(binding, call, args, target);
-        if (!tool.meta().readOnly() && UncertainEffectFence.blocked(batch.state(), execution)) {
+        if (tool.meta().outward() && UncertainEffectFence.blocked(batch.state(), execution)) {
             throw new AstraException(ErrorCode.E_VERIFICATION_REQUIRED, "上一笔相同申请结果未确认，请先核验");
         }
         return execution;
@@ -93,7 +94,9 @@ public final class ToolGate {
 
     public static ObjectNode validate(ToolSchema schema, String raw) {
         try {
-            var parsed = CoreJson.JSON.readTree(raw);
+            // 原始模型参数中的小数在进入精确计算与筛选前不得先经 binary64 舍入。
+            var parsed = CoreJson.JSON.reader().with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                    .readTree(raw);
             if (!(parsed instanceof ObjectNode arguments)) {
                 throw invalid();
             }

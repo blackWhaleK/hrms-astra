@@ -5,3 +5,6 @@ target/
 node_modules/
 dist/
 *.zip
+
+# 仅供获授权人员在本地查阅的公司内部协议
+/docs/内网模型接口协议.md

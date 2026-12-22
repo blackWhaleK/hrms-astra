@@ -17,6 +17,8 @@ import com.company.hrms.astra.spi.model.ModelAdapter;
 import com.company.hrms.astra.spi.model.ModelProviderCatalog;
 import com.company.hrms.astra.spi.scope.DataScope;
 
+import com.fasterxml.jackson.databind.JsonNode;
+
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
@@ -86,6 +88,12 @@ public final class SessionRuntime implements LoopContext {
             SpiChecks.text(decisionId, "decisionId");
             SpiChecks.require(approver != null && expectedRevision > 0, "approvalAnswer");
         }
+    }
+
+    /** 本人澄清单独提交，批准接口不能代答。payload 为 answers 或 freeText 对象，跳过传 null。 */
+    public DecisionSnapshot answerQuestion(String decisionId, Actor actor, int expectedRevision,
+                                           JsonNode payload) {
+        return decisions.answerQuestion(decisionId, actor, expectedRevision, payload);
     }
 
     /** 将管理员结论与对应围栏原子写入会话账本。 */

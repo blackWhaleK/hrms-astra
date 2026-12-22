@@ -65,11 +65,11 @@
                 FROM decisions_index d
                 JOIN registers r ON r.session_key = d.session_key AND r.register = 'decision/state'
                                  AND r.register_key = d.decision_id
-                WHERE d.session_key = s.session_key AND d.kind = 'TOOL_APPROVAL' AND (
+                WHERE d.session_key = s.session_key AND d.kind IN ('TOOL_APPROVAL', 'USER_QUESTION') AND (
                     (d.status IN ('APPROVED', 'REJECTED', 'EXPIRED') AND r.seq &gt; (
                         SELECT MAX(e.seq) FROM events e WHERE e.session_key = d.session_key AND e.type = 'turn/end'
                     ))
-                    OR (d.status = 'PENDING' AND d.expires_at &lt;= CURRENT_TIMESTAMP)
+                    OR (d.kind = 'TOOL_APPROVAL' AND d.status = 'PENDING' AND d.expires_at &lt;= CURRENT_TIMESTAMP)
                 )
             ))
         )

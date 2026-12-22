@@ -147,7 +147,7 @@ class EffectRuntimeTest {
     }
 
     private static ToolDef tool(boolean read, ToolHandler handler) {
-        return tool(read, false, handler);
+        return tool(read, !read, handler);
     }
 
     private static ToolDef tool(boolean read, boolean outward, ToolHandler handler) {

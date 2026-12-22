@@ -11,7 +11,7 @@ final class ApprovalDecisions {
         for (var decision : state.decisions().values()) {
             var request = decision.request();
             if (request.turn() == turn && request.toolUseId().equals(toolUseId)
-                    && request.kind() == DecisionSnapshot.Kind.TOOL_APPROVAL) {
+                    && request.kind() != DecisionSnapshot.Kind.UNKNOWN_OUTCOME) {
                 return decision;
             }
         }

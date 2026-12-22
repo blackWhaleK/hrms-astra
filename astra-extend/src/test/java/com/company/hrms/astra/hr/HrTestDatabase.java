@@ -32,7 +32,15 @@ final class HrTestDatabase implements AutoCloseable {
     }
 
     AnnotationConfigApplicationContext open(Es7PolicySearchService mockSearch) {
+        return open(mockSearch, null);
+    }
+
+    AnnotationConfigApplicationContext open(Es7PolicySearchService mockSearch, java.nio.file.Path workspace) {
         var context = new AnnotationConfigApplicationContext();
+        if (workspace != null) {
+            context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("workspace-test",
+                    Map.of("astra.workspace.root", workspace.toString())));
+        }
         try {
             context.registerBean(DriverManagerDataSource.class, () -> source);
             if (mockSearch != null) {

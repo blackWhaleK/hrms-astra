@@ -95,7 +95,7 @@ public final class DeclarativeHttpToolExecutor {
     private Plan compile(ToolSchema schema, ToolMeta meta, HttpToolSpec spec) {
         SpiChecks.require(schema.name().startsWith(PREFIX) && schema.name().length() > PREFIX.length(), "toolName");
         HttpMethod method = method(spec.method());
-        if (meta.destructive() || meta.sensitivity() == Sensitivity.L4
+        if (meta.effectKind() == ToolMeta.EffectKind.INTERACTIVE || meta.destructive() || meta.sensitivity() == Sensitivity.L4
                 || (!meta.readOnly() && (!meta.outward() || !HttpMethod.POST.equals(method)))) {
             throw new AstraException(ErrorCode.E_FORBIDDEN, "声明式外部写工具必须使用非破坏性 POST 和 L1 至 L3 元数据");
         }

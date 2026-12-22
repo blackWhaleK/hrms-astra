@@ -9,16 +9,20 @@ import com.company.hrms.astra.protocol.OpState;
 import com.company.hrms.astra.protocol.Origin;
 import com.company.hrms.astra.protocol.Trust;
 import com.company.hrms.astra.spi.SpiChecks;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Set;
 
 import static com.company.hrms.astra.protocol.EventTypes.DECISION_STATE;
 
 final class DecisionService {
     static final int MAX_ANSWER_REASON = 512;
+    private static final Duration QUESTION_TTL = Duration.ofDays(90);
     private static final String ADMIN_ROLE = "ADMIN";
 
     private final SessionJournal journal;
@@ -37,11 +41,39 @@ final class DecisionService {
                 .orElseThrow(() -> new AstraException(ErrorCode.E_FORBIDDEN, "工具缺少可用的审批或对账路由"));
     }
 
+    void ask(SessionJournal.Batch batch, ToolExecution invocation, String id) {
+        QuestionValidation.checkQuestions(invocation.arguments().path("questions"));
+        String owner = journal.identity().actor().rlzyId();
+        var route = new ApprovalRouter.Route(DecisionSnapshot.OWNER_GROUP, Set.of(owner), QUESTION_TTL, false);
+        create(batch, invocation, new Ticket(id, DecisionSnapshot.Kind.USER_QUESTION, route));
+    }
+
+    DecisionSnapshot answerQuestion(String id, Actor actor, int expectedRevision, JsonNode response) {
+        return journal.update(batch -> {
+            var previous = batch.state().decisions().get(id);
+            if (actor == null || !journal.identity().actor().rlzyId().equals(actor.rlzyId())
+                    || previous == null || previous.request().kind() != DecisionSnapshot.Kind.USER_QUESTION
+                    || !previous.request().requesterRlzyId().equals(actor.rlzyId())) {
+                throw forbidden();
+            }
+            requireExpectedRevision(previous, expectedRevision);
+            var data = data(batch, id);
+            if (response != null) {
+                QuestionValidation.checkAnswer(previous.request().argsPreview().path("questions"), response);
+                // 完整答复只写账本，不能借用有长度限制的审批意见列。
+                data.set("response", response.deepCopy());
+            }
+            recordAnswer(batch, previous, data, new Reply(actor, response != null, null, expectedRevision), clock.instant());
+            return batch.state().decisions().get(id);
+        });
+    }
+
     void create(SessionJournal.Batch batch, ToolExecution invocation, Ticket ticket) {
         var identity = journal.identity();
         var turn = batch.state().openTurn();
         var now = clock.instant();
-        var presentation = ApprovalPresentation.from(invocation);
+        var presentation = ticket.kind() == DecisionSnapshot.Kind.USER_QUESTION
+                ? new ApprovalPresentation("等待本人确认", invocation.arguments()) : ApprovalPresentation.from(invocation);
         var data = CoreJson.object().put("decisionId", ticket.id()).put("kind", ticket.kind().name())
                 .put("groupId", ticket.route().groupId()).put("turn", turn.number())
                 .put("pinnedAgentRevision", turn.agentRevision()).put("agentId", identity.agentId())

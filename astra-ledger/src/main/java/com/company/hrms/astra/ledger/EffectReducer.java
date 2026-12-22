@@ -65,6 +65,8 @@ final class EffectReducer {
     private static long authorizeEffect(LedgerState state, String toolUseId) {
         Call call = pendingCall(TurnReducer.step(state), toolUseId);
         DecisionSnapshot approval = state.approvalFor(TurnReducer.current(state).number(), toolUseId);
+        require(approval == null || approval.request().kind() == DecisionSnapshot.Kind.TOOL_APPROVAL,
+                "本人提问不得授权副作用");
         require(approval == null || approval.status() == DecisionSnapshot.Status.CONSUMED, "获批工具必须先消费审批决定");
         require(state.effects().values().stream().noneMatch(effect -> Long.valueOf(call.callSeq()).equals(effect.toolCallSeq())),
                 "同一工具调用不可换用新幂等键重发");

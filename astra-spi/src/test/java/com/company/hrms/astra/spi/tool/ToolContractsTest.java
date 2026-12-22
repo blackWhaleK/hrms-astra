@@ -35,6 +35,19 @@ class ToolContractsTest {
     }
 
     @Test
+    void infersOldSnapshotsAndRejectsUnsafeLocalPolicies() throws Exception {
+        for (var original : List.of(meta(true, ReplayPolicy.SAFE, Set.of()), meta(false, ReplayPolicy.NEVER, Set.of()))) {
+            ObjectNode legacy = JSON.valueToTree(original);
+            legacy.remove("effectKind");
+            assertThat(JSON.treeToValue(legacy, ToolMeta.class)).isEqualTo(original);
+        }
+        assertInvalid(() -> new ToolMeta(false, false, false, ReplayPolicy.NEVER, Sensitivity.L2,
+                Set.of(), Set.of(), DeferLoading.AUTO, 2, ToolMeta.EffectKind.LOCAL), "replay");
+        assertInvalid(() -> new ToolMeta(true, false, false, ReplayPolicy.SAFE, Sensitivity.L2,
+                Set.of(), Set.of(), DeferLoading.AUTO, 2, ToolMeta.EffectKind.OUTWARD), "readOnly");
+    }
+
+    @Test
     void usesStableImmutableMetadataAndPreservesTriStateJson() throws Exception {
         var roles = new HashSet<>(Set.of("HRBP", "EMPLOYEE"));
         var meta = new ToolMeta(true, false, false, ReplayPolicy.SAFE, Sensitivity.L1,

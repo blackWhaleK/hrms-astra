@@ -34,16 +34,20 @@ final class EffectRuntime {
             try {
                 return new Execution(Outcome.OK, invoke(invocation, null), null, null);
             } catch (RuntimeException failure) {
-                return new Execution(Outcome.FAILED, new ToolResult("工具调用失败。", Trust.TRUSTED, null), null, null);
+                return failed(failure, null);
             }
         }
         var intent = journal.update(batch -> prepare(batch, invocation));
-        if (!intent.fresh()) {
+        if (!invocation.local() && !intent.fresh()) {
             return recover(invocation, intent);
         }
         try {
             return new Execution(Outcome.OK, invoke(invocation, intent.effectId()), intent, null);
         } catch (RuntimeException failure) {
+            // 本地写由回执保障重入，不存在 HR 单据，不能转入外部查单或对账。
+            if (invocation.local()) {
+                return failed(failure, intent);
+            }
             // 意图已提交。只有已确认未执行的标准写请求可以直接失败结算，其他异常保留原键查单。
             if (invocation.tool().operation() != null && failure instanceof AstraException rejected
                     && HrmsGateway.isRejectedWrite(rejected)) {
@@ -54,6 +58,12 @@ final class EffectRuntime {
         }
     }
 
+    private static Execution failed(RuntimeException failure, Intent intent) {
+        var code = failure instanceof AstraException known ? known.code() : ErrorCode.E_SEAM_MISSING;
+        String message = code == ErrorCode.E_QUOTA ? "超出文件大小或工作区配额，请减少输出。" : "工具调用失败。";
+        return new Execution(Outcome.FAILED, new ToolResult(message, Trust.TRUSTED, null), intent, code);
+    }
+
     private Intent prepare(SessionJournal.Batch batch, ToolExecution invocation) {
         var turn = batch.state().openTurn();
         long callSeq = turn.openStep().calls().get(invocation.toolUseId()).callSeq();
@@ -62,6 +72,12 @@ final class EffectRuntime {
         if (existing.isPresent()) {
             // 冷恢复只认已落账的键，即使将来新意图的生成规则发生变化。
             var data = batch.prior().events().get(Math.toIntExact(existing.get().intentSeq() - 1)).event().data();
+            if (invocation.local()) {
+                if (!"LOCAL".equals(data.path("effectKind").asText())) {
+                    throw new AstraException(ErrorCode.E_LEDGER_INTEGRITY, "本地副作用与原意图不匹配");
+                }
+                return new Intent(data.path("effectId").textValue(), null, false);
+            }
             var members = new HashSet<String>();
             data.path("eligible_rlzy_ids").forEach(node -> members.add(node.asText()));
             var route = new ApprovalRouter.Route(data.path("groupId").asText(), members,
@@ -74,6 +90,12 @@ final class EffectRuntime {
         }
         String effectId = Sha256.hex(JcsCanonicalizer.canonicalize(CoreJson.JSON.createArrayNode()
                 .add(journal.identity().sessionKey()).add(callSeq)));
+        if (invocation.local()) {
+            batch.add(EFFECT_INTENT, CoreJson.object().put("effectId", effectId)
+                    .put("toolUseId", invocation.toolUseId()).put("effectKind", "LOCAL"));
+            ProgramCounter.mark(batch, OpState.PhaseKind.TOOLS);
+            return new Intent(effectId, null, true);
+        }
         var route = decisions.route(DecisionSnapshot.Kind.UNKNOWN_OUTCOME, invocation.name());
         var data = CoreJson.object().put("effectId", effectId).put("toolUseId", invocation.toolUseId())
                 .put("groupId", route.groupId()).put("expiry", route.expiry().toString())
@@ -125,8 +147,15 @@ final class EffectRuntime {
     void settle(SessionJournal.Batch batch, ToolExecution invocation, Execution execution) {
         var intent = execution.intent();
         if (intent != null) {
-            batch.add(EFFECT_SETTLED, CoreJson.object().put("effectId", intent.effectId())
-                    .put("toolUseId", invocation.toolUseId()).put("outcome", execution.outcome().eventValue));
+            var settled = CoreJson.object().put("effectId", intent.effectId())
+                    .put("toolUseId", invocation.toolUseId()).put("outcome", execution.outcome().eventValue);
+            if (invocation.local()) {
+                settled.put("effectKind", "LOCAL");
+                if (execution.errorCode() != null) {
+                    settled.put("errorCode", execution.errorCode().name());
+                }
+            }
+            batch.add(EFFECT_SETTLED, settled);
             if (execution.outcome() == Outcome.UNKNOWN) {
                 var ticket = new DecisionService.Ticket("reconcile-" + intent.effectId().substring(0, 48),
                         DecisionSnapshot.Kind.UNKNOWN_OUTCOME, intent.route());

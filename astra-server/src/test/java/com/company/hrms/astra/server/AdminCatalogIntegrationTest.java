@@ -150,7 +150,7 @@ class AdminCatalogIntegrationTest {
 
     private static void verifyPluginAndSkillAdministration(ServerIntegrationTest.Api client) throws Exception {
         String plugins = "/api/v1/admin/plugins";
-        assertThat(client.get(plugins, ADMIN, 200)).hasSize(5);
+        assertThat(client.get(plugins, ADMIN, 200)).hasSize(7);
         client.get(plugins, EMPLOYEE, 403);
         String toggle = plugins + "/hrms.profile/toggle";
         assertThat(client.post(toggle, ADMIN, "{\"enabled\":false}", 200).path("enabled").asBoolean()).isFalse();

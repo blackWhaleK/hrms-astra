@@ -17,13 +17,28 @@ public record ToolMeta(
         Set<String> requiredRoles,
         Set<String> verifiesTools,
         DeferLoading deferLoading,
-        int invalidArgumentLimit
+        int invalidArgumentLimit,
+        EffectKind effectKind
 ) {
     public static final int DEFAULT_INVALID_ARGUMENT_LIMIT = 2;
     public static final int DEFAULT_OUTPUT_MAX_BYTES = 32 * 1024;
     public static final int AUTO_DEFER_THRESHOLD = 15;
 
+    /** 决定工具是否需持久化意图、外部审批或本人交互。 */
+    public enum EffectKind { NONE, LOCAL, INTERACTIVE, OUTWARD }
+
+    public ToolMeta(boolean readOnly, boolean destructive, boolean outward, ReplayPolicy replay,
+                    Sensitivity sensitivity, Set<String> requiredRoles, Set<String> verifiesTools,
+                    DeferLoading deferLoading, int invalidArgumentLimit) {
+        this(readOnly, destructive, outward, replay, sensitivity, requiredRoles, verifiesTools,
+                deferLoading, invalidArgumentLimit, null);
+    }
+
     public ToolMeta {
+        // 旧快照不含分级，所有历史写操作仍须走外部审批与查单。
+        if (effectKind == null) {
+            effectKind = readOnly ? EffectKind.NONE : EffectKind.OUTWARD;
+        }
         SpiChecks.require(replay != null, "replay");
         SpiChecks.require(sensitivity != null, "sensitivity");
         SpiChecks.require(deferLoading != null, "deferLoading");
@@ -32,13 +47,14 @@ public record ToolMeta(
         verifiesTools = SpiChecks.names(verifiesTools, "verifiesTools");
         verifiesTools.forEach(name -> ToolSchema.requireName(name, "verifiesTools"));
 
-        // 写操作必须保留查单和未知结果围栏，不能声明为可直接安全重放。
-        if (readOnly) {
-            SpiChecks.require(!destructive, "destructive");
-            SpiChecks.require(!outward, "outward");
-            SpiChecks.require(verifiesTools.isEmpty(), "verifiesTools");
-        } else {
-            SpiChecks.require(replay != ReplayPolicy.SAFE, "replay");
-        }
+        SpiChecks.require(readOnly == (effectKind == EffectKind.NONE || effectKind == EffectKind.INTERACTIVE), "readOnly");
+        SpiChecks.require(outward == (effectKind == EffectKind.OUTWARD), "outward");
+        SpiChecks.require(!readOnly || !destructive, "destructive");
+        SpiChecks.require(outward || verifiesTools.isEmpty(), "verifiesTools");
+        SpiChecks.require(switch (effectKind) {
+            case NONE, INTERACTIVE -> replay == ReplayPolicy.SAFE;
+            case LOCAL -> replay == ReplayPolicy.IDEMPOTENT;
+            case OUTWARD -> replay != ReplayPolicy.SAFE;
+        }, "replay");
     }
 }

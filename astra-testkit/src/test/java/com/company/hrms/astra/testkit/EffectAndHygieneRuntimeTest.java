@@ -56,7 +56,8 @@ class EffectAndHygieneRuntimeTest {
         fixture.model.then(calls(call("a", WRITE, DAYS)));
         fixture.model.then(says("请等待对账"));
         assertThat(fixture.run()).isEqualTo(StepOutcome.TURN_ENDED);
-        var decision = fixture.runtime.snapshot().state().decisions().values().iterator().next();
+        var decision = fixture.runtime.snapshot().state().decisions().values().stream()
+                .filter(d -> d.request().kind() == DecisionSnapshot.Kind.UNKNOWN_OUTCOME).findFirst().orElseThrow();
         var admin = new Actor("RL03", "管理员", "D1", "部门", List.of("ADMIN"));
         var outcome = approve ? ReconciliationOutcome.CONFIRMED_CREATED : ReconciliationOutcome.CONFIRMED_NOT_CREATED;
         fixture.runtime.reconcile(new Reconciliation(decision.request().decisionId(), admin, outcome,

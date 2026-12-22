@@ -68,7 +68,7 @@ public record LedgerState(
     DecisionSnapshot approvalFor(int turn, String toolUseId) {
         for (DecisionSnapshot decision : decisions.values()) {
             var request = decision.request();
-            if (request.kind() == DecisionSnapshot.Kind.TOOL_APPROVAL && request.turn() == turn
+            if (request.kind() != DecisionSnapshot.Kind.UNKNOWN_OUTCOME && request.turn() == turn
                     && request.toolUseId().equals(toolUseId)) {
                 return decision;
             }

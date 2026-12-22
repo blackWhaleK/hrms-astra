@@ -8,5 +8,6 @@ public enum ErrorCode {
     E_SEAM_MISSING,
     E_FORBIDDEN,
     E_VERIFICATION_REQUIRED,
+    E_QUOTA,
     E_UNKNOWN_EVENT
 }

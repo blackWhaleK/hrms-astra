@@ -72,7 +72,9 @@ public final class DbMcpCatalog {
             String name = snapshot.path("name").asText();
             String source = snapshot.path("source").asText();
             var meta = metadata(snapshot);
-            boolean covered = meta.readOnly() || meta.outward() && approvals.hasAgentFallback(row.agentId(), name);
+            // 本人提问虽然是只读元数据，仍需要有状态的工作台，不能作为普通只读调用执行。
+            boolean covered = meta.effectKind() == ToolMeta.EffectKind.NONE
+                    || meta.outward() && approvals.hasAgentFallback(row.agentId(), name);
             boolean enabled = DECLARATIVE.equals(source) ? mapper.declarativeEnabled(name)
                     : plugins.computeIfAbsent(source, this::pluginEnabled);
             tools.add(new Entry(name, source, snapshot.path("rev").asText(), meta, enabled, covered, snapshot));

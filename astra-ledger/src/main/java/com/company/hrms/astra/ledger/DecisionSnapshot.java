@@ -5,8 +5,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 import java.time.Instant;
 
-/** 审批或人工对账寄存器快照，原始请求身份与后续决定分开保存。 */
+/** 审批、本人提问或人工对账寄存器快照，原始请求身份与后续决定分开保存。 */
 public record DecisionSnapshot(Request request, int revision, Status status, Answer answer) {
+
+    public static final String OWNER_GROUP = "self:owner";
 
     /** 首次请求锁定的审批、路由及展示数据，后续修订不得修改。 */
     public record Request(
@@ -41,12 +43,25 @@ public record DecisionSnapshot(Request request, int revision, Status status, Ans
 
     /** 作答证据，消费时保留审批人、原因和时间。 */
     public record Answer(@JsonProperty("answered_by_rlzy_id") String answeredByRlzyId, String answeredByName,
-                         String reason, Instant answeredAt) {
+                         String reason, Instant answeredAt, JsonNode response) {
+        public Answer {
+            response = response == null ? null : response.deepCopy();
+        }
+
+        public Answer(String rlzyId, String name, String reason, Instant at) {
+            this(rlzyId, name, reason, at, null);
+        }
+
+        @Override
+        public JsonNode response() {
+            return response == null ? null : response.deepCopy();
+        }
     }
 
-    /** 普通工具审批与未知副作用人工对账。 */
+    /** 工具审批、本人提问与未知副作用人工对账。 */
     public enum Kind {
         TOOL_APPROVAL,
+        USER_QUESTION,
         UNKNOWN_OUTCOME
     }
 

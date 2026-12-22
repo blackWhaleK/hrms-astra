@@ -76,8 +76,6 @@ final class RevisionTools {
     Optional<Binding> current(String name) {
         var plugin = code.get(name);
         if (plugin != null) {
-            SpiChecks.require(plugin.definition().meta().readOnly() || plugin.definition().meta().outward(),
-                    "agent.tools.outward");
             return store.pluginEnabled(plugin.source()) ? Optional.of(plugin) : Optional.empty();
         }
         var version = store.activeTool(name).orElseThrow(RevisionTools::missing);
@@ -98,7 +96,18 @@ final class RevisionTools {
                 throw missing();
             }
         }
-        if (!binding.snapshot().equals(snapshot)) {
+        var expected = binding.snapshot();
+        // 旧版代码工具按原始元数据计算摘要。仅在可无损推导分级时复原当时的字节形状。
+        var meta = binding.definition().meta();
+        if (!snapshot.path("meta").has("effectKind")
+                && (meta.effectKind() == ToolMeta.EffectKind.NONE || meta.outward())) {
+            var legacy = (ObjectNode) expected.get("meta");
+            legacy.remove("effectKind");
+            if (!DECLARATIVE.equals(source)) {
+                expected.put("policyHash", hash(toolPolicy(binding.definition().schema(), legacy)));
+            }
+        }
+        if (!expected.equals(snapshot)) {
             throw integrity("Agent 工具快照与锁定来源不一致");
         }
         return binding;
@@ -163,7 +172,7 @@ final class RevisionTools {
 
     record Binding(ToolDef definition, String source, String revision, String policyHash) {
         AgentRevision.Tool runtimeTool() {
-            var operation = definition.meta().readOnly() || DECLARATIVE.equals(source)
+            var operation = !definition.meta().outward() || DECLARATIVE.equals(source)
                     ? null : STANDARD_WRITES.get(definition.name());
             return new AgentRevision.Tool(definition, operation);
         }

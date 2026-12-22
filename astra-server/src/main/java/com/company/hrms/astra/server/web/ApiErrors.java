@@ -55,6 +55,7 @@ public final class ApiErrors {
             case E_RELATION, E_UNKNOWN_EVENT -> HttpStatus.BAD_REQUEST;
             case E_FORBIDDEN, E_DATA_SCOPE -> HttpStatus.FORBIDDEN;
             case E_VERIFICATION_REQUIRED, E_LEDGER_INTEGRITY -> HttpStatus.CONFLICT;
+            case E_QUOTA -> HttpStatus.PAYLOAD_TOO_LARGE;
             case E_SEAM_MISSING -> HttpStatus.SERVICE_UNAVAILABLE;
         };
         var message = switch (code) {
@@ -62,6 +63,7 @@ public final class ApiErrors {
             case E_FORBIDDEN, E_DATA_SCOPE -> "当前身份无权访问该资源";
             case E_VERIFICATION_REQUIRED -> "当前操作需要核验";
             case E_LEDGER_INTEGRITY -> "会话数据完整性校验失败";
+            case E_QUOTA -> "文件大小或工作区配额超限";
             case E_SEAM_MISSING -> "服务暂不可用";
         };
         var report = report(request, code, message);

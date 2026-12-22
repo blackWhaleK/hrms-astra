@@ -10,6 +10,15 @@ import com.company.hrms.astra.hr.revision.HrDefaultAgents;
 import com.company.hrms.astra.hr.revision.HrExtensionCatalog;
 import com.company.hrms.astra.hr.revision.HrExtensionCatalog.AgentDraft;
 import com.company.hrms.astra.protocol.Aes256Gcm;
+import com.company.hrms.astra.protocol.AstraException;
+import com.company.hrms.astra.protocol.JcsCanonicalizer;
+import com.company.hrms.astra.protocol.Sha256;
+import com.company.hrms.astra.ledger.Timeline;
+import com.company.hrms.astra.ledger.TimelineProjector;
+import com.company.hrms.astra.store.db.mapper.SessionMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.junit.jupiter.api.io.TempDir;
+import java.nio.file.Path;
 import com.company.hrms.astra.spi.loop.LoopContext.InputBoundary;
 import com.company.hrms.astra.spi.loop.StepOutcome;
 import com.company.hrms.astra.spi.model.ModelAdapter;
@@ -50,6 +59,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class HrExtensionRuntimeTest {
     private static final String SELF = "hr-self-service";
@@ -271,6 +281,74 @@ class HrExtensionRuntimeTest {
             assertThat(admin.entries(type)).isEqualTo(customized);
             assertThat(admin.entry(type, MANAGER).name()).isEqualTo("华东专属助手");
             assertThat(store.nextAgentRevision(RECRUIT)).isEqualTo(2);
+        }
+    }
+
+    @Test
+    void publishesWorkspaceWithoutApprovalRulesAndResumesOwnerQuestionFromDatabase(
+            @TempDir Path root) throws Exception {
+        try (var database = new HrTestDatabase(); var index = new HrTestIndex();
+             var context = database.open(index.service(), root)) {
+            initialize(context);
+            var catalog = context.getBean(HrExtensionCatalog.class);
+            verifyLegacySnapshots(catalog);
+            var registered = catalog.plugins().stream().flatMap(plugin -> plugin.tools().stream()).toList();
+            assertThat(registered).hasSize(31);
+            var workspace = new AgentHeader("docs", "文档处理", "文档", List.of("EMPLOYEE"));
+            var names = List.of("file_write", "ask_user_question", "file_present");
+            catalog.publishAgent(new AgentDraft(workspace, model("fixture"), "文档", names, List.of()), PUBLICATION);
+            var mapper = context.getBean(SessionMapper.class);
+            var runtime = runtime(context, "docs", "RL000009", (request, sink) -> {
+                var write = new ModelToolCall("write", "file_write", """
+                        {"path":"outputs/report.txt","content":"文档正文"}""");
+                var ask = new ModelToolCall("ask", "ask_user_question", """
+                        {"questions":[{"id":"1","question":"交付？","options":["是","否"]}]}""");
+                var show = new ModelToolCall("show", "file_present", """
+                        {"path":"outputs/report.txt"}""");
+                return new ModelResponse(new ModelMessage.Assistant("", List.of(write, ask, show)),
+                        ModelResponse.FinishReason.TOOL_CALLS, null);
+            });
+            start(runtime, "workspace", "生成文件");
+            assertThat(runtime.respond()).isEqualTo(StepOutcome.RUNNING);
+            assertThat(runtime.drainTools()).isEqualTo(StepOutcome.RUNNING);
+            assertThat(runtime.drainTools()).isEqualTo(StepOutcome.PARKED);
+            assertThat(root.resolve("RL000009/outputs/report.txt")).hasContent("文档正文");
+            assertThat(mapper.runnableByKey(SESSION)).isEmpty();
+            var id = runtime.snapshot().state().decisions().keySet().iterator().next();
+            runtime.answerQuestion(id, runtime.actor(), 1, JsonNodeFactory.instance.objectNode().put("freeText", "确认交付"));
+            assertThat(mapper.runnableByKey(SESSION)).isPresent();
+            var resumed = runtime(context, "docs", "RL000009", (request, sink) -> {
+                assertThat(request.messages().toString()).contains("确认交付");
+                return new ModelResponse(new ModelMessage.Assistant("完成", List.of()), ModelResponse.FinishReason.STOP, null);
+            });
+            assertThat(resumed.resumeParked().name()).isEqualTo("OPENED");
+            for (int i = 0; i < 3; i++) {
+                assertThat(resumed.drainTools()).isEqualTo(StepOutcome.RUNNING);
+            }
+            assertThat(resumed.checkpoint()).isEqualTo(StepOutcome.RUNNING);
+            assertThat(resumed.respond()).isEqualTo(StepOutcome.TURN_ENDED);
+            var timeline = TimelineProjector.project(resumed.snapshot());
+            assertThat(timeline.entries()).anyMatch(Timeline.FileArtifact.class::isInstance)
+                    .noneMatch(Timeline.ApprovalCard.class::isInstance);
+        }
+    }
+
+    private static void verifyLegacySnapshots(HrExtensionCatalog catalog) {
+        for (String name : List.of("hr_my_profile", "hr_leave_apply")) {
+            var meta = catalog.plugins().stream().flatMap(plugin -> plugin.tools().stream())
+                    .filter(tool -> tool.name().equals(name)).findFirst().orElseThrow().meta();
+            String version = catalog.plugins().stream().filter(p -> p.tools().stream().anyMatch(t -> t.name().equals(name)))
+                    .findFirst().orElseThrow().version();
+            var snapshot = (ObjectNode) catalog.toolSnapshot(name, version);
+            ((ObjectNode) snapshot.get("meta")).remove("effectKind");
+            var policy = snapshot.deepCopy();
+            policy.remove(List.of("source", "policyHash", "deferLoading", "rev"));
+            snapshot.put("policyHash", Sha256.hex(
+                    JcsCanonicalizer.canonicalize(policy)));
+            assertThat(catalog.pinnedTool(snapshot).definition().meta()).isEqualTo(meta);
+            snapshot.put("description", "已修改的旧版策略");
+            assertThatThrownBy(() -> catalog.pinnedTool(snapshot))
+                    .isInstanceOf(AstraException.class);
         }
     }
 

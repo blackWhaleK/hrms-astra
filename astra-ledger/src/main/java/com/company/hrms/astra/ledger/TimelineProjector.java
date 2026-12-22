@@ -2,6 +2,8 @@ package com.company.hrms.astra.ledger;
 
 import com.company.hrms.astra.protocol.Event;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.core.JsonProcessingException;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -14,6 +16,11 @@ import static com.company.hrms.astra.protocol.EventTypes.*;
 
 /** 从已验证账本纯函数投影会话时间轴，不读取或解密任何敏感明细。 */
 public final class TimelineProjector {
+
+    private static final JsonMapper JSON = new JsonMapper();
+    private static final String TODO = "todo_write";
+    private static final String PRESENT = "file_present";
+    private static final String VIEW = "ui_render";
 
     private TimelineProjector() {
     }
@@ -82,17 +89,85 @@ public final class TimelineProjector {
                 toolNames.put(data.path(TOOL_USE_ID).textValue(), data.path(TOOL_NAME).textValue());
                 entries.add(progress(position, data, toolNames, Timeline.ToolStatus.STARTED, null));
             }
-            case TOOL_RESULT -> entries.add(progress(position, data, toolNames, Timeline.ToolStatus.COMPLETED,
-                    data.path("summaryText").textValue()));
+            case TOOL_RESULT -> {
+                var progress = progress(position, data, toolNames, Timeline.ToolStatus.COMPLETED,
+                        data.path("summaryText").textValue());
+                entries.add(progress);
+                var card = card(position, data, progress.toolName());
+                if (card instanceof Timeline.TodoPlan) {
+                    entries.removeIf(Timeline.TodoPlan.class::isInstance);
+                }
+                if (card != null) {
+                    entries.add(card);
+                }
+            }
             case DECISION_STATE -> {
                 if (data.path("revision").intValue() == 1) {
                     var decision = state.decisions().get(event.registerKey());
+                    if (decision.request().kind() == DecisionSnapshot.Kind.USER_QUESTION) {
+                        entries.add(new Timeline.QuestionCard(position, event.registerKey(), decision.status(),
+                                decision.revision(), decision.request().argsPreview().path("questions")));
+                        return;
+                    }
                     entries.add(new Timeline.ApprovalCard(position, decision.request().decisionId(),
                             decision.request().toolName(), decision.request().summary(), decision.status(),
                             decision.revision()));
                 }
             }
             default -> { }
+        }
+    }
+
+    /** 推理使用已经过账本验证的会话，逆序查找，避免每步重新构造整条时间轴。 */
+    public static List<Timeline.Todo> latestTodos(LedgerSnapshot snapshot) {
+        var rows = snapshot.events();
+        for (int index = rows.size() - 1; index >= 0; index--) {
+            var row = rows.get(index);
+            var event = row.event();
+            if (!row.hasEncryptedDetails() && TOOL_RESULT.equals(event.type())
+                    && TODO.equals(event.data().path(TOOL_NAME).asText())) {
+                var position = new Timeline.Position(event.seq(), event.at());
+                if (card(position, event.data(), TODO) instanceof Timeline.TodoPlan plan) {
+                    return plan.todos();
+                }
+            }
+        }
+        return List.of();
+    }
+
+    private static Timeline.Entry card(Timeline.Position position, JsonNode data, String name) {
+        if (data.has("errorCode") || data.path("skipped").asBoolean()
+                || !(TODO.equals(name) || PRESENT.equals(name) || VIEW.equals(name))) {
+            return null;
+        }
+        var summary = data.path("summaryText").asText();
+        String open = "<untrusted_tool_data tool=\"" + name + "\">\n";
+        int end = summary.indexOf("\n</untrusted_tool_data>");
+        if (summary.startsWith(open) && end >= open.length()) {
+            summary = summary.substring(open.length(), end).replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+        }
+        try {
+            var body = JSON.readTree(summary);
+            if (TODO.equals(name) && body.path("todos").isArray()) {
+                var todos = new ArrayList<Timeline.Todo>();
+                for (var item : body.path("todos")) {
+                    todos.add(JSON.treeToValue(item, Timeline.Todo.class));
+                }
+                return new Timeline.TodoPlan(position, todos);
+            }
+            if (PRESENT.equals(name) && "deliverable".equals(body.path("kind").asText())) {
+                return new Timeline.FileArtifact(position, body.path("path").asText(), body.path("fileName").asText(),
+                        body.path("title").asText(), body.path("description").asText(), body.path("sizeBytes").asLong(),
+                        body.path("mimeType").asText(), body.path("sha256").asText());
+            }
+            if (VIEW.equals(name) && body.path("spec").isObject()) {
+                return new Timeline.UiView(position, body.path("viewType").asText(), body.path("title").asText(),
+                        body.path("subtitle").textValue(), body.get("spec"));
+            }
+            return null;
+        } catch (JsonProcessingException truncated) {
+            // 截断或旧格式的摘要只能展示为工具进度。
+            return null;
         }
     }
 

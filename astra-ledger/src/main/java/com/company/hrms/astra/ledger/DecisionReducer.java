@@ -35,6 +35,16 @@ public final class DecisionReducer {
         Answer answer = answer(data);
         require(request.decisionId().equals(event.registerKey()), "决策标识与寄存器键不一致");
         var next = new DecisionSnapshot(request, revision, status, answer);
+        if (request.kind() == Kind.USER_QUESTION) {
+            // 本人提问不能被替换为任意审批组，消费时仍须保留原答复。
+            var eligible = data.path("eligible_rlzy_ids");
+            require(request.groupId().equals(DecisionSnapshot.OWNER_GROUP) && !request.forbidSelfApproval()
+                    && eligible.isArray() && eligible.size() == 1
+                    && request.requesterRlzyId().equals(eligible.get(0).textValue())
+                    && request.requesterRlzyId().equals(event.actor().rlzyId()), "提问仅限会话本人");
+            boolean replied = status == Status.APPROVED || status == Status.CONSUMED;
+            require(replied == data.hasNonNull("response"), "提问答复与决策状态不符");
+        }
         validateTransition(previous, next, event);
         return next;
     }
@@ -103,7 +113,7 @@ public final class DecisionReducer {
             return null;
         }
         return new Answer(rlzyId, text(data, "answeredByName"), optionalText(data, "answerReason"),
-                instant(data, "answeredAt"));
+                instant(data, "answeredAt"), data.get("response"));
     }
 
     private static Instant instant(JsonNode data, String field) {

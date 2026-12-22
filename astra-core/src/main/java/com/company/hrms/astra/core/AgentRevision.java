@@ -58,9 +58,7 @@ public record AgentRevision(Key key, Model model, String persona, Catalog catalo
     public record Tool(ToolDef definition, WriteOperation operation) {
         public Tool {
             SpiChecks.require(definition != null, "tool.definition");
-            var meta = definition.meta();
-            boolean hasReceiptLookup = operation != null;
-            SpiChecks.require(meta.readOnly() ? !hasReceiptLookup : hasReceiptLookup || meta.outward(), "tool.operation");
+            SpiChecks.require(operation == null || definition.meta().outward(), "tool.operation");
         }
     }
 

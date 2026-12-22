@@ -1,0 +1,327 @@
+{
+  "file_list": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "path": { "type": "string" },
+      "recursive": { "type": "boolean" },
+      "maxDepth": { "type": "integer", "minimum": 1, "maximum": 5 },
+      "limit": { "type": "integer", "minimum": 1, "maximum": 500 }
+    }
+  },
+  "file_read": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "path": { "type": "string", "minLength": 1, "maxLength": 1024 },
+      "offset": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+      "limit": { "type": "integer", "minimum": 1, "maximum": 500 },
+      "sheet": { "type": "string", "minLength": 1 },
+      "endPage": { "type": "integer", "minimum": 1, "maximum": 2147483647 }
+    },
+    "required": [ "path" ]
+  },
+  "file_search": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "path": { "type": "string" },
+      "query": { "type": "string", "minLength": 1, "maxLength": 256 },
+      "regex": { "type": "boolean" },
+      "glob": { "type": "string", "minLength": 1, "maxLength": 256 },
+      "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+    },
+    "anyOf": [
+      {
+        "required": [ "query" ]
+      },
+      {
+        "required": [ "glob" ]
+      }
+    ]
+  },
+  "file_write": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "path": { "type": "string", "minLength": 1, "maxLength": 1024 },
+      "overwrite": { "type": "boolean" },
+      "content": { "type": "string" },
+      "sheets": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string", "minLength": 1, "maxLength": 31 },
+            "columns": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "minItems": 1
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": [ "number", "string", "boolean", "null" ]
+                }
+              }
+            },
+            "freezeHeader": { "type": "boolean" },
+            "autoFilter": { "type": "boolean" },
+            "columnWidths": {
+              "type": "array",
+              "items": { "type": "integer", "minimum": 1, "maximum": 255 }
+            },
+            "formulas": {
+              "type": "object",
+              "additionalProperties": { "type": "string", "minLength": 1 }
+            }
+          },
+          "required": [ "name", "rows" ]
+        },
+        "minItems": 1,
+        "maxItems": 64
+      }
+    },
+    "required": [ "path" ],
+    "oneOf": [
+      {
+        "required": [ "content" ]
+      },
+      {
+        "required": [ "sheets" ]
+      }
+    ]
+  },
+  "file_edit": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "path": { "type": "string", "minLength": 1, "maxLength": 1024 },
+      "oldString": { "type": "string", "minLength": 1 },
+      "newString": { "type": "string" },
+      "replaceAll": { "type": "boolean" }
+    },
+    "required": [ "path", "oldString", "newString" ]
+  },
+  "file_delete": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "path": { "type": "string", "minLength": 1, "maxLength": 1024 }
+    },
+    "required": [ "path" ]
+  },
+  "file_move": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "sourcePath": { "type": "string", "minLength": 1, "maxLength": 1024 },
+      "targetPath": { "type": "string", "minLength": 1, "maxLength": 1024 },
+      "overwrite": { "type": "boolean" }
+    },
+    "required": [ "sourcePath", "targetPath" ]
+  },
+  "file_copy": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "sourcePath": { "type": "string", "minLength": 1, "maxLength": 1024 },
+      "targetPath": { "type": "string", "minLength": 1, "maxLength": 1024 },
+      "overwrite": { "type": "boolean" }
+    },
+    "required": [ "sourcePath", "targetPath" ]
+  },
+  "file_present": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "path": { "type": "string", "minLength": 1, "maxLength": 1024 },
+      "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+      "description": { "type": "string", "maxLength": 1000 }
+    },
+    "required": [ "path" ]
+  },
+  "table_query": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "path": { "type": "string", "minLength": 1, "maxLength": 1024 },
+      "sheet": { "type": "string", "minLength": 1 },
+      "headerRow": { "type": "integer", "minimum": 1, "maximum": 100000 },
+      "filters": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "column": { "type": "string", "minLength": 1 },
+            "op": {
+              "type": "string",
+              "enum": [ "=", "!=", ">", ">=", "<", "<=", "contains", "in", "is_empty" ]
+            },
+            "value": {
+              "type": [ "number", "string", "boolean", "array" ]
+            }
+          },
+          "required": [ "column", "op" ]
+        },
+        "minItems": 0,
+        "maxItems": 20
+      },
+      "groupBy": {
+        "type": "array",
+        "items": { "type": "string", "minLength": 1 },
+        "minItems": 0,
+        "maxItems": 10
+      },
+      "metrics": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [ "COUNT", "COUNT_DISTINCT", "SUM", "AVG", "MIN", "MAX" ]
+            },
+            "column": { "type": "string", "minLength": 1 },
+            "as": { "type": "string", "minLength": 1 }
+          },
+          "required": [ "op" ]
+        },
+        "minItems": 0,
+        "maxItems": 16
+      },
+      "orderBy": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "column": { "type": "string", "minLength": 1 },
+            "direction": {
+              "type": "string",
+              "enum": [ "ASC", "DESC", "asc", "desc" ]
+            }
+          },
+          "required": [ "column" ]
+        },
+        "minItems": 0,
+        "maxItems": 10
+      },
+      "limit": { "type": "integer", "minimum": 1, "maximum": 500 }
+    },
+    "required": [ "path" ]
+  },
+  "todo_write": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "todos": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+            "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+            "status": {
+              "type": "string",
+              "enum": [ "pending", "in_progress", "completed", "cancelled" ]
+            }
+          },
+          "required": [ "id", "title", "status" ]
+        },
+        "minItems": 1,
+        "maxItems": 30
+      }
+    },
+    "required": [ "todos" ]
+  },
+  "calc_eval": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "expression": { "type": "string", "minLength": 1, "maxLength": 2048 },
+      "scale": { "type": "integer", "minimum": 0, "maximum": 12 },
+      "values": {
+        "type": "array",
+        "items": { "type": "number" },
+        "minItems": 1,
+        "maxItems": 10000
+      },
+      "dateOp": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [ "diff_days", "add_days", "workdays_approx" ]
+          },
+          "startDate": { "type": "string", "minLength": 1 },
+          "endDate": { "type": "string", "minLength": 1 },
+          "days": { "type": "integer", "minimum": -3650000, "maximum": 3650000 }
+        },
+        "required": [ "kind", "startDate" ]
+      }
+    },
+    "anyOf": [
+      {
+        "required": [ "expression" ]
+      },
+      {
+        "required": [ "values" ]
+      },
+      {
+        "required": [ "dateOp" ]
+      }
+    ]
+  },
+  "ask_user_question": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "questions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+            "question": { "type": "string", "minLength": 1, "maxLength": 512 },
+            "options": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1, "maxLength": 128 },
+              "minItems": 2,
+              "maxItems": 6,
+              "uniqueItems": true
+            },
+            "multiSelect": { "type": "boolean" },
+            "allowCustom": { "type": "boolean" }
+          },
+          "required": [ "id", "question", "options" ]
+        },
+        "minItems": 1,
+        "maxItems": 4
+      }
+    },
+    "required": [ "questions" ]
+  },
+  "ui_render": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "viewType": {
+        "type": "string",
+        "enum": [ "chart", "metrics", "table", "raw_echarts" ]
+      },
+      "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+      "subtitle": { "type": "string" },
+      "spec": { "type": "object" }
+    },
+    "required": [ "viewType", "title", "spec" ]
+  }
+}

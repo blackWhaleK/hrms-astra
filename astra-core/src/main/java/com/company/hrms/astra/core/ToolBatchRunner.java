@@ -6,6 +6,9 @@ import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.protocol.JcsCanonicalizer;
 import com.company.hrms.astra.protocol.Sha256;
 import com.company.hrms.astra.spi.loop.StepOutcome;
+import com.company.hrms.astra.spi.tool.ToolMeta.EffectKind;
+import com.company.hrms.astra.spi.tool.ToolResult;
+import com.company.hrms.astra.protocol.Trust;
 import com.company.hrms.astra.spi.model.ModelToolCall;
 import com.company.hrms.astra.spi.scope.DataScope;
 
@@ -77,17 +80,26 @@ final class ToolBatchRunner {
     }
 
     private Preparation approve(SessionJournal.Batch batch, ToolExecution invocation) {
-        if (!invocation.tool().definition().meta().outward()) {
+        var kind = invocation.tool().definition().meta().effectKind();
+        if (kind != EffectKind.OUTWARD && kind != EffectKind.INTERACTIVE) {
             return Preparation.execute(invocation);
         }
         var turn = batch.state().openTurn();
         var existing = ApprovalDecisions.find(batch.state(), turn.number(), invocation.toolUseId());
         if (existing == null) {
-            var route = ports.decisions().route(DecisionSnapshot.Kind.TOOL_APPROVAL, invocation.name());
             String id = Sha256.hex(JcsCanonicalizer.canonicalize(CoreJson.JSON.createArrayNode()
                     .add(batch.state().sessionKey()).add(turn.number()).add(invocation.toolUseId())));
-            ports.decisions().create(batch, invocation, new DecisionService.Ticket(id, DecisionSnapshot.Kind.TOOL_APPROVAL, route));
+            if (kind == EffectKind.INTERACTIVE) {
+                ports.decisions().ask(batch, invocation, id);
+            } else {
+                var route = ports.decisions().route(DecisionSnapshot.Kind.TOOL_APPROVAL, invocation.name());
+                ports.decisions().create(batch, invocation,
+                        new DecisionService.Ticket(id, DecisionSnapshot.Kind.TOOL_APPROVAL, route));
+            }
             return Preparation.done(TurnLifecycle.end(batch, "parked"));
+        }
+        if (existing.request().kind() == DecisionSnapshot.Kind.USER_QUESTION) {
+            return answer(batch, invocation, existing);
         }
         return switch (existing.status()) {
             case APPROVED, CONSUMED -> Preparation.execute(invocation);
@@ -97,6 +109,21 @@ final class ToolBatchRunner {
                 yield Preparation.done(StepOutcome.RUNNING);
             }
         };
+    }
+
+    private Preparation answer(SessionJournal.Batch batch, ToolExecution invocation, DecisionSnapshot question) {
+        if (question.status() == DecisionSnapshot.Status.PENDING) {
+            return Preparation.done(TurnLifecycle.end(batch, "parked"));
+        }
+        // 消费与回填必须原子提交，不能让恢复进程重复提问或执行 handler。
+        String text = "用户已跳过本次提问，请依据已有信息继续。";
+        if (question.status() == DecisionSnapshot.Status.APPROVED) {
+            DecisionService.consume(batch, question);
+            text = question.answer().response().toString();
+        }
+        var result = new ToolResult(text, Trust.UNTRUSTED, null);
+        ports.results().complete(batch, invocation, new EffectRuntime.Execution(EffectRuntime.Outcome.OK, result, null, null));
+        return Preparation.done(StepOutcome.RUNNING);
     }
 
     private static void requireDisclosed(SessionJournal.Batch batch, String toolName) {

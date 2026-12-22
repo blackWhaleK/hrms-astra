@@ -3,6 +3,7 @@ package com.company.hrms.astra.ledger;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
 import java.util.List;
 
@@ -21,9 +22,14 @@ public record Timeline(String sessionKey, List<Entry> entries, long headSeq, Run
         @JsonSubTypes.Type(value = Message.class, name = "message"),
         @JsonSubTypes.Type(value = ToolProgress.class, name = "toolProgress"),
         @JsonSubTypes.Type(value = ApprovalCard.class, name = "approval"),
+        @JsonSubTypes.Type(value = FileArtifact.class, name = "fileArtifact"),
+        @JsonSubTypes.Type(value = TodoPlan.class, name = "todoPlan"),
+        @JsonSubTypes.Type(value = QuestionCard.class, name = "questionCard"),
+        @JsonSubTypes.Type(value = UiView.class, name = "uiView"),
         @JsonSubTypes.Type(value = SecureCard.class, name = "secureCard")
     })
-    public sealed interface Entry permits ModelNotice, Message, ToolProgress, ApprovalCard, SecureCard {
+    public sealed interface Entry permits ModelNotice, Message, ToolProgress, ApprovalCard, SecureCard,
+            FileArtifact, TodoPlan, QuestionCard, UiView {
         Position position();
     }
 
@@ -75,6 +81,45 @@ public record Timeline(String sessionKey, List<Entry> entries, long headSeq, Run
     /** 展示原始审批位置与最新状态，只携带安全审批摘要。 */
     public record ApprovalCard(Position position, String decisionId, String toolName, String summary,
                                DecisionSnapshot.Status status, int revision) implements Entry {
+    }
+
+    /** 呈递时的交付物元数据，投影时不访问文件系统。 */
+    public record FileArtifact(Position position, String path, String fileName, String title, String description,
+                               long sizeBytes, String mimeType, String sha256) implements Entry {}
+
+    /** 单个任务及其在最新计划中的状态。 */
+    public record Todo(String id, String title, String status) {}
+
+    /** 同一会话只展示最后一次成功提交的完整任务列表。 */
+    public record TodoPlan(Position position, List<Todo> todos) implements Entry {
+        public TodoPlan {
+            todos = List.copyOf(todos);
+        }
+    }
+
+    /** 由冻结问题和最新决策状态组成的本人澄清卡。 */
+    public record QuestionCard(Position position, String decisionId, DecisionSnapshot.Status status,
+                               int revision, JsonNode questions) implements Entry {
+        public QuestionCard {
+            questions = questions.deepCopy();
+        }
+
+        @Override
+        public JsonNode questions() {
+            return questions.deepCopy();
+        }
+    }
+
+    /** 已通过工具校验的声明式视图，保留独立的不可变 JSON 快照。 */
+    public record UiView(Position position, String viewType, String title, String subtitle, JsonNode spec) implements Entry {
+        public UiView {
+            spec = spec.deepCopy();
+        }
+
+        @Override
+        public JsonNode spec() {
+            return spec.deepCopy();
+        }
     }
 
     /** 安全明细的占位，事件序号供经过授权的详情接口检索。 */

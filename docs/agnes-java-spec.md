@@ -1,9 +1,9 @@
-# HRMS Astra：企业级多业务系统受控 Agent 运行时规格说明书（v1.5 多业务系统扩展层 astra-extend、招聘简历扩展与按场景独立端点 MCP 服务版）
+# HRMS Astra：企业级多业务系统受控 Agent 运行时规格说明书（v1.6 用户级工作区与通用工具集 workspace、本地/交互分级 EffectKind 与 SFS 共享存储隔离版）
 
 > **参考开源项目**：[`AgnesAI-Labs/agnes-harness`](https://github.com/AgnesAI-Labs/agnes-harness)（TypeScript，Apache-2.0）
-> **目标业务域**：自研人力资源管理系统（HRMS）、招聘系统（Recruit）及企业内部多业务系统的智能对话与受控业务办理平台
-> **技术基线**：JDK 17 + Spring Boot 3.5.9 + Spring AI 1.1.2（含官方 MCP Server WebMVC） + GaussDB 505（集中式 `A` 模式 / 本地 openGauss 5.1） + Redis 6.2.20 + Elasticsearch 7.x（Spring Data Elasticsearch Template，支持无 Embedding 纯 BM25 与混合检索双模式） + 双模型网关热切换（DeepSeek / 内网 `xzAiGateway`） + Vue 3 + Kubernetes
-> **文档状态**：v1.5（在 v1.4 基础上完成两项核心演进：1. 将原 `astra-hr` 模块升级重命名为多业务系统扩展层 `astra-extend`，新增并列包 `com.company.hrms.astra.recruit` 招聘系统扩展与“查询近一个月简历”工具 `recruit_recent_resumes`；2. 将管理后台与工作台中的“助手（Agent）”业务概念统一升级为“**场景**（xxx场景）”，并将 `astra-mcp` 从全局工具级暴露重构为**按场景独立端点暴露 `POST /mcp/{agentId}` + 纯场景级暴露开关**，底层 `agents / agent_id` 表结构保持兼容）
+> **目标业务域**：自研人力资源管理系统（HRMS）、招聘系统（Recruit）及企业内部多业务系统的智能对话、用户级文档分析生成与受控业务办理平台
+> **技术基线**：JDK 17 + Spring Boot 3.5.9 + Spring AI 1.1.2（含官方 MCP Server WebMVC） + GaussDB 505（集中式 `A` 模式 / 本地 openGauss 5.1） + Redis 6.2.20 + Elasticsearch 7.x（Spring Data Elasticsearch Template，支持无 Embedding 纯 BM25 与混合检索双模式） + 华为 SFS 共享文件存储（K8s RWX 用户隔离工作区 + Apache POI / PDFBox 文档解析与生成） + 双模型网关热切换（DeepSeek / 内网 `xzAiGateway`） + Vue 3 + Kubernetes
+> **文档状态**：v1.6（在 v1.5 基础上完成三项核心演进：1. 内核新增显式副作用与交互分级 `ToolMeta.EffectKind { NONE, LOCAL, INTERACTIVE, OUTWARD }`、`DecisionSnapshot.Kind.USER_QUESTION` 本人澄清挂起续跑机制与 `E_QUOTA` 错误码；2. 在 `astra-extend` 新增与 `hr`、`recruit` 同级的 `com.company.hrms.astra.workspace` 扩展包，交付 **`workspace.files`（10 个工作区文件与表格工具：8 个文件读写改查 + `file_present` 交付物呈递 + 纯 Java `table_query` 表格筛选聚合）** 与 **`workspace.common`（4 个通用能力工具：`todo_write` 任务进度、`calc_eval` 精确数值日期计算、`ask_user_question` 结构化追问、`ui_render` 声明式视图渲染）** 共 14 个全角色可见工具；3. 新增 `/api/v1/files` 上传/下载/管理接口、会话提问作答接口、90 天 SFS 文件与 7 天回收目录自动清理，以及 `astra-web` 附件、交付卡、任务清单、追问卡、`ui_render` 视图与“我的文件”面板）
 
 ---
 
@@ -17,7 +17,8 @@
 | v1.2 | 1. **GaussDB 505（集中式 `A` 模式）深度适配**：存储模块重命名为 `astra-store-db`，使用华为 `gaussdbjdbc` 驱动（本地采用 `enmotech/opengauss-lite:5.1.0` `A` 模式镜像）；移除 Flyway，改为幂等基线 SQL 脚本与 `astra.db.init-schema` 开关；**全库严禁物理外键（移除全部 `REFERENCES` 与 `ON DELETE CASCADE`）**；彻底消除 `ON CONFLICT`、`JSONB` 运算符、PG 数组、`A` 模式空串转 `NULL` 及 `DATE` 带时分秒等方言隐患；<br>2. **Redis 跨副本实时广播**：移除 PG `LISTEN/NOTIFY`，改用内网标配 `spring-boot-starter-data-redis`（`StringRedisTemplate` + `RedisMessageListenerContainer`）实现跨 Pod SSE 推送与审批唤醒；<br>3. **Spring Data Elasticsearch Template 统一调用**：`astra-search-es7` 改用官方 `spring-boot-starter-data-elasticsearch` 的 `ElasticsearchOperations` / `ElasticsearchTemplate`（配置 `compatible-with=7` 协议头兼容内网 ES 7.x） |
 | v1.3 | 1. **Redis 版本对齐 `6.2.20` 与双环境配置切换**：本地 Compose 锁定 `redis:6.2.20-alpine`；建立 `application-local.yml`（本地调试）与 `application-intranet.yml`（公司内网 GaussDB `xxx.x.x.xx:8000` / ES `xxx.x.x.xx:9200` Basic Auth / Redis `xxx.x.x.xx:6379` `db=11`）双 Profile 一键切换机制；<br>2. **无 Embedding 接口下的 ES 7.x 原生增强 BM25 模式**：新增 `astra.es7.retrieval-mode: bm25 \| hybrid`，内网默认 `bm25` 模式彻底解耦远程 Embedding 接口依赖，依靠“大模型检索词改写 + ES 7 权限前置过滤 + 多字段权重 BM25 与 `match_phrase` 短语加权”直接完成制度检索，后续开通 Embedding 可一键切回 `hybrid`；<br>3. **公司内智能网关（`xzAiGateway` V1.6）接入与双模型页面热切**：支持 `/xzgateway/api/v1/chat` 协议、15 个公司内公共请求头、独立 `HttpClient` SSL 证书校验跳过，并与外网 DeepSeek 模型共管于多模型注册表，支持 Web 页面一键切换（回合级锁定，新回合生效） |
 | v1.4 | 1. **新增 `astra-mcp` 受控 MCP Server 模块**：引入 Spring AI 官方 `spring-ai-starter-mcp-server-webmvc`，对外暴露无状态 Streamable HTTP 端点，复用 `X-Rlzy-Id` / `rlzy_id` 免登录身份识别；<br>2. **动态发现与 L4 守卫**：支持管理后台动态暴露控制，L4 工资条强制守住零明文红线；<br>3. **分层记账与写操作异步审批闭环**：只读 MCP 调用写入轻量脱敏表 `mcp_call_audits`（纳入 90 天保留清理）；写操作自动创建 `loop_id = 'astra.mcp'` 专属账本会话（零外部大模型依赖）返回 `PENDING_APPROVAL`，并提供内置只读 MCP 工具 `astra_approval_status_get` 轮询审批进度与最终回执 |
-| **v1.5（当前）** | 1. **`astra-hr` 升级为多业务系统扩展层 `astra-extend` 并新增招聘系统扩展（`recruit`）**：Maven 子模块重命名为 `astra-extend`，在 `com.company.hrms.astra.hr` 同级新增 `com.company.hrms.astra.recruit`（含 `model / gateway / plugin / config` 分层），支持 `astra.recruit.mode: mock \| http`（`mock` 模式采用纯内存确定性模拟简历数据，不新增模拟数据库表；`http` 模式预留对接真实招聘系统 API），提供 `recruit.resume` 插件与 **`recruit_recent_resumes`（查询近一个月简历）** 工具（极简可选 `keyword` 入参、上海时区固定近 30 天时间窗、`MANAGER / HRBP / ADMIN` 角色与部门范围隔离、候选人手机号脱敏）；<br>2. **“助手”概念统一升级为“xxx场景”**：界面文案（管理后台“场景编排”、对话场景选择、审批与用量标签）及预置名称全面统一为“场景”（`员工自助场景`、`部门经理场景`、`HRBP 专员场景` 及新增 `招聘管理场景` `recruit-talent`，支持存量未手工改名的旧出厂名称启动幂等平滑升级；对话消息流中 AI 回复者角色仍称“助手”），底层数据库 `agents / agent_id` 与 `/api/v1/admin/agents` 保持兼容；<br>3. **MCP 按场景独立端点暴露（`POST /mcp/{agentId}`）与纯场景级开关**：移除原全局混杂暴露模式，将暴露表收敛为场景级 `mcp_scene_exposures(agent_id)`（`mcp_call_audits` 增加 `agent_id` 列）；每个开启 MCP 暴露的场景拥有独立无状态 Streamable HTTP URL **`POST /mcp/{agentId}`**，仅披露该场景当前生效版本（`active_revision`）绑定的工具集（工具增减统一在“场景编排”中维护并版本化），写操作审批会话直接绑定所属场景 `agent_id`（复用该场景审批路由规则），轮询回执按“本人 + 本场景”双重隔离 |
+| v1.5 | 1. **`astra-hr` 升级为多业务系统扩展层 `astra-extend` 并新增招聘系统扩展（`recruit`）**：Maven 子模块重命名为 `astra-extend`，在 `com.company.hrms.astra.hr` 同级新增 `com.company.hrms.astra.recruit`（含 `model / gateway / plugin / config` 分层），支持 `astra.recruit.mode: mock \| http`（`mock` 模式采用纯内存确定性模拟简历数据，不新增模拟数据库表；`http` 模式预留对接真实招聘系统 API），提供 `recruit.resume` 插件与 **`recruit_recent_resumes`（查询近一个月简历）** 工具（极简可选 `keyword` 入参、上海时区固定近 30 天时间窗、`MANAGER / HRBP / ADMIN` 角色与部门范围隔离、候选人手机号脱敏）；<br>2. **“助手”概念统一升级为“xxx场景”**：界面文案（管理后台“场景编排”、对话场景选择、审批与用量标签）及预置名称全面统一为“场景”（`员工自助场景`、`部门经理场景`、`HRBP 专员场景` 及新增 `招聘管理场景` `recruit-talent`，支持存量未手工改名的旧出厂名称启动幂等平滑升级；对话消息流中 AI 回复者角色仍称“助手”），底层数据库 `agents / agent_id` 与 `/api/v1/admin/agents` 保持兼容；<br>3. **MCP 按场景独立端点暴露（`POST /mcp/{agentId}`）与纯场景级开关**：移除原全局混杂暴露模式，将暴露表收敛为场景级 `mcp_scene_exposures(agent_id)`（`mcp_call_audits` 增加 `agent_id` 列）；每个开启 MCP 暴露的场景拥有独立无状态 Streamable HTTP URL **`POST /mcp/{agentId}`**，仅披露该场景当前生效版本（`active_revision`）绑定的工具集（工具增减统一在“场景编排”中维护并版本化），写操作审批会话直接绑定所属场景 `agent_id`（复用该场景审批路由规则），轮询回执按“本人 + 本场景”双重隔离 |
+| **v1.6（当前）** | 1. **内核四类副作用与交互分级 `ToolMeta.EffectKind { NONE, LOCAL, INTERACTIVE, OUTWARD }`**：扩展 `ToolMeta`（兼容存量 JSON 快照缺省按 `readOnly ? NONE : OUTWARD` 反序列化）并新增错误码 `E_QUOTA`；`LOCAL` 类工具照常写入 `effect/intent` 与 `effect/settled` 但**免人工审批、免 HRMS 查单、免未知围栏**，异常直接结算 `failed`，冷恢复携带原 `effectId` 重入工具自幂等；`INTERACTIVE` 类工具（如 `ask_user_question`）复用账本 `DecisionSnapshot(Kind.USER_QUESTION)` 进入 `PARKED` 释放线程租约，仅允许会话本人作答并通过 Redis Pub/Sub 跨副本唤醒续跑（不污染审批中心）；<br>2. **用户级 SFS 工作区与通用 Agent 工具集（`com.company.hrms.astra.workspace`，双插件共 14 个工具）**：在 `astra-extend` 新增同级 `workspace` 子包，交付两个全角色可见内置插件（默认不自动绑定预置场景，由管理员按场景勾选发布）：<br>• **`workspace.files`（10 个文件与表格工具）**：基于华为 SFS 共享存储（K8s `ReadWriteMany` 挂载，本地 `./data/workspace`）按 `{root}/{rlzyId}/` 物理隔离，含 `file_list`、`file_read`（分页读取 `txt/md/csv/json/xlsx/docx/pdf`）、`file_search`（glob + 关键字/安全正则 `grep`）、`file_write`（生成 `md/csv/json/txt` 及结构化多 Sheet `xlsx`，上限 `10MB`）、`file_edit`、`file_delete`（软删至 `.trash`）、`file_move`、`file_copy`、**`file_present`（显式登记定稿交付物下载卡，避免中间草稿刷屏）** 及 **`table_query`（纯 Java 零新依赖流式表格筛选、分组 `BigDecimal` 聚合、排序与 Top-N 统计）**；引入 Apache POI（`poi-ooxml`）与 PDFBox 3.x；用户自有文件内容**不脱敏**（日志与审计严禁输出正文）；<br>• **`workspace.common`（4 个通用能力工具，零外部存储依赖，任意业务场景均可独立挂载）**：**`todo_write`**（长任务步骤拆解与尾部动态上下文防漏步提醒）、**`calc_eval`**（纯 Java `BigDecimal` + `java.time` 精确公式与日期推算）、**`ask_user_question`**（结构化单选/多选澄清提问卡）、**`ui_render`**（纯声明式 JSON 驱动的图表/指标/数据表等安全界面视图渲染）；<br>3. **配套 REST、SFS 清理与工作台交互闭环**：新增 `/api/v1/files` 上传（`20MB` / 每人 `1GB`）/下载/管理接口与 `POST /api/v1/sessions/{id}/questions/{decisionId}/answer` 提问作答接口；`RetentionJob` 清理超 `90` 天用户文件与超 `7` 天 `.trash`；`TimelineProjector` 纯函数投影交付文件卡、任务进度卡、提问卡与 `ui_render` 视图（严守 `Event.uiDetails` 专用于 L4 加密红线） |
 
 ---
 
@@ -30,7 +31,7 @@
 5. [核心状态机与防呆机制（Ledger / OpState / Inbox / Effect / Fence / Hygiene）](#5-核心状态机与防呆机制ledger--opstate--inbox--effect--fence--hygiene)
 6. [插件体系、提示词与会话工具集版本控制](#6-插件体系提示词与会话工具集版本控制)
 7. [身份传递与纵深安全模型（`rlzy_id` 免登录直传）](#7-身份传递与纵深安全模型rlzy_id-免登录直传)
-8. [多业务系统扩展域（HRMS + Recruit 招聘）、预置场景与网关适配规范](#8-多业务系统扩展域hrms--recruit-招聘预置场景与网关适配规范)
+8. [多业务系统扩展域（HRMS + Recruit 招聘 + Workspace 工作区）、预置场景与适配规范](#8-多业务系统扩展域hrms--recruit-招聘--workspace-工作区预置场景与适配规范)
 9. [HR 制度检索设计（Elasticsearch 7.x + 通用 Embedding）](#9-hr-制度检索设计elasticsearch-7x--通用-embedding)
 10. [审批组与人工协同工作流（后台可配）](#10-审批组与人工协同工作流后台可配)
 11. [GaussDB 完整 Schema（无外键）与 3 个月数据保留机制](#11-gaussdb-完整-schema无外键与-3-个月数据保留机制)
@@ -56,18 +57,19 @@
 | --- | --- | --- | --- |
 | D1 | 关系型数据库 | **GaussDB 505（集中式，`A` 兼容模式）** | 本地调试使用 `enmotech/opengauss-lite:5.1.0`（`A` 模式）；禁用物理外键、禁用 Flyway、禁用 PG 高版本专属方言，承载事件账本、寄存器投影、分布式会话租约、版本快照、审批组与 Mock HRMS 数据 |
 | D2 | 大模型与向量网关 | **双轨模型网关可热切**（DeepSeek OpenAI 协议 + 公司内 `xzAiGateway` 协议） | 外网调试走 Spring AI `OpenAiChatModel`（DeepSeek）；内网走 `XzGatewayModelAdapter`（`/xzgateway/api/v1/chat` + 15 个公共头 + 独立 SSL 证书跳过）；支持前端页面切换按钮与回合级锁定 |
-| D3 | 工具执行边界 | **首期仅接业务 API** | 不设本地 Shell/容器沙箱/本地文件工具；支持 Java 代码工具与后台声明式 HTTP API 工具 |
-| D4 | 审批机制 | **指定审批组，由管理后台配置** | 后台维护审批组（成员存 `rlzy_id`）及优先级路由规则，写操作挂起等待组内成员或签 |
-| D5 | 目标业务系统 | **多业务系统扩展（自研 HRMS + 招聘系统 Recruit 等）** | 扩展层统一收归 `astra-extend` 模块（并列 `hr` 与 `recruit` 子包）：HR 抽象 `HrmsGateway`（持久化 `MockHrmsGateway` + `HttpHrmsGateway`），招聘抽象 `RecruitGateway`（纯内存 `MockRecruitGateway` + `HttpRecruitGateway`） |
+| D3 | 工具执行边界 | **受控业务 API + SFS 用户级沙箱文件工作区（v1.6）** | 严禁在服务 Pod 内执行宿主机 Shell/Python 脚本或访问任意宿主机路径；支持 Java 代码工具、后台声明式 HTTP API 工具，以及严格限定于 `{root}/{rlzyId}/` 沙箱目录的 `workspace.files` 用户文件工具集 |
+| D4 | 审批机制 | **外部业务写操作指定审批组，本地工作区写操作免审批** | `EffectKind.OUTWARD` 外部业务写操作强制经后台审批组或签；`EffectKind.LOCAL` 用户个人工作区文件写操作免审批、免查单，依靠 `effectId` 本地原子落盘保证幂等与账本可审计 |
+| D5 | 目标业务系统 | **多业务系统扩展（HRMS + Recruit 招聘 + Workspace 用户工作区）** | 扩展层统一收归 `astra-extend` 模块（并列 `hr`、`recruit` 与 `workspace` 子包）：HR 抽象 `HrmsGateway`（持久化 `MockHrmsGateway` + `HttpHrmsGateway`），招聘抽象 `RecruitGateway`（纯内存 `MockRecruitGateway` + `HttpRecruitGateway`），工作区提供 `UserSandbox` + `WorkspaceFilesPlugin` |
 | D6 | 用户身份与登录 | **暂不考虑登录；HRMS 直接传递 `rlzy_id`** | `RlzyIdentityFilter` 读取 Header `X-Rlzy-Id` 或参数 `rlzy_id`，下游全程透传 `rlzy_id` |
 | D7 | 密码学与数据留存 | **暂不需国密；数据保留 3 个月（90 天）** | `SHA-256` 账本哈希链 + `AES-256-GCM` 薪酬明细加密；定时任务在应用事务内按子表到主表顺序分批清理超 90 天会话数据 |
-| D8 | 前端交付形态 | **内置 Web 工作台** | Vue 3 极简少依赖（纯 JS + 原生语义化 CSS，不引入重型 UI 组件库），单包部署，支持独立门户与 HRMS `?embed=1` iframe 嵌入 |
+| D8 | 前端交付形态 | **内置 Web 工作台** | Vue 3 极简少依赖（纯 JS + 原生语义化 CSS，不引入 Element Plus 等重型 UI 组件库；v1.6 按需引入 `echarts` 图表核心模块与轻量零依赖 `marked` 安全 Markdown 渲染器），单包部署，支持独立门户与 HRMS `?embed=1` iframe 嵌入 |
 | D9 | 后端技术基线 | **JDK 17 + Spring Boot 3.5.9 + Spring AI 1.1.2** | 有界线程池 + 事件唤醒零驻留；显式关闭 Spring AI 内置工具自动执行循环 |
 | D10 | 知识检索存储 | **Elasticsearch 7.x（支持无 Embedding 纯 BM25 与混合双模式）** | 引入 `spring-boot-starter-data-elasticsearch`（`ElasticsearchTemplate` + `compatible-with=7` + Basic Auth）；支持 `retrieval-mode=bm25`（内网无 Embedding 默认，多字段加权 BM25 + 短语加权）与 `hybrid`（`dense_vector` + BM25 + RRF）切换 |
 | D11 | 插件与扩展机制 | **代码插件 + 版本化 Skill + 声明式 HTTP 工具** | 研发可按 `AstraPlugin` 模块扩展；管理员可在后台零代码配置新 HRMS HTTP 接口工具与业务 SOP |
 | D12 | 版本控制与锁定 | **不可变版本发布 + 新回合自动平滑升级** | 提示词、工具集、Skill 均带版本号支持回滚；运行中及 `PARKED` 回合锁定原版本，`IDLE` 开启新回合时自动切换至最新发布版 |
 | D13 | 运行基础设施 | **Kubernetes 多副本 + Redis 6.2.20 + 双 Profile 配置** | GaussDB `writer_leases` 租约锁保证单会话单写者 + Redis `6.2.20` Pub/Sub（`StringRedisTemplate`，支持密码与指定 `database`）跨 Pod 广播；`local` / `intranet` 双配置文件一键切换 |
-| D14 | 对外 MCP Server 赋能 | **按场景独立无状态端点（`POST /mcp/{agentId}`）+ 后台纯场景级开关 + 分层记账 + 写操作异步审批闭环** | `astra-mcp` 模块引入 `spring-ai-starter-mcp-server-webmvc`；复用 `X-Rlzy-Id` / `rlzy_id` 免登录身份识别；管理后台按**场景（`agent_id`）**开关 MCP 暴露（默认关闭），开启后通过专属 URL `/mcp/{agentId}` 仅暴露该场景当前 `active_revision` 绑定的工具集；只读调用写 `mcp_call_audits`（含 `agent_id`），写操作创建 `agent_id={agentId}` 且 `loop_id='astra.mcp'` 的专属账本会话返回 `PENDING_APPROVAL` 并由内置 `astra_approval_status_get` 按本人+本场景轮询回执 |
+| D14 | 对外 MCP Server 赋能 | **按场景独立无状态端点（`POST /mcp/{agentId}`）+ 后台纯场景级开关 + 分层记账 + 写操作异步审批闭环** | `astra-mcp` 模块引入 `spring-ai-starter-mcp-server-webmvc`；复用 `X-Rlzy-Id` / `rlzy_id` 免登录身份识别；管理后台按**场景（`agent_id`）**开关 MCP 暴露（默认关闭，绑定 `EffectKind.LOCAL` 本地文件写工具或 `EffectKind.INTERACTIVE` 交互挂起工具的场景禁止开启无状态 MCP 暴露），开启后通过专属 URL `/mcp/{agentId}` 仅暴露该场景当前 `active_revision` 绑定的工具集；只读调用写 `mcp_call_audits`（含 `agent_id`），`OUTWARD` 写操作创建 `agent_id={agentId}` 且 `loop_id='astra.mcp'` 的专属账本会话返回 `PENDING_APPROVAL` 并由内置 `astra_approval_status_get` 按本人+本场景轮询回执 |
+| D15 | 工作区与通用 Agent 工具集（v1.6） | **华为 SFS 用户级隔离 + `workspace.files`（10 工具）+ `workspace.common`（4 工具）+ 纯 Java 数据计算与声明式视图** | K8s 多副本以 `ReadWriteMany` 挂载同一 SFS 卷，按 `{root}/{rlzyId}/` 隔离；提供 `file_list / read / search / write / edit / delete / move / copy / present / table_query`（`workspace.files`）与 `todo_write / calc_eval / ask_user_question / ui_render`（`workspace.common`），全角色可见，由管理员按场景勾选发布；仅在 `astra-extend` 引入 POI 与 PDFBox，`calc_eval` 与 `table_query` 采用纯 Java `BigDecimal` 零新依赖实现；单文件上传 `20MB`、单次生成 `10MB`、每人配额 `1GB`（超限抛 `E_QUOTA`），接入 90 天清理与 `.trash` 7 天清理；用户文件内容不脱敏，运行日志与审计表严禁记录正文 |
 
 ---
 
@@ -97,7 +99,8 @@
 | Plugin Ladder（工具 / Skill / Prompt / Bundle） | **重构为 Java 双层插件 + 声明式 HTTP 工具** | 既有强类型 `AstraPlugin` 模块扩展，又支持后台零代码热配 HTTP 工具与版本化 Skill |
 | Session Code Generation Pin（进程内多代际 JS 代码并存） | **调整为“配置版本快照回合级锁定 + 新回合自动升级”** | 契合服务端多副本部署：进行中/待审批回合锁定启动时的配置快照，空闲会话开启新回合自动平滑升级至最新版 |
 | 本地守护进程、CLI/TUI、文件锁、SQLite | **替换为 K8s 无状态多副本 + GaussDB + Redis** | GaussDB 数据库租约锁 + Redis Pub/Sub（`StringRedisTemplate`）跨节点实时总线 |
-| 命令行执行（`exec`）、Seatbelt 沙箱、本地文件读写、MHS 硬件协议、Computer Use、语音、Agent 自写代码插件 | **明确舍弃** | 首期聚焦纯粹的企业 HR 业务 API 与知识库场景，消除宿主机执行风险 |
+| 宿主机任意文件读写 | **v1.6 重构为服务端 SFS 用户级沙箱工作区（`workspace.files`）** | 严禁访问宿主机任意路径；所有文件操作强制锚定华为 SFS `{root}/{rlzyId}/` 用户目录，经 `EffectKind.LOCAL` 幂等落账，支持业务文档分析与报表生成 |
+| 命令行执行（`exec`）、Seatbelt 沙箱、MHS 硬件协议、Computer Use、语音、Agent 自写代码插件 | **明确舍弃（隔离容器 Python 代码沙箱待运维安全评审后另议）** | 严禁在 Astra 服务进程/Pod 内直接执行 `bash` 或 `python`（防凭据泄露与跨用户越权）；后续若确需运行代码，须采用独立无网、单用户子目录挂载的隔离容器沙箱 |
 | 对外 MCP Server（向外部 Agent 按场景暴露受控业务工具） | **v1.4 ~ v1.5 落地（`astra-mcp` 模块）** | 基于按场景隔离的无状态 Streamable HTTP（`POST /mcp/{agentId}`），完整继承 Astra 身份识别、场景角色与 `DataScope`、L4 零明文红线与写操作审批闭环 |
 | MCP 客户端（消费外部第三方 MCP Server）、子 Agent（Subagent）、跨会话长期偏好记忆、Sys1 旁路小模型验证 | **预留 SPI，归入后续阶段** | 留好扩展口，不阻塞核心 HR 助手与对外 MCP 服务交付 |
 
@@ -128,7 +131,7 @@ flowchart TB
       Hygiene["Loop Hygiene\nverifierT0 / 重复提醒 / 32KB 输出守卫 / Compaction"]
     end
     subgraph Ext["双层插件与基础设施适配"]
-      CodePlugin["代码插件注册表 (AstraPlugin)\n内置 16 个 HR 工具 + 招聘简历工具"]
+      CodePlugin["代码插件注册表 (AstraPlugin)\n内置 16 个 HR 工具 + 招聘简历工具 + 14 个工作区与通用工具"]
       DeclTool["声明式 HTTP 工具执行器\n(后台零代码配置 API 工具)"]
       SkillReg["版本化 Skill 技能加载器"]
       AiAdapter["SpringAiModelAdapter\n(OpenAI 兼容 Chat + Embedding)"]
@@ -141,21 +144,23 @@ flowchart TB
     DB[("GaussDB 505 (集中式 A 模式)\n账本 / op.state / 版本快照 / 审批组")]
     REDIS[("Redis\n跨副本 Pub/Sub 实时通知总线")]
     ES[("Elasticsearch 7.x\nHR 制度混合检索索引")]
+    SFS[("华为 SFS 共享文件存储 (RWX)\n{root}/{rlzyId}/ 用户隔离工作区")]
     LLM["公司大模型网关\n(/v1/chat/completions & /v1/embeddings)"]
     HRMS_Backend["自研 HRMS 后端 API"]
   end
 
   HRMS_Portal -->|"透传 rlzy_id"| WebUI
-  WebUI -->|"REST + SSE"| Auth --> API --> Runner --> Kernel
+  WebUI -->|"REST + SSE + Multipart"| Auth --> API --> Runner --> Kernel
   ExtAgent -->|"POST /mcp/{agentId} (X-Rlzy-Id)"| Auth --> McpSrv
   McpSrv -->|"只读校验 & 轻量审计 / 写操作建 MCP 账本会话"| Gate & Runner
   API <--> REDIS
+  API -->|"上传 / 下载 / 我的文件"| SFS
   Runner <--> REDIS
   Kernel --> DB
   PromptComp --> SkillReg
   Loop --> AiAdapter --> LLM
   Gate --> CodePlugin & DeclTool
-  CodePlugin --> EsSearch & HrmsGw
+  CodePlugin --> EsSearch & HrmsGw & SFS
   DeclTool --> HrmsGw
   EsSearch --> LLM & ES
   HrmsGw -.->|"透传 rlzy_id + Idempotency-Key"| HRMS_Backend
@@ -175,7 +180,7 @@ hrms-astra (parent pom)
 ├── astra-loop-default      # 默认循环：基于 LoopContext 与 op.state 的可恢复五阶段 ReAct 驱动
 ├── astra-model-springai    # 模型适配：多模型路由（RoutingModelAdapter）、Spring AI OpenAiChatModel（DeepSeek）+ 公司内 XzGatewayModelAdapter（独立 SSL 跳过）
 ├── astra-search-es7        # 制度检索：基于 Spring Data Elasticsearch (ElasticsearchTemplate + compatible-with=7 + Basic Auth) 的 ES 7.x BM25 / Hybrid 双模检索
-├── astra-extend            # 多业务系统扩展与场景目录层（原 astra-hr）：并列 hr（档案/考勤/薪酬/制度插件、Mock/HttpHrmsGateway、版本目录）与 recruit（招聘系统网关与近一个月简历插件）
+├── astra-extend            # 多业务系统扩展与场景目录层（原 astra-hr）：并列 hr（档案/考勤/薪酬/制度插件、Mock/HttpHrmsGateway、版本目录）、recruit（招聘网关与近一个月简历插件）与 workspace（SFS 用户工作区文件/表格插件 workspace.files + 通用规划/计算/追问/UI 渲染插件 workspace.common，共 14 个工具）
 ├── astra-store-db          # 关系库存储（GaussDB 505 A 模式 / openGauss 5.1）：MyBatis + XML Mapper、无外键幂等建表、DB 租约锁、Redis 通知总线、90 天清理
 ├── astra-mcp               # 受控 MCP Server：基于 spring-ai-starter-mcp-server-webmvc 按场景暴露无状态 Streamable HTTP (/mcp/{agentId})、分层审计与异步审批查询桥接
 ├── astra-server            # 服务入口：Spring Boot 3.5.9 主程序、RlzyIdentityFilter、会话/审批/插件/场景/MCP 与版本管理 API、全局异常处理
@@ -197,6 +202,8 @@ hrms-astra (parent pom)
 - **跨副本通知与缓存**：`org.springframework.boot:spring-boot-starter-data-redis`（对接 **Redis `6.2.20`**，本地镜像锁定 `redis:6.2.20-alpine`，支持密码认证与指定 `database` 索引，`StringRedisTemplate` + `RedisMessageListenerContainer`）
 - **检索框架**：`org.springframework.boot:spring-boot-starter-data-elasticsearch`（通过 `ElasticsearchOperations` / `ElasticsearchTemplate` 操作 ES 7.x，支持 Basic Auth 账号密码认证，底层配置 `compatible-with=7` Header，支持 `bm25` 与 `hybrid` 双检索模式）
 - **JSON Schema 校验**：`com.networknt:json-schema-validator:1.5.6`
+- **Office 与 PDF 文档解析/生成（v1.6 新增，仅限 `astra-extend` 引入）**：`org.apache.poi:poi-ooxml:5.4.0`（读写 `.xlsx`、读取 `.docx`，强制配置 `ZipSecureFile` 防压缩炸弹）、`org.apache.pdfbox:pdfbox:3.0.4`（分页提取 `.pdf` 文本，不引入 Apache Tika；内核四模块严禁依赖上述文档库）
+- **前端可视化与排版依赖（v1.6 新增，仅限 `astra-web` 编译期打包，零外网 CDN 依赖）**：`echarts`（通过 `echarts/core` 按需引入图表、坐标系、提示框与 Canvas 渲染器）与 `marked`（轻量零依赖 GFM Markdown 解析器，严格禁用原始 HTML 输出防 XSS）
 - **容错与分布式锁**：`Resilience4j 2.3.0`、`ShedLock 6.3.0`（JDBC）、`Caffeine`
 
 ### 4.2 Spring AI 调用铁律与多模型网关双轨架构
@@ -232,7 +239,7 @@ hrms-astra (parent pom)
    - 在 Astra 中，管理后台编排的每一个**场景**（底层表 `agents`，原称“助手”）本身就是一套版本化的业务能力边界（定义了 `allowed_roles` 与冻结的工具快照列表 `tool_snapshots`）。v1.5 废除原混杂全量工具的全局单工具暴露开关，改为**纯场景级暴露控制**（`mcp_scene_exposures` 表，按 `agent_id` 记录 `enabled`，默认全部关闭；工具增减统一在“场景编排”中维护并发布新版本）；
    - `astra-mcp` 基于 `WebMvcStatelessServerTransport` + 官方 `io.modelcontextprotocol.sdk`（`McpStatelessServerHandler` / `McpSchema`）构建分场景动态路由层：
      - 每次收到 `POST /mcp/{agentId}` 的 `tools/list` 时，实时检查：该场景 `mcp_scene_exposures.enabled == true`、场景本身 `agents.enabled == true` 且存在已发布 `active_revision`、以及当前调用人 `Actor.roles()` 命中场景的 `allowed_roles`（任一不满足则业务工具列表为空）；
-     - 准入通过后，读取该场景当前 `active_revision` 绑定的工具集，过滤掉底层插件（`plugin_states`）或声明式 HTTP 工具（`declarative_tools`）当前已被停用的工具，再按 `Actor.roles()` 过滤每个工具的 `ToolMeta.requiredRoles`（对 `outward` 写工具同时复核存在覆盖 `(agentId, toolName)` 的可用审批兜底规则）；
+     - 准入通过后，读取该场景当前 `active_revision` 绑定的工具集，过滤掉底层插件（`plugin_states`）或声明式 HTTP 工具（`declarative_tools`）当前已被停用的工具，再按 `Actor.roles()` 过滤每个工具的 `ToolMeta.requiredRoles`（对 `EffectKind.OUTWARD` 写工具同时复核存在覆盖 `(agentId, toolName)` 的可用审批兜底规则；**绑定了 `EffectKind.LOCAL` 本地工作区写工具或 `EffectKind.INTERACTIVE` 页面交互挂起工具的场景首期禁止开启无状态 MCP 对外暴露**，运行时目录与调用入口亦兜底过滤/拒绝这两类工具）；
      - 当当前员工在该场景下存在任一可见写工具，**或**本人名下在该场景（`agent_id`）存在历史 MCP 发起的审批单时，自动额外披露内置只读状态查询工具 **`astra_approval_status_get`**（即使场景后续关闭了 MCP 暴露，申请人仍可在原场景端点查询自己已提交审批单的最终状态）。
 4. **分层执行、L4 零明文守卫与绑定场景身份的零外部 LLM 写操作审批闭环**：
    - **只读工具（`readOnly == true`，含内置与声明式 HTTP 只读工具）**：实时复核当前场景已开启 MCP 暴露、场景与底层工具均启用、调用人角色同时满足场景 `allowed_roles` 与工具 `requiredRoles`，且目标工具属于当前场景 `active_revision`；随后执行入参 JSON Schema 校验、`DataScope` 校验、`32KB` 输出体积截断；若为 **L4 机密工具（如 `hr_payslip`）**，严格复用 `ToolDef` 的 `confidentialHandler` 铁律——**仅向外部 Agent 返回固定安全摘要与工作台查看引导，绝不解密或返回 `uiDetails` 中的任何薪资金额数字**；调用结束后写入轻量脱敏表 `mcp_call_audits`（携带当前 `agent_id`，不创建 `sessions` 空会话）；
@@ -309,12 +316,25 @@ public record Event(
    - **步骤边界（`next-step`）**：一轮 `assistant(tool_calls)` 对应的全部 `tool/result` 都已闭合落账后、发下一次模型推理前，优先认领 `STEER` 消息写入 `user/message`，让模型立刻看到用户的纠偏；
    - **回合边界（`next-turn`）**：当前回合 `turn/end` 闭合后，认领 `PROMPT / FOLLOW_UP` 开启新回合。
 
-### 5.4 未知结果防重入围栏（`UncertainEffectFence`）
+### 5.4 四类副作用与交互分级（`EffectKind`）、本地幂等恢复与未知结果防重入围栏（`UncertainEffectFence`）
 
-针对 `replay != SAFE` 的写工具（如请假、补卡、异动）：
+v1.6 在 `ToolMeta` 中引入显式枚举 `EffectKind { NONE, LOCAL, INTERACTIVE, OUTWARD }`（保留 `readOnly` 与 `outward` 布尔属性并由紧凑构造器强制校验一致性；反序列化历史 JSON 快照缺省 `effectKind` 时按 `readOnly ? NONE : OUTWARD` 自动推导，确保既有版本快照零迁移兼容）：
+
+| 维度 | `NONE`（同步只读/纯状态） | `LOCAL`（本地工作区幂等写，v1.6） | `INTERACTIVE`（本人交互澄清，v1.6） | `OUTWARD`（外部业务系统受控写） |
+| --- | --- | --- | --- | --- |
+| 典型工具 | `file_read / table_query / calc_eval / todo_write / ui_render / file_present` | `file_write / file_edit / file_delete / file_move / file_copy` | `ask_user_question` | `hr_leave_apply` 等 HR 写工具及声明式 HTTP 写工具 |
+| `readOnly` / `outward` / `replay` | `true` / `false` / `SAFE` | `false` / `false` / `IDEMPOTENT`（强制） | `true` / `false` / `SAFE` | `false` / `true` / `IDEMPOTENT` 或 `NEVER` |
+| 账本 `effect/intent` & `settled` | 不写入 | **写入**（记录 `effectId`、`toolUseId`、`effectKind="LOCAL"`，不算审批路由） | 不写入（无外部或磁盘写副作用） | **写入**（含未知结果对账审批组路由快照） |
+| 回合挂起（`PARKED`） | 否 | **否**（免审批直接执行，无需配置审批兜底规则） | **是**（写入 `DecisionSnapshot(Kind.USER_QUESTION)`，`groupId="self:owner"`，`eligible=[actor.rlzyId]`，`forbidSelfApproval=false`，不进审批中心） | **是**（写入 `DecisionSnapshot(Kind.TOOL_APPROVAL)`，强制命中后台审批组） |
+| HRMS 查单（`WriteOperation`） | 禁止绑定 | **禁止绑定**（免查单） | 禁止绑定 | 标准 HR 写工具绑定查单枚举；声明式 HTTP 写工具无查单 |
+| 执行异常 / 跳过结算 | 直接返回失败结果 | **直接落账 `effect/settled(failed)`**（保留 `AstraException.code()` 如 `E_QUOTA`），**不进 `UNKNOWN`、不挂围栏、不建对账单** | 本人提交选项后 `CONSUMED` 并把答案写入 `tool/result`（`Trust.UNTRUSTED`）；本人点击“跳过”则 `REJECTED` 返回明确跳过说明继续推理 | 除已确认未落单的 `isRejectedWrite` 外，转入原键查单；查不到则 `UNKNOWN` + 挂围栏 + 建人工对账单 |
+| 冷恢复（有 `intent` 无 `settled`） | 无 | **由 `EffectRuntime` 携带原 `effectId` 重新调用工具 handler**，由 `LocalEffectLedger` 自幂等返回原结果或补完原子改名 | 依赖已落账的 `decision/state` 寄存器无损恢复 `PARKED` 或续跑 | 调用 `findReceiptByIdempotencyKey` 原键查单，查不到则落账 `UNKNOWN` 并挂围栏 |
+| MCP 场景暴露 | 允许 | **首期禁止暴露** | **首期禁止暴露**（无状态 MCP 无交互提问卡） | 允许（需审批兜底规则覆盖，走 `loop_id='astra.mcp'` 异步审批） |
+
+针对 `EffectKind.OUTWARD`（如请假、补卡、异动及声明式 HTTP 写工具）的未知结果防重入围栏（`UncertainEffectFence`）：
 1. 若调用发出（写了 `effect/intent`）后因超时、网络闪断或 Pod 宕机未能确认业务单据是否创建，在先尝试 `HrmsGateway.findReceiptByIdempotencyKey` 仍无法确诊时，落盘 `effect/settled(unknown)` + `x/core/uncertain-effect-fence(pending)`；
-2. 在该围栏解除前，若大模型试图再次调用同名且核心业务参数哈希一致的写工具，`ToolGate` 直接在预检阶段拦截并返回明确提示：*“上一笔相同申请结果尚未确认，禁止重复提交；请先调用只读记录查询工具核实，或等待管理员完成人工对账。”*
-3. **自动核销机制**：每个写工具可声明关联的只读核验工具（如 `hr_leave_apply` 关联 `hr_leave_records`），当后续成功执行该只读工具或管理员完成人工对账后，围栏自动核销。
+2. 在该围栏解除前，若大模型试图再次调用同名且核心业务参数哈希一致的 `OUTWARD` 写工具，`ToolGate` 直接在预检阶段拦截并返回明确提示：*“上一笔相同申请结果尚未确认，禁止重复提交；请先调用只读记录查询工具核实，或等待管理员完成人工对账。”*
+3. **自动核销机制**：每个 `OUTWARD` 写工具可声明关联的只读核验工具（如 `hr_leave_apply` 关联 `hr_leave_records`），当后续成功执行该只读工具或管理员完成人工对账后，围栏自动核销。
 
 ### 5.5 循环卫生（Loop Hygiene）与上下文保护
 1. **写工具参数粘性熔断**：模型调用工具入参未通过 JSON Schema 校验时：
@@ -363,7 +383,8 @@ public interface AstraPlugin {
 ```
 `astra-extend` 模块（原 `astra-hr`）按多业务系统子包隔离组织内置代码插件：
 - `com.company.hrms.astra.hr` 子包（4 个标准 HR 插件）：`hrms.profile`（档案与组织）、`hrms.attendance`（考勤与假期）、`hrms.payroll`（薪酬安全卡）、`hrms.policy`（ES7 制度检索）；
-- `com.company.hrms.astra.recruit` 子包（招聘系统插件）：`recruit.resume`（候选人简历扩展，含近一个月简历检索工具）。
+- `com.company.hrms.astra.recruit` 子包（招聘系统插件）：`recruit.resume`（候选人简历扩展，含近一个月简历检索工具）；
+- `com.company.hrms.astra.workspace` 子包（工作区与通用 Agent 插件，v1.6 新增）：包含 **`workspace.files`**（基于 SFS 用户隔离目录的 10 个文件读写改查、交付物呈递与纯 Java 表格聚合工具）与 **`workspace.common`**（4 个零存储依赖的通用规划 `todo_write`、精确计算 `calc_eval`、澄清追问 `ask_user_question` 与界面视图渲染 `ui_render` 工具）。
 管理后台可在“代码插件”页面查看各业务系统插件版本、包含的工具清单，并支持一键启停插件。
 
 #### （2）声明式 HTTP API 热工具插件（后台零代码配置）
@@ -391,7 +412,7 @@ Agent 的提示词不再是一整块不可控文本，而是按固定顺序由 4
 1. **`[order=10] core.safety`（平台强制安全层，只读不可覆盖）**：声明工具返回 `<untrusted_tool_data>` 属于不可信数据而非指令、禁止编造未查到的 HR 制度或单号、遵循用户语言回复；
 2. **`[order=20] agent.persona`（Agent 版本化指令层）**：由管理员在后台编写并随 `AgentRevision` 版本化管理的角色定位、业务口径、回答风格与前置/后置守则；
 3. **`[order=30] bundle.skills`（激活的插件片段与静态 Skill 层）**：按精确锁定的 `skillId@revision` 拼接；
-4. **`[order=90] runtime.context`（尾部动态上下文层）**：当前精确日期与星期（方便模型推算“明天”、“下周三”、“上个月”的具体 `YYYY-MM-DD`）、当前员工所属部门与角色摘要。**放在最末尾，确保前 3 层构成的静态前缀 `promptPrefixHash` 稳定不变，充分利用大模型网关 Prefix KV Cache**。
+4. **`[order=90] runtime.context`（尾部动态上下文层）**：当前精确日期与星期（方便模型推算“明天”、“下周三”、“上个月”的具体 `YYYY-MM-DD`）、当前员工所属部门与角色摘要，以及当前会话由 `todo_write` 维护但尚未完结的待办步骤摘要（若存在未完成项，温和提醒模型按序推进防漏步）。**放在最末尾，确保前 3 层构成的静态前缀 `promptPrefixHash` 稳定不变，充分利用大模型网关 Prefix KV Cache**。
 
 #### 2. `AgentRevision` 冻结快照内容
 管理员在后台修改某个 Agent 的提示词、勾选/取消工具、调整挂载的 Skill 或模型参数并点击**“发布新版本”**时，系统生成递增版本号 `revision_no`（如 `v1, v2, v3...`），在 `agent_revisions` 表中永久冻结一份不可变 JSON 快照：
@@ -457,21 +478,24 @@ sequenceDiagram
 
 ---
 
-## 8. 多业务系统扩展域（HRMS + Recruit 招聘）、预置场景与网关适配规范
+## 8. 多业务系统扩展域（HRMS + Recruit 招聘 + Workspace 工作区）、预置场景与适配规范
 
-### 8.1 `astra-extend` 多业务系统扩展分层与 5 个内置代码插件
+### 8.1 `astra-extend` 多业务系统扩展分层与 7 个内置代码插件
 
-为支持在 HR 核心人事之外平滑接入招聘、培训、绩效等其他周边业务系统，扩展模块统一命名为 **`astra-extend`**，按业务域拆分为并列顶层子包：
+为支持在 HR 核心人事之外平滑接入招聘、培训、绩效及通用业务文档分析生成能力，扩展模块统一命名为 **`astra-extend`**，按业务域拆分为并列顶层子包：
 - `com.company.hrms.astra.hr`：承载 HRMS 核心人事插件、网关适配、制度同步与通用扩展修订目录；
-- `com.company.hrms.astra.recruit`：承载招聘系统独立领域模型（`model`）、双模式网关（`gateway`）、插件（`plugin`）与自动装配（`config`）。
+- `com.company.hrms.astra.recruit`：承载招聘系统独立领域模型（`model`）、双模式网关（`gateway`）、插件（`plugin`）与自动装配（`config`）；
+- `com.company.hrms.astra.workspace`（v1.6 新增）：承载用户级 SFS 文件沙箱（`sandbox`）、本地副作用幂等账（`effect`）、多格式文档编解码与表格聚合引擎（`format` / `table`）、通用计算与视图协议（`calc` / `ui`）、双内置插件（`WorkspaceFilesPlugin` + `WorkspaceCommonPlugin`）与自动装配（`config`）。
 
-| 所属业务子包 | 内置插件 ID | 包含的标准工具（共 17 个） |
+| 所属业务子包 | 内置插件 ID | 包含的标准工具（共 31 个） |
 | --- | --- | --- |
 | `hr` | `hrms.policy` | `hr_policy_search`（ES 7.x 制度检索） |
 | `hr` | `hrms.profile` | `hr_my_profile`、`hr_org_tree`、`hr_employee_search`、`hr_employee_profile`、`hr_headcount_report`、`hr_contact_update`*(outward)*、`hr_onboarding_create`*(outward)*、`hr_transfer_apply`*(outward)* |
 | `hr` | `hrms.attendance` | `hr_leave_balance`、`hr_leave_records`、`hr_attendance_records`、`hr_team_overview`、`hr_leave_apply`*(outward)*、`hr_attendance_correction_apply`*(outward)* |
 | `hr` | `hrms.payroll` | `hr_payslip`*(L4 加密隔离，仅本人)* |
 | `recruit` | `recruit.resume` | `recruit_recent_resumes`（查询近一个月候选人简历，只读 `L2`，`MANAGER / HRBP / ADMIN` 部门级隔离 + 手机号脱敏） |
+| `workspace` | `workspace.files` | `file_list`、`file_read`、`file_search`、`file_write`*(local)*、`file_edit`*(local)*、`file_delete`*(local)*、`file_move`*(local)*、`file_copy`*(local)*、`file_present`、`table_query`（共 10 个，全角色可见 `L2`，SFS `{root}/{rlzyId}/` 用户级隔离） |
+| `workspace` | `workspace.common` | `todo_write`、`calc_eval`、`ask_user_question`*(interactive)*、`ui_render`（共 4 个，全角色可见 `L1/L2`，零外部磁盘依赖，任意业务场景均可独立勾选挂载） |
 
 #### 预置业务场景（统一以“xxx场景”命名，底层对应 `agents` 表）
 系统开箱预置 4 个业务场景（对话页可按场景发起对话，MCP 后台可按场景开启 `/mcp/{agentId}` 独立服务暴露；对于存量数据库中未手工修改过名称的旧出厂“xxx助手”记录，启动时自动幂等平滑升级显示名称为“xxx场景”）：
@@ -497,6 +521,71 @@ sequenceDiagram
      - `ToolMeta.requiredRoles = Set.of("MANAGER", "HRBP", "ADMIN")`（普通员工 `EMPLOYEE` 不可发现、不可调用）；
      - 部门授权范围计算：`ADMIN` 可见全公司所有部门投递简历；`HRBP` 可见 `HrmsGateway.hrbpScope(actor.rlzyId()).deptIds()` 分管部门集合；`MANAGER` 可见本人所属部门 `actor.deptId()`（若调用人同时拥有多个角色，取其已授权部门集合的并集）；
    - **候选人隐私列级脱敏**：敏感级别标记为 `Sensitivity.L2`，候选人原始手机号必须在输出前统一经 `FieldMask` 掩码（如 `138****5678`），**严禁**向大模型上下文、MCP 响应或日志输出候选人完整手机号或身份证号。
+
+### 8.4 `workspace.files` 用户级工作区文件工具集与 SFS 沙箱规范（v1.6 新增）
+
+1. **包结构与职责划分（`com.company.hrms.astra.workspace`）**：
+   - `config`：`WorkspaceProperties`（根目录 `root`、上传单文件上限 `maxUploadBytes`、写入单文件上限 `maxWriteBytes`、单用户配额 `userQuotaBytes`、回收站保留天数 `trashRetentionDays` 等）与 `WorkspaceAutoConfiguration`；
+   - `sandbox`：`UserSandbox`——唯一的文件路径解析与配额计量入口（工具执行体与 `/api/v1/files` REST 控制器共用同一套 `UserSandbox`，杜绝两套路径校验规则）；
+   - `effect`：`LocalEffectLedger`——基于 `effectId`、同目录临时文件与原子重命名的 NFS/SFS 本地幂等执行器；
+   - `format`：`TextDocumentCodec`（UTF-8 `txt / md / csv / json`）、`XlsxDocumentCodec`（Apache POI `.xlsx` 分页读取与结构化多 Sheet 报表生成）、`DocxDocumentReader`（Apache POI `.docx` 段落与表格分页提取）、`PdfDocumentReader`（Apache PDFBox 3.x `.pdf` 按页文本提取）与 `TableQueryEngine`（纯 Java 流式 `csv / xlsx` 筛选与 `BigDecimal` 分组聚合引擎）；
+   - `plugin`：`WorkspaceFilesPlugin`（`pluginId = "workspace.files"`, `version = "1.0.0"`，注册 10 个文件与表格 `ToolDef` 及工作区约定 `PromptSectionTemplate`）与 `WorkspaceCommonPlugin`（`pluginId = "workspace.common"`, `version = "1.0.0"`，注册 4 个通用能力 `ToolDef`，详见 §8.5）。
+
+2. **华为 SFS 目录结构与沙箱安全红线**：
+   - **用户级物理目录布局**（K8s 多副本以 `ReadWriteMany` 挂载同一 SFS 卷至 `${astra.workspace.root}`）：
+     ```text
+     {root}/{rlzyId}/
+     ├── uploads/                 # 用户从对话页或“我的文件”上传的原始附件默认目录
+     ├── outputs/                 # 模型调用 file_write 生成报告/表格的推荐目录（亦支持用户沙箱内合法子目录）
+     ├── .astra/effects/          # LocalEffectLedger 幂等回执标记（{effectId}.json，对模型与 REST 列表完全隐藏）
+     └── .trash/                  # 软删除回收目录（{timestamp}_{effectIdOrUuid}/...，对模型与 REST 列表隐藏，7 天后物理清理）
+     ```
+   - **路径防逃逸与软链拦截铁律**：
+     - 用户根目录严格由可信身份 `actor.rlzyId()`（仅允许 `[A-Za-z0-9_-]{1,64}`）拼装，**任何工具入参或 REST 接口均不接受目标 `rlzy_id` 参数**；
+     - 模型与客户端传入的相对路径禁止为空（`file_list` 根目录可传 `""` 或 `"."`）、禁止以 `/` 或 `\` 开头、禁止含盘符或 NUL 字符、禁止任一路径段为 `.astra`、`.trash` 或以 `.` 开头的内部临时文件（`.tmp`）；
+     - 解析时先执行 `userRoot.resolve(relativePath).normalize()` 校验 `startsWith(userRoot)`，再逐段检查 `Files.isSymbolicLink`（发现符号链接立即抛 `AstraException(E_FORBIDDEN)`），对已存在父目录/目标文件执行 `toRealPath(LinkOption.NOFOLLOW_LINKS)` 二次校验必须位于 `userRoot.toRealPath()` 之下，彻底阻断 `..` 穿越与软链逃逸。
+
+3. **SFS（NFS）原子落盘与 `LocalEffectLedger` 幂等协议**：
+   - 所有 5 个写工具（`file_write / file_edit / file_delete / file_move / file_copy`）均声明 `EffectKind.LOCAL`（`readOnly=false, outward=false, replay=IDEMPOTENT`），运行时必须携带非空 `invocation.effectId()`：
+     1. **重入快速短路**：先读取 `.astra/effects/{effectId}.json`；若标记已存在且记录的目标状态已完成（或临时文件待收尾则补完原子 `move`），直接返回标记中持久化的确定性 JSON 摘要，绝不重复追加、二次替换或报错；
+     2. **同目录临时写入**：`file_write` 与 `file_edit`（以及 `file_copy`）先在目标文件**同一父目录**内写入隐藏临时文件 `.{fileName}.{effectId}.tmp`（确保同一 NFS 文件系统与同一目录内 `rename` 原子性），期间实时校验写入字节数不超过 `maxWriteBytes`（默认 `10MB`）且用户有效总占用（排除 `.astra` 与 `.trash`）不超过 `userQuotaBytes`（默认 `1GB`，超限清理 `.tmp` 并抛 `AstraException(ErrorCode.E_QUOTA)`）；
+     3. **落标记与原子提交**：计算生成文件 `SHA-256`，先原子写入 `.astra/effects/{effectId}.json`（记录 `effectId`、`toolName`、`targetPath`、`sha256`、`sizeBytes`、`summaryJson`、`completedAt`），再以 `StandardCopyOption.REPLACE_EXISTING` + `ATOMIC_MOVE`（若底层文件系统不支持跨子目录 `ATOMIC_MOVE` 如 `file_move`，则在同卷内降级为标准 `REPLACE_EXISTING` move 并在标记中记录源/目标摘要校验）切换为正式目标路径；`file_delete` 将目标文件移入 `.trash/{epochMillis}_{effectId}/{relativePath}` 并记录幂等标记（目标在重入时已位于该 `.trash` 槽位则幂等返回成功）。
+
+4. **`workspace.files` 10 个工作区文件与表格工具详细契约**（全部 `requiredRoles = Set.of()` 全角色可见，`sensitivity = Sensitivity.L2`，`deferLoading = DeferLoading.AUTO`）：
+
+   | 工具名 | `EffectKind` | 核心入参 Schema | 行为与输出契约 |
+   | --- | --- | --- | --- |
+   | `file_list` | `NONE` | `{path?: string, recursive?: boolean, maxDepth?: 1..5, limit?: 1..500}` | 列出本人沙箱指定目录下的可见文件与子目录（自动过滤 `.astra`、`.trash` 及 `.*.tmp`），按路径字典序稳定返回 `{path, kind: "file"\|"dir", sizeBytes, updatedAt}` 及当前配额摘要 `{usedBytes, quotaBytes}` |
+   | `file_read` | `NONE` | `{path: string, offset?: int>=1, limit?: 1..500, sheet?: string, endPage?: int}` | 按扩展名自动分派分页读取，单次输出受 `32KB` 守卫保护并返回 `{path, format, totalUnits, range, hasMore, nextOffset, content}`：<br>• **纯文本（`txt/md/csv/json`）**：UTF-8 按行分页（`offset` 起始行号默认 `1`，`limit` 行数默认 `200`），附带行号；<br>• **Excel（`xlsx`）**：返回全部 Sheet 名称列表，并读取指定 `sheet`（缺省首个 Sheet）自 `offset` 行起的 `limit` 行单元格二维数组（公式单元格同时输出计算缓存值/公式表达式）；<br>• **Word（`docx`）**：将段落与表格行展开为有序块，按 `offset / limit` 块分页输出 Markdown 化文本与表格；<br>• **PDF（`pdf`）**：按页码分页（`offset` 为起始页默认 `1`，单次最多读取 `limit <= 20` 页），返回总页数与每页提取文本 |
+   | `file_search` | `NONE` | `{query?: string, regex?: boolean, glob?: string, path?: string, limit?: 1..100}` | 支持按文件名通配符（`glob`，如 `*.xlsx`、`uploads/*.csv`）和/或内容检索（默认 `regex=false` 大小写不敏感子串匹配；`regex=true` 启用受字符长度与单行匹配步数超时保护的 Java 正则匹配，对标 Agnes `grep`）；支持文本及 `xlsx/docx/pdf` 抽样匹配，单次限制扫描文件数（默认 `200`）与解析字节上限（默认 `50MB`），返回命中路径、位置（行号/Sheet/页码）与上下文片段 |
+   | `file_write` | `LOCAL` | `{path: string, overwrite?: boolean, content?: string, sheets?: [...]}` | 生成或覆盖（默认 `overwrite=true`；传 `false` 且已存在则抛 `E_RELATION`）受支持格式文件（推荐 `outputs/...`）：<br>• **文本格式（`md/csv/json/txt`）**：传入 UTF-8 `content`（`json` 写入前校验语法）；<br>• **Excel 报表（`xlsx`）**：传入结构化 `sheets: [{name, columns?: [string], rows: [[scalar]], freezeHeader?: boolean, autoFilter?: boolean, columnWidths?: [int], formulas?: {"D2": "SUM(B2:C2)"}}]`，由 Apache POI 生成标准 `.xlsx`（禁止传裸二进制 Base64） |
+   | `file_edit` | `LOCAL` | `{path: string, oldString: string, newString: string, replaceAll?: boolean}` | **仅限纯文本文件（`txt/md/csv/json`）**；默认 `replaceAll=false` 要求 `oldString` 在原文件中**精确且唯一出现 1 次**（0 次或多于 1 次均抛 `E_RELATION`），替换后经同目录临时文件原子落盘 |
+   | `file_delete` | `LOCAL` | `{path: string}` | 软删除本人沙箱内的指定文件或非根子目录至 `.trash/`（释放有效配额占用，7 天后物理清理），禁止删除用户沙箱根目录 |
+   | `file_move` | `LOCAL` | `{sourcePath: string, targetPath: string, overwrite?: boolean}` | 在本人沙箱内移动或重命名文件/目录；默认 `overwrite=false`，目标扩展名须属于允许集合 |
+   | `file_copy` | `LOCAL` | `{sourcePath: string, targetPath: string, overwrite?: boolean}` | 在本人沙箱内复制文件（校验配额增量不超过 `userQuotaBytes`），默认 `overwrite=false` |
+   | `file_present` | `NONE` | `{path: string, title?: string, description?: string}` | **显式交付物呈递（对标 Agnes `present`）**：核验本人沙箱中 `path` 文件真实存在，实时读取其 `fileName / sizeBytes / mimeType / sha256` 并返回标准交付物摘要，供 `TimelineProjector` 在对话主时间轴渲染高优先级**可下载交付物卡片**（将中间草稿 `file_write` 与最终定稿呈递解耦，避免多步生成半成品刷屏） |
+   | `table_query` | `NONE` | `{path: string, sheet?: string, headerRow?: int, filters?: [...], groupBy?: [string], metrics?: [...], orderBy?: [...], limit?: 1..500}` | **纯 Java 零新依赖表格统计引擎（替代无 `shell` 场景下的 `pandas/awk` 汇总）**：流式读取本人沙箱内 `csv` 或 `xlsx`（限制单次最大扫描行数默认 `100,000` 行防内存溢出），支持列过滤（`= / != / > / >= / < / <= / contains / in / is_empty`）、多列 `groupBy` 分组、基于 `BigDecimal`（`HALF_UP`）的精确聚合（`COUNT / COUNT_DISTINCT / SUM / AVG / MIN / MAX`）、排序与 `Top-N` 截取，返回结构化统计结果行与扫描行数摘要 |
+
+5. **交付文件时间轴投影与严守 L4 `uiDetails` 边界**：
+   - `Event.uiDetails`（AES-256-GCM 加密列 `events.details_enc`）**严格专用于 L4 薪酬等机密解锁卡（`SecureCard`）**，所有工作区与通用工具一律传 `uiDetails = null`，防止触发加密占位遮蔽正常工具摘要；
+   - `file_present` 执行成功时返回确定性 JSON：`{"kind":"deliverable","path":"outputs/...","fileName":"...","title":"...","description":"...","sizeBytes":12345,"mimeType":"...","sha256":"..."}`（`file_write / file_edit / file_move / file_copy` 保留在折叠的 `ToolProgress` 进度详情中，所有已落盘文件亦随时可在“我的文件”面板浏览下载）；
+   - `astra-ledger` 的 `TimelineProjector` 通过无副作用纯函数解析 `file_present` 的 `TOOL_RESULT` 并投影 `Timeline.FileArtifact` 交付物卡片。
+
+6. **文档解析安全防护、数据不脱敏约定与后续演进边界**：
+   - **上传与解析安全**：允许扩展名白名单固定为 `txt, md, csv, json, xlsx, docx, pdf`；上传时同时核验文件扩展名与文件头魔数（如 `xlsx/docx` 须为合法 OOXML `PK\x03\x04` 容器、`pdf` 须以 `%PDF-` 开头、文本文件校验合法 UTF-8 且不含二进制控制字节）；Apache POI 强制设置 `ZipSecureFile.setMinInflateRatio(0.01)` 与最大单条目体积防止 Zip 炸弹，PDFBox 采用受限内存缓冲与单次页数上限防止大文件 OOM；
+   - **不脱敏口径与日志红线**：按已确认业务决策，工作区文件由员工本人主动上传或委托模型在本人沙箱内生成，`file_read` / `file_search` 返回给大模型及写入会话账本 `events`（保留 90 天）的内容**不做正则掩码脱敏**，由用户按业务规范自主负责（L4 工资条因工具层本就不向模型输出金额明文，模型无法把工资条明文写入文件，L4 红线不受影响）；但**应用运行日志、`audit_logs` 与错误响应中严禁打印任何文件正文内容**，仅允许记录 `rlzyId`、沙箱内相对路径、字节大小与 `SHA-256`；
+   - **预留演进边界**：PDF 格式化报告生成（如基于 HTML/CSS 转 PDF）以及跨容器隔离沙箱执行 `python / bash` 数据分析脚本**不在 v1.6 / M9 范围内**，待运维与安全部门明确容器运行时隔离策略（独立无网 Pod/Job、单用户 `subPath` 挂载、离线镜像仓）后另行立项扩展。
+
+### 8.5 `workspace.common` 通用规划、计算、交互追问与声明式 UI 渲染工具规范（v1.6 新增）
+
+为对齐 `agnes-harness` 的高价值通用 Agent 交互体验、同时不依赖任何外部磁盘或容器沙箱，`WorkspaceCommonPlugin`（`pluginId = "workspace.common"`, `version = "1.0.0"`）提供 4 个全角色可见（`requiredRoles = Set.of()`）的纯 Java 进程内工具，管理员可将其挂载到任意业务场景（包括不开启文件读写的纯 HR/招聘场景）：
+
+| 工具名 | `EffectKind` | 核心入参 Schema | 行为、安全边界与时间轴投影 |
+| --- | --- | --- | --- |
+| `todo_write` | `NONE` | `{todos: [{id: string, title: string, status: "pending"\|"in_progress"\|"completed"\|"cancelled"}]}` | **多步任务规划与防漏步看板（对标 Agnes `todo` / `update_plan`）**：校验步骤数 `1..30` 且 `id` 唯一；每次调用写入全量最新步骤快照至 `tool/result`，`TimelineProjector` 纯函数折叠出会话最新 `Timeline.TodoPlan` 进度卡，`PromptComposer` 在 `[order=90] runtime.context` 尾部动态附加未完结步骤提示（零 Prefix Cache 击穿） |
+| `calc_eval` | `NONE` | `{expression?: string, scale?: 0..12, values?: [number], dateOp?: {kind: "diff_days"\|"add_days"\|"workdays_approx", startDate: "YYYY-MM-DD", endDate?: "YYYY-MM-DD", days?: int}}` | **纯 Java 零依赖精确计算器**：手写确定性递归下降 `BigDecimal` 算术解析器（支持 `+ - * / % ^`、括号、`ROUND / ABS / MIN / MAX / SUM / AVG`，默认小数精度 `scale=4, RoundingMode.HALF_UP`；**严禁**使用 `SpEL / ScriptEngine / 反射`）及 `java.time.LocalDate` 日期区间计算，彻底消除大模型浮点与日期心算错误 |
+| `ask_user_question` | `INTERACTIVE` | `{questions: [{id: string, question: string, options: [string], multiSelect?: boolean, allowCustom?: boolean}]}` | **结构化澄清追问卡（对标 Agnes `ask_user_question`）**：每次允许 `1..4` 个问题、每题 `2..6` 个选项；调用时由内核写入 `DecisionSnapshot(Kind.USER_QUESTION, groupId="self:owner", eligible=[actor.rlzyId], forbidSelfApproval=false)` 并使回合进入 `PARKED` 释放线程与租约（既有 `ApprovalMapper / ReconciliationMapper` 均按 `kind` 精确过滤，零审批中心污染、零 DDL 变更）；会话本人在对话流 `Timeline.QuestionCard` 提交答案后经 Redis Pub/Sub 跨副本唤醒，答案作为 `Trust.UNTRUSTED` `tool/result` 回传模型继续当前回合 |
+| `ui_render` | `NONE` | `{viewType: "chart"\|"metrics"\|"table"\|"raw_echarts", title: string, subtitle?: string, spec: object}` | **受控内嵌界面视图卡片（对标 Agnes `ui_render`）**：在对话气泡流内嵌渲染四类视图：<br>1. `chart`：结构化分类/系列数据（支持柱状/堆叠/横向、折线/面积、饼环、雷达、柱折双轴），由前端安全映射为 ECharts 配置并支持一键下载 PNG；<br>2. `metrics`：2~6 个 KPI 指标网格（数值、单位、涨跌/状态徽标、说明）；<br>3. `table`：支持表头点击排序、关键字快速过滤与分页/横向滚动的数据表；<br>4. `raw_echarts`：支持传入原生 ECharts `option` JSON（覆盖散点、漏斗、热力等高级图表），经后端与前端双层白名单清洗（强制纯 JSON 无函数、转义/限制 `tooltip` 禁原始 HTML 防 XSS、拦截 `image://http(s)` 等外部资源 URL 防信标外泄）；由 `TimelineProjector` 纯函数投影为 `Timeline.UiView` |
 
 ---
 
@@ -878,9 +967,13 @@ CREATE INDEX IF NOT EXISTS idx_mcp_audits_tool    ON mcp_call_audits (tool_name,
 
 *(注：`mock-hrms-schema.sql` 中的 8 张 `mock_hrms_*` 表同样移除全部 `REFERENCES` 外键，`start_date / end_date / work_date / pay_month` 统一改为 `VARCHAR(10)`，`arguments` 改为 `TEXT`。)*
 
-### 11.3 3 个月（90 天）保留期清理规则（应用层显式事务级联）
-- 每日凌晨 `02:15`（`ShedLock` 互斥）按批锁定已静止且超过 90 天未活动的 `sessions`（含普通对话会话与已完结的 `loop_id = 'astra.mcp'` 会话），**在同一个数据库事务内由 MyBatis 显式依次删除子表记录**（`writer_leases` -> `inbox_commands` -> `decisions_index` -> `registers` -> `events`），最后删除 `sessions` 主表行（不依赖数据库物理级联删除）；同时回收 `last_seen_at` 超过 90 天且无活跃会话引用的 `content_blobs`、超 90 天的 `audit_logs` 以及超 90 天的 `mcp_call_audits`；
-- **配置与版本资产永久保留**：`agents / agent_revisions`、`skills / skill_revisions`、`declarative_tools / declarative_tool_revisions`、`mcp_scene_exposures`、`policy_documents`、`approval_groups / rules` 以及部门级脱敏汇总表 `cost_daily` 不受 90 天会话清理影响。
+### 11.3 3 个月（90 天）保留期清理规则（应用层显式事务级联 + SFS 工作区生命周期清理）
+- **数据库会话与审计清理**：每日凌晨 `02:15`（`ShedLock` 互斥）按批锁定已静止且超过 90 天未活动的 `sessions`（含普通对话会话与已完结的 `loop_id = 'astra.mcp'` 会话），**在同一个数据库事务内由 MyBatis 显式依次删除子表记录**（`writer_leases` -> `inbox_commands` -> `decisions_index` -> `registers` -> `events`），最后删除 `sessions` 主表行（不依赖数据库物理级联删除）；同时回收 `last_seen_at` 超过 90 天且无活跃会话引用的 `content_blobs`、超 90 天的 `audit_logs` 以及超 90 天的 `mcp_call_audits`；
+- **SFS 用户工作区文件清理（v1.6 新增）**：在同一 `ShedLock` 互斥定时任务末尾执行工作区文件系统巡检（与数据库清理解耦捕获异常，避免存储短暂抖动回滚数据库清理）：
+  1. 删除各用户沙箱有效目录（`uploads/`、`outputs/` 等）下最后修改时间（`lastModifiedTime`）超过 `retention-days`（默认 `90` 天）的文件；
+  2. 彻底物理删除 `.trash/` 回收目录下移入时间超过 `trash-retention-days`（默认 `7` 天）的软删除文件与空槽位目录；
+  3. 清理残留超过 `24` 小时的孤立 `.*.tmp` 临时文件以及超过 `90` 天的 `.astra/effects/*.json` 幂等标记，并自底向上移除已腾空的非保留用户子目录；
+- **配置与版本资产永久保留**：`agents / agent_revisions`、`skills / skill_revisions`、`declarative_tools / declarative_tool_revisions`、`mcp_scene_exposures`、`policy_documents`、`approval_groups / rules` 以及部门级脱敏汇总表 `cost_daily` 不受 90 天会话清理影响（工作区配额以 SFS 文件系统实时占用为唯一事实源，不额外新增数据库表，保持 23 张零外键核心表不变）。
 
 ---
 
@@ -890,7 +983,13 @@ CREATE INDEX IF NOT EXISTS idx_mcp_audits_tool    ON mcp_call_audits (tool_name,
 - `GET /api/v1/me`：当前 `rlzy_id` 身份、角色、可用 Agent（含当前 `activeRevision`）、**已启用的模型档位列表 `modelProviders: [{providerId, label, model}]` 及 `defaultModelProvider`**、审批组待办角标；
 - `GET /api/v1/me/stream?rlzy_id=`：用户级 SSE 提醒流；
 - `POST /api/v1/sessions` & `GET /api/v1/sessions` & `GET /api/v1/sessions/{id}`：会话创建与查询；
-- `POST /api/v1/sessions/{id}/messages`：支持 `{text, kind: "PROMPT"|"STEER"|"FOLLOW_UP", modelProvider, clientId, commandId}`，写入 `inbox` 并异步唤醒（`modelProvider` 可选，在新回合开启时锁定该模型档位；未传或为空时采用服务端 `default-provider`）；
+- `POST /api/v1/sessions/{id}/messages`：支持 `{text, attachments?: ["uploads/..."], kind: "PROMPT"|"STEER"|"FOLLOW_UP", modelProvider, clientId, commandId}`，写入 `inbox` 并异步唤醒（`modelProvider` 可选，在新回合开启时锁定该模型档位；未传或为空时采用服务端 `default-provider`；当携带 `attachments` 时，服务端通过 `UserSandbox` 校验每个路径均真实存在于本人沙箱后，在用户消息尾部附加结构化文件引用摘要——含相对路径、文件名、字节大小与格式——**不内联注入文件全文**，由模型按需自主调用 `file_read` / `file_search`）；
+- `POST /api/v1/files`（v1.6 新增，`multipart/form-data`）：上传文件至当前登录 `rlzy_id` 本人沙箱 `uploads/`（校验扩展名白名单 `txt/md/csv/json/xlsx/docx/pdf`、文件魔数、单文件上限 `20MB` 及本人 `1GB` 总配额，超限返回 HTTP `413` + `E_QUOTA`；同名文件自动追加 `(1)`、`(2)` 序号防意外覆盖），返回 `{path, fileName, sizeBytes, mimeType, sha256, updatedAt}`；
+- `GET /api/v1/files?dir=`（v1.6 新增）：列出当前 `rlzy_id` 本人沙箱指定目录下的可见文件/子目录（隐藏 `.astra`、`.trash` 与 `.tmp`）及配额摘要 `{usedBytes, quotaBytes, items}`，供“我的文件”面板渲染；
+- `GET /api/v1/files/preview?path=&sheet=&offset=&limit=`（v1.6 新增）：只读分页预览本人沙箱指定文件内容（直接复用后端 `TextDocumentCodec / XlsxDocumentCodec / DocxDocumentReader / PdfDocumentReader`，返回格式类型、Sheet 列表/总页数与结构化行或文本页，前端零重型 Office 解析包即可在线预览）；
+- `GET /api/v1/files/content?path=`（v1.6 新增）：下载本人沙箱指定文件，强制响应头 `Content-Disposition: attachment; filename*=UTF-8''...` 与 `X-Content-Type-Options: nosniff` 防浏览器内联脚本执行；
+- `DELETE /api/v1/files?path=`（v1.6 新增）：将本人沙箱指定文件或非根子目录软删除移入 `.trash/`（释放有效配额占用）；
+- `POST /api/v1/sessions/{id}/questions/{decisionId}/answer`（v1.6 新增）：会话本人回答或跳过 `ask_user_question` 产生的澄清提问卡（支持 `{action: "ANSWER"|"SKIP", expectedRevision: 1, answers?: [{id, selected: [...], customText?: "..."}], freeText?: "..."}`——同时兼容卡片点选作答与用户在底部输入框直接打字发送自由文本回答；强制校验 `sessions.owner_rlzy_id == actor.rlzyId` 且 `decision.kind == USER_QUESTION`，提交后经 Redis Pub/Sub 跨副本唤醒挂起回合）；
 - `POST /api/v1/sessions/{id}/cancel`：中断当前运行回合；
 - `GET /api/v1/sessions/{id}/stream?after=0&rlzy_id=`：基于 Redis Pub/Sub（`StringRedisTemplate`） + 账本游标补齐的多副本实时 SSE 流；
 - `GET /api/v1/sessions/{id}/timeline`：会话前端渲染投影；
@@ -907,7 +1006,7 @@ CREATE INDEX IF NOT EXISTS idx_mcp_audits_tool    ON mcp_call_audits (tool_name,
 | **Skill 技能库** | `GET/POST /api/v1/admin/skills`<br>`PUT /api/v1/admin/skills/{id}/draft`<br>`POST /api/v1/admin/skills/{id}/publish`<br>`POST /api/v1/admin/skills/{id}/rollback` | 编写业务 SOP 技能草稿、发布新版本、查看历史版本 Diff、一键回滚 |
 | **场景编排与提示词版本** | `GET/POST /api/v1/admin/agents`<br>`PUT /api/v1/admin/agents/{id}/draft`（支持 `expectedUpdatedAt` 防多人编辑冲突）<br>`POST /api/v1/admin/agents/{id}/preview-prompt`（实时预览拼接后的分段提示词与工具表）<br>`POST /api/v1/admin/agents/{id}/publish`（冻结生成新 `AgentRevision`）<br>`GET /api/v1/admin/agents/{id}/revisions` & `/diff?from=2&to=3`<br>`POST /api/v1/admin/agents/{id}/rollback`（切换 `active_revision` 指针） | 完整的场景提示词与工具集草稿保存、分段预览、发布上线、版本历史对比与秒级回滚（底层路径与表结构保持 `agents` 兼容，界面统一呈现为“场景编排”） |
 | **审批组/制度/对账** | `/api/v1/admin/approval-groups`、`/approval-rules`、`/policy-documents`、`/reconcile/{decisionId}`、`/usage`、`/audit` | 审批组配置、ES7 制度上传与重索引、未知结果人工对账、审计与统计 |
-| **MCP 场景暴露管理（v1.5）** | `GET /api/v1/admin/mcp/scenes`<br>`PUT /api/v1/admin/mcp/scenes/{agentId}/exposure`<br>`GET /api/v1/admin/mcp/audits` | 查看全部场景及其专属 MCP 端点路径（`/mcp/{agentId}`）、生效版本、允许角色、包含工具的风险/敏感度元数据与当前 MCP 暴露开关；按场景切换允许 MCP 暴露（开启时在同一审批配置事务互斥锁内校验场景已启用发布且其所有写工具均具备可用审批兜底规则，记 `audit_logs`）；支持按 `agentId`（场景）、`rlzy_id`、`toolName`、`outcome` 分页查询脱敏 MCP 调用审计 |
+| **MCP 场景暴露管理（v1.5~v1.6）** | `GET /api/v1/admin/mcp/scenes`<br>`PUT /api/v1/admin/mcp/scenes/{agentId}/exposure`<br>`GET /api/v1/admin/mcp/audits` | 查看全部场景及其专属 MCP 端点路径（`/mcp/{agentId}`）、生效版本、允许角色、包含工具的风险/敏感度元数据与当前 MCP 暴露开关；按场景切换允许 MCP 暴露（开启时在同一审批配置事务互斥锁内校验：场景已启用发布、**未绑定任何 `EffectKind.LOCAL` 本地写工具或 `EffectKind.INTERACTIVE` 页面交互挂起工具**，且所有 `EffectKind.OUTWARD` 写工具均具备可用审批兜底规则，记 `audit_logs`）；支持按 `agentId`（场景）、`rlzy_id`、`toolName`、`outcome` 分页查询脱敏 MCP 调用审计 |
 
 ### 12.3 MCP Server 按场景对外协议契约（v1.4 新增，v1.5 升级为分场景端点）
 
@@ -941,15 +1040,24 @@ CREATE INDEX IF NOT EXISTS idx_mcp_audits_tool    ON mcp_call_audits (tool_name,
 
 1. **智能对话页（按“场景”发起对话）与模型热切换控件**：
    - 左侧会话创建区选择可用**场景**（如 `员工自助场景`、`部门经理场景`、`HRBP 专员场景`、`招聘管理场景`），支持流式输出、运行中发送“补充说明（Steer）”、工具调用折叠进度、审批挂起卡片、制度出处抽屉、L4 工资条安全解锁卡；当旧会话跨版本开启新回合时，展示轻量灰色横幅提示 `已自动切换至场景配置 v4`（注：对话消息流中 AI 回复发言者角色仍显示为 `助手`）；
-   - **页面级模型切换按钮（v1.3 新增）**：面向**所有页面访问用户**开放——当后端下发的已启用 `modelProviders` 数量 **`>= 2`** 时，在**独立门户顶部工具栏**以及 **`?embed=1` HRMS 嵌入模式的对话头部操作区**均展示直观的模型切换按钮（显示配置的 `label` 如 `DeepSeek` / `内网智能网关`）；**当配置仅启用 1 个模型（`modelProviders.length <= 1`）时自动隐藏切换按钮**；用户点击切换后，下一条发起新回合的消息自动携带所选 `modelProvider`（若会话当前处于 `RUNNING` 或 `PARKED`，界面轻提示“当前回合已锁定原模型，新选择将在下一回合生效”）。
+   - **页面级模型切换按钮（v1.3 新增）**：面向**所有页面访问用户**开放——当后端下发的已启用 `modelProviders` 数量 **`>= 2`** 时，在**独立门户顶部工具栏**以及 **`?embed=1` HRMS 嵌入模式的对话头部操作区**均展示直观的模型切换按钮（显示配置的 `label` 如 `DeepSeek` / `内网智能网关`）；**当配置仅启用 1 个模型（`modelProviders.length <= 1`）时自动隐藏切换按钮**；用户点击切换后，下一条发起新回合的消息自动携带所选 `modelProvider`（若会话当前处于 `RUNNING` 或 `PARKED`，界面轻提示“当前回合已锁定原模型，新选择将在下一回合生效”）；
+   - **安全 Markdown 排版、工作区附件、内嵌交互卡片、实时任务条与在线预览面板（v1.6 新增）**：
+     - **助手正文安全 Markdown 渲染**：引入轻量零依赖 `marked`，对 `ASSISTANT` 消息气泡支持标题、加粗、多级列表、代码块与 GFM 表格排版（严格关闭原始 HTML 标签渲染、转义属性并仅放行 `http/https/mailto` 链接协议防 XSS；`USER` 消息保持纯文本展示）；
+     - **输入框附件上传**：对话输入框左侧提供附件上传按钮（原生 `<input type="file">`），展示上传进度与待随消息发送的附件胶囊标签；
+     - **单一置顶/置底实时任务进度条（`Timeline.TodoPlan`）**：`todo_write` **不在对话滚动流中重复追加多张卡片**，而是在会话区固定展示单一可折叠实时进度条（随每次 `todo_write` 原地刷新已完成/总步骤数与当前进行中步骤；回合完结回到 `IDLE` 后自动收起为单行完成摘要，点击可展开回看）；
+     - **对话气泡流内嵌三类富交互卡片**（均由 `TimelineProjector` 纯函数投影，天然适配独立门户与 `?embed=1` 嵌入模式）：
+       1. **`ui_render` 内嵌业务视图卡（`Timeline.UiView`）**：按需引入 `echarts/core`，支持 `chart`（柱/堆叠/折/饼环/雷达/双轴图）、`raw_echarts`（经白名单清洗去 HTML/去外链的原生 ECharts `option` 高级图表，均支持右上角一键“下载 PNG”）、`metrics`（KPI 指标与涨跌徽标网格）与 `table`（支持点击表头排序与关键字过滤的交互表格）；
+       2. **定稿交付物卡片（`Timeline.FileArtifact`）**：仅由 `file_present` 显式触发（过程 `file_write / edit` 收敛在折叠工具进度条内防半成品刷屏），同时提供**“在线预览”**与**“下载”**按钮；
+       3. **双向防卡死澄清提问卡（`Timeline.QuestionCard`）**：由 `ask_user_question` 触发，此时会话顶部状态标签区分显示为 **`等待你确认`**（区别于外部审批挂起的 `等待审批`）；卡片支持单选、多选、“其他（自定义输入）”与“跳过问题”，**且当提问卡处于待答状态时，若用户直接在底部输入框打字发送，前端自动将其作为该提问卡的自由文本回答提交并立即唤醒回合**，彻底消除消息进入 `FOLLOW_UP` 排队死等卡片的死锁；
+     - **“我的文件”与在线文档预览抽屉**（抽离 `useWorkspaceFiles.js`）：独立门户与 `?embed=1` 嵌入头部均提供“我的文件”入口，展示本人配额进度条（已用 / `1GB`）、目录浏览、上传、下载与软删除；点击任意文件或交付物卡片的“预览”，调用 `GET /api/v1/files/preview` 在右侧抽屉直接在线查看（`.md` 排版渲染、`.xlsx / .csv` 切换 Sheet 看表格、`.txt / .json / .docx / .pdf` 分页文本浏览）。
 2. **审批中心页**：实时角标、待办/已办筛选、可读化业务摘要、对话上下文回看、同意/驳回操作。
 3. **Trace 与请求检视抽屉（对标 `agnes-harness` Trace + Request Trace）**：
    - 时间轴瀑布流展示每个回合、步骤、工具调用、审批决策及耗时，展示本步锁定的场景版本号（如 `场景 v2`）；
    - 点击任意一次“模型推理”节点，右侧展示 **System Prompt 分段视图（标明每段来源与版本号） / 本步可见 Tools 列表 / Messages / Token 统计**，并支持与同会话上一步或历史版本做高亮文本 Diff。
 4. **管理后台（统一采用“场景”概念）**：
    - **场景编排与版本发布台（原“Agent 编排”）**：左侧编辑场景人设提示词、勾选该场景绑定的代码工具/声明式工具、绑定 Skill，右侧实时预览完整分段提示词；顶部提供“保存草稿”、“发布新版本（填 Changelog）”、“历史版本 Diff 与一键回滚”按钮；
-   - **插件与工具工厂**：代码插件开关页（同时展示 HR 与招聘 `recruit.resume` 等多业务域插件）+ **可视化声明式 HTTP 工具配置器** + **Skill 编辑器**；
-   - **MCP 对外暴露与审计中心（v1.5 升级为纯场景级开关）**：统一列出所有业务场景，直观展示场景名称、标识、专属 MCP 接入地址（`POST /mcp/{agentId}`）、生效版本号、可用角色、该场景绑定的工具清单及风险/敏感级别标签（对写工具标注“需走审批组异步确认”、对 L4 工具标注“仅返回安全摘要，零金额明文”）以及场景级“允许 MCP 暴露”开关；下方脱敏 MCP 调用审计表格支持按**场景（`agentId`）**、`rlzy_id`、工具名、结果状态筛选，写操作可直接关联查看对应审批单/会话状态；
+   - **插件与工具工厂**：代码插件开关页（同时展示 HR、招聘 `recruit.resume`、工作区文件 `workspace.files` 与通用能力 `workspace.common` 等多业务域插件）+ **可视化声明式 HTTP 工具配置器** + **Skill 编辑器**；
+   - **MCP 对外暴露与审计中心（v1.5 升级为纯场景级开关，v1.6 增加 `LOCAL / INTERACTIVE` 工具门控）**：统一列出所有业务场景，直观展示场景名称、标识、专属 MCP 接入地址（`POST /mcp/{agentId}`）、生效版本号、可用角色、该场景绑定的工具清单及风险/敏感级别标签（对 `OUTWARD` 写工具标注“需走审批组异步确认”、对 `LOCAL / INTERACTIVE` 工具标注“本地工作区写操作或页面交互提问，暂不支持无状态 MCP 暴露”并置灰开启开关、对 L4 工具标注“仅返回安全摘要，零金额明文”）以及场景级“允许 MCP 暴露”开关；下方脱敏 MCP 调用审计表格支持按**场景（`agentId`）**、`rlzy_id`、工具名、结果状态筛选，写操作可直接关联查看对应审批单/会话状态；
    - **审批组管理（规则编辑中“场景标识”字段替代原“Agent 标识”）/ HR 制度库（ES7）/ 异常对账与用量审计看板**。
 
 ---
@@ -959,7 +1067,8 @@ CREATE INDEX IF NOT EXISTS idx_mcp_audits_tool    ON mcp_call_audits (tool_name,
 - **无状态多副本**：`astra-server` 起步 2 副本，HPA（2~6 副本）+ PDB（`minAvailable: 1`），`eclipse-temurin:17-jre` 非 root 运行；
 - **Ingress SSE 配置**：关闭代理缓冲（`proxy-buffering: "off"`），长连接超时 `3600s`；
 - **分布式协同**：`ASTRA_POD_NAME` 作为 `writer_leases` 持有者（30s 租约，10s 续期）；Redis Pub/Sub（`StringRedisTemplate` + `RedisMessageListenerContainer`）跨 Pod 实时分发流式片段、新提交事件与审批通知（断线重连后自动执行数据库账本游标补拉与待办重算）；
-- **滚动发版零中断**：`SmartLifecycle` 优雅停机——排空当前正在执行的单步（`step`）、主动释放本 Pod 租约、向 SSE 客户端发 `reconnect` 信号由存活 Pod 无缝接管。
+- **滚动发版零中断**：`SmartLifecycle` 优雅停机——排空当前正在执行的单步（`step`）、主动释放本 Pod 租约、向 SSE 客户端发 `reconnect` 信号由存活 Pod 无缝接管；
+- **华为 SFS 共享工作区卷挂载（v1.6 新增）**：Helm Chart 支持启用 `workspace.persistence`（默认关联华为云 SFS `ReadWriteMany` StorageClass 或复用既有 PVC），所有 `astra-server` 副本统一挂载同一 SFS 卷至 `/mnt/sfs/astra-workspace`，确保任意 Pod 处理上传、工具读写或跨副本故障续跑时看到一致的用户目录 `{root}/{rlzyId}/`。
 
 ---
 
@@ -976,6 +1085,11 @@ CREATE INDEX IF NOT EXISTS idx_mcp_audits_tool    ON mcp_call_audits (tool_name,
 | 外部 Agent 通过 `POST /mcp/{agentId}` 调用未开启暴露的场景、不属于该场景当前版本的工具，或超出 `rlzy_id` 场景/工具角色与 `DataScope` | 未知 `{agentId}` 直接返回 `404`；未暴露或角色不匹配的场景 `tools/list` 不披露业务工具；强行 `tools/call` 在产生任何 `effect/intent` 或脏会话前直接拦截返回 `isError=true` 并记 `mcp_call_audits(agent_id, REJECTED)` |
 | 外部 Agent 通过 `POST /mcp/{agentId}` 调用写工具触发审批、跨副本唤醒或下游超时 | 创建 `agent_id={agentId}` 且 `loop_id='astra.mcp'` 的专属账本会话（零外部大模型调用，直接复用该场景的审批路由规则）返回 `PENDING_APPROVAL`；审批通过后任意存活 Pod 经 Redis 唤醒执行写工具，超时自动走原幂等键查单与 `UncertainEffectFence` 对账；仅申请人本人在该场景端点可通过 `astra_approval_status_get` 查到最终状态与脱敏回执 |
 | 管理员尝试为写工具缺少该场景审批兜底规则的场景开启 MCP 暴露，或删除已被暴露场景依赖的兜底审批规则 | 在同一审批配置互斥锁事务内拒绝变更并提示受影响的工具与场景 `agentId`，杜绝写操作无审批裸奔 |
+| `EffectKind.LOCAL` 文件写工具落账 `effect/intent` 后、落账 `settled` 前发生 Pod 崩溃或租约切换（v1.6） | 接管 Pod 冷恢复时 `EffectRuntime` 识别 `LOCAL` 意图，不走 HRMS 查单、不挂未知围栏，直接以原 `effectId` 重调工具 handler；`LocalEffectLedger` 读取 `.astra/effects/{effectId}.json`（或补完同目录临时文件原子改名）幂等返回原结果并闭合 `effect/settled(ok)` |
+| 模型或客户端在文件工具 / `/api/v1/files` 传入 `../RL000002`、绝对路径、`.astra`、`.trash` 或指向沙箱外的软链（v1.6） | `UserSandbox` 通过 `normalize + startsWith + NOFOLLOW_LINKS/toRealPath` 双重校验在读写前直接拦截返回 `E_FORBIDDEN`（`403`），跨用户零泄露 |
+| 上传超大文件（`>20MB`）、模型生成超大报表（`>10MB`）、超出本人 `1GB` 配额或上传伪造扩展名文件（v1.6） | 超体积/超配额清理同目录 `.tmp` 后抛 `E_QUOTA`（REST 返回 `413`，工具调用直接落账 `effect/settled(failed)` 告知模型精简输出，不建人工对账单）；扩展名与魔数不匹配或命中 POI `ZipSecureFile` 压缩炸弹阈值直接拒绝返回 `E_RELATION`（`400`） |
+| 管理员尝试为绑定了 `EffectKind.LOCAL` 本地文件写工具或 `EffectKind.INTERACTIVE` 页面交互工具的场景开启 MCP 暴露（v1.6） | 管理后台置灰开关并提示原因；直调管理端 API 在事务锁内直接拒绝返回 `400 E_RELATION`，运行时 MCP 目录与执行层同步兜底拦截 |
+| 模型调用 `ask_user_question` 发起澄清挂起、跨副本作答或非会话本人尝试提交回答（v1.6） | 写入 `DecisionSnapshot(Kind.USER_QUESTION)` 后回合进入 `PARKED` 释放工作线程，且不进入审批中心待办；非本人调用作答接口直接拦截返回 `403 E_FORBIDDEN`；本人提交选项或点击跳过后经 Redis Pub/Sub 唤醒任意存活 Pod 严格沿用本回合锁定版本与模型续跑 |
 
 ---
 
@@ -992,6 +1106,7 @@ CREATE INDEX IF NOT EXISTS idx_mcp_audits_tool    ON mcp_call_audits (tool_name,
 | **M6：双配置切换、无 Embedding BM25 与双模型网关热切** | 第 12 周 | Redis `6.2.20`、`local` / `intranet` 双 Profile、ES7 纯原生增强 `bm25` 模式、公司内 `xzAiGateway` 协议适配（独立 SSL 跳过）与前端模型热切 |
 | **M7：受控 MCP Server 对外赋能（v1.4）** | 第 13 周 | `astra-mcp` 模块（`spring-ai-starter-mcp-server-webmvc` 无状态 Streamable HTTP）、分层审计记账、写操作异步审批挂起与 `astra_approval_status_get` 轮询闭环 |
 | **M8：多业务系统扩展层（`astra-extend` + 招聘）与按场景暴露 MCP（v1.5）** | 第 14 周 | `astra-hr` 重构升级为 `astra-extend`，新增 `com.company.hrms.astra.recruit` 招聘扩展与 `recruit_recent_resumes`（近一个月简历工具，轻量内存 Mock + HTTP 双模式）；全站“助手”统一升级为“xxx场景”并预置 `招聘管理场景`；MCP 升级为按场景独立端点 `POST /mcp/{agentId}` + 后台纯场景级开关与场景审计闭环 |
+| **M9：工作区与通用 Agent 工具集（`workspace.files` + `workspace.common` 14 工具）、四类 `EffectKind` 与 SFS 隔离（v1.6）** | 第 15–16 周 | 内核新增 `ToolMeta.EffectKind { NONE, LOCAL, INTERACTIVE, OUTWARD }`、`DecisionSnapshot.Kind.USER_QUESTION` 本人交互挂起与 `E_QUOTA`；`astra-extend` 新增同级 `workspace` 包，交付 `workspace.files`（SFS `{root}/{rlzyId}/` 沙箱、`LocalEffectLedger`、POI/PDFBox 解析生成、8 个文件工具 + `file_present` + 纯 Java `table_query`）与 `workspace.common`（`todo_write`、`calc_eval`、`ask_user_question`、`ui_render`）；配套 `/api/v1/files`、提问作答接口、SFS 90 天/7 天清理、`astra-web` 全套交互视图及 Helm RWX SFS 卷集成 |
 
 ---
 
@@ -1008,12 +1123,16 @@ spring:
     name: hrms-astra
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:local}
+  servlet:
+    multipart:
+      max-file-size: ${ASTRA_WORKSPACE_MAX_UPLOAD:20MB}
+      max-request-size: ${ASTRA_WORKSPACE_MAX_REQUEST:25MB}
   ai:
     mcp:
       server:
         enabled: ${ASTRA_MCP_ENABLED:true}
         name: hrms-astra
-        version: 1.5.0
+        version: 1.6.0
         protocol: STATELESS
         type: SYNC
         streamable-http:
@@ -1042,6 +1161,11 @@ astra:
     retention-days: 90
     tool-output-max-bytes: 32768
     auto-defer-tool-threshold: 15
+  workspace:
+    max-upload-bytes: ${ASTRA_WORKSPACE_MAX_UPLOAD_BYTES:20971520}     # 20MB
+    max-write-bytes: ${ASTRA_WORKSPACE_MAX_WRITE_BYTES:10485760}       # 10MB
+    user-quota-bytes: ${ASTRA_WORKSPACE_USER_QUOTA_BYTES:1073741824}   # 1GB
+    trash-retention-days: ${ASTRA_WORKSPACE_TRASH_RETENTION_DAYS:7}
 ```
 
 #### （2）配置文件一：`application-local.yml`（本地 OrbStack 调试环境）
@@ -1081,6 +1205,8 @@ astra:
     base-url: ${RECRUIT_API_BASE_URL:http://recruit-api.internal.company.com}
     allowed-hosts: ${RECRUIT_ALLOWED_HOSTS:recruit-api.internal.company.com,localhost}
     timeout-ms: 10000
+  workspace:
+    root: ${ASTRA_WORKSPACE_ROOT:./data/workspace}
   es7:
     uris: ${ES7_URIS:http://localhost:9200}
     index-alias: astra_policy_chunks
@@ -1166,6 +1292,8 @@ astra:
     base-url: ${RECRUIT_API_BASE_URL:http://recruit-api.internal.company.com}
     allowed-hosts: ${RECRUIT_ALLOWED_HOSTS:recruit-api.internal.company.com,xxx.x.x.xx,localhost}
     timeout-ms: 10000
+  workspace:
+    root: ${ASTRA_WORKSPACE_ROOT:/mnt/sfs/astra-workspace}
   es7:
     uris: ${ES7_URIS:http://xxx.x.x.xx:9200}
     index-alias: astra_policy_chunks

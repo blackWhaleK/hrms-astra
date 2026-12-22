@@ -2,6 +2,7 @@ package com.company.hrms.astra.testkit;
 
 import com.company.hrms.astra.core.*;
 import com.company.hrms.astra.ledger.InMemoryEventStore;
+import com.company.hrms.astra.ledger.DecisionSnapshot;
 import com.company.hrms.astra.loop.defaultloop.DefaultLoopFactory;
 import com.company.hrms.astra.protocol.Actor;
 import com.company.hrms.astra.protocol.Aes256Gcm;
@@ -41,12 +42,12 @@ final class RuntimeFixture {
     final FaultInjectingHrmsGateway gateway = new FaultInjectingHrmsGateway();
     final Aes256Gcm cipher = new Aes256Gcm(new byte[32]);
     final List<String> streamed = new ArrayList<>();
-    private final boolean outward;
+    private final boolean manualApproval;
     SessionRuntime runtime;
     LoopDriver driver;
 
-    RuntimeFixture(boolean outward) {
-        this.outward = outward;
+    RuntimeFixture(boolean manualApproval) {
+        this.manualApproval = manualApproval;
         revisions.publish(revision(3));
         coldRestart();
     }
@@ -88,6 +89,16 @@ final class RuntimeFixture {
     StepOutcome run() {
         for (int index = 0; index < 100; index++) {
             var outcome = driver.advance();
+            // 故障注入场景由脚本扮演审批人，仍完整经过 OUTWARD 门卫。
+            if (!manualApproval && outcome == StepOutcome.PARKED) {
+                var pending = runtime.snapshot().state().decisions().values().stream()
+                        .filter(d -> d.request().kind() == DecisionSnapshot.Kind.TOOL_APPROVAL
+                                && d.status() == DecisionSnapshot.Status.PENDING).findFirst();
+                if (pending.isPresent()) {
+                    runtime.answer(pending.get().request().decisionId(), APPROVER, true);
+                    continue;
+                }
+            }
             if (outcome != StepOutcome.RUNNING) {
                 return outcome;
             }
@@ -114,7 +125,7 @@ final class RuntimeFixture {
 
     private AgentRevision.Tool write() {
         var def = new ToolDef(new ToolSchema(WRITE, "申请休假", schema(true)),
-                new ToolMeta(false, false, outward, ReplayPolicy.NEVER, Sensitivity.L1, Set.of(), Set.of(READ),
+                new ToolMeta(false, false, true, ReplayPolicy.NEVER, Sensitivity.L1, Set.of(), Set.of(READ),
                         DeferLoading.EAGER, 2), call -> {
                     String rlzyId = call.actor().rlzyId();
                     var request = new HrmsGateway.WriteRequest(rlzyId, HrmsGateway.WriteOperation.LEAVE_APPLY,

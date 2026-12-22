@@ -29,7 +29,7 @@ public final class ToolCatalog {
         for (String name : tool.meta().verifiesTools()) {
             ToolDef verifier = byName.get(name);
             // 只有只读工具可以充当未知写操作的核验入口。
-            SpiChecks.require(verifier != null && verifier.meta().readOnly(), "verifiesTools");
+            SpiChecks.require(verifier != null && verifier.meta().effectKind() == ToolMeta.EffectKind.NONE, "verifiesTools");
         }
     }
 }
