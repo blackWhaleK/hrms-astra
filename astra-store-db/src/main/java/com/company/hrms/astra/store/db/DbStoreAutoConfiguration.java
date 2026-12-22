@@ -1,6 +1,5 @@
 package com.company.hrms.astra.store.db;
 
-import com.company.hrms.astra.spi.plugin.AstraPlugin;
 import com.company.hrms.astra.store.db.approval.DbApprovalStore;
 import com.company.hrms.astra.store.db.mapper.ApprovalMapper;
 import com.company.hrms.astra.store.db.mapper.ContentBlobMapper;
@@ -21,7 +20,7 @@ import org.mybatis.spring.annotation.MapperScan;
 import org.mybatis.spring.boot.autoconfigure.MybatisAutoConfiguration;
 import org.mybatis.spring.boot.autoconfigure.MybatisProperties;
 import org.mybatis.spring.boot.autoconfigure.SqlSessionFactoryBeanCustomizer;
-import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -56,6 +55,8 @@ public class DbStoreAutoConfiguration {
         var initializer = new DataSourceInitializer();
         initializer.setDataSource(dataSource);
         initializer.setDatabasePopulator(new ResourceDatabasePopulator(
+                // v1.4 存量表须先补齐场景列，基线脚本才能创建场景审计索引。
+                new ClassPathResource("schema/upgrade-mcp-v1.4-to-v1.5.sql"),
                 new ClassPathResource("schema/astra-schema.sql"),
                 new ClassPathResource("schema/mock-hrms-schema.sql")));
         return initializer;
@@ -114,14 +115,14 @@ public class DbStoreAutoConfiguration {
 
     @Bean
     DbMcpCatalog dbMcpCatalog(McpMapper mapper, ExtensionCatalogMapper extensions, ApprovalMapper approvals,
-                              ObjectProvider<AstraPlugin> plugins) {
-        return new DbMcpCatalog(mapper, extensions, approvals, plugins);
+                              @Value("${astra.mcp.endpoint:/mcp}") String endpoint) {
+        return new DbMcpCatalog(mapper, extensions, approvals, endpoint);
     }
 
     @Bean
     DbApprovalStore dbApprovalStore(ApprovalMapper approvals, PlatformTransactionManager manager,
-                                    DbNotifications notifications, DbMcpCatalog mcp) {
-        return new DbApprovalStore(approvals, manager, notifications, mcp);
+                                    DbNotifications notifications) {
+        return new DbApprovalStore(approvals, manager, notifications);
     }
 
     @Bean

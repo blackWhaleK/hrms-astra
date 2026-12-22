@@ -1,45 +1,46 @@
 package com.company.hrms.astra.store.db.mapper;
 
-import com.company.hrms.astra.spi.tool.ToolMeta;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Set;
 
 /** MCP 目录和调用审计的无状态访问端口。配置写入由审批配置锁串行化。 */
 @Mapper
 public interface McpMapper {
-    boolean hasApprovals(@Param("rlzyId") String rlzyId);
-    String ownedSession(@Param("rlzyId") String rlzyId, @Param("approvalId") String approvalId,
-                        @Param("sessionKey") String sessionKey);
+    boolean hasApprovals(@Param("agentId") String agentId, @Param("rlzyId") String rlzyId);
+    String ownedSession(@Param("agentId") String agentId, @Param("rlzyId") String rlzyId,
+                        @Param("approvalId") String approvalId, @Param("sessionKey") String sessionKey);
     boolean fenced(@Param("rlzyId") String rlzyId, @Param("key") String key);
 
-    Set<String> exposedNames();
-    List<Published> published();
+    boolean exists(@Param("agentId") String agentId);
+    List<SceneRow> scenes(@Param("agentId") String agentId);
+    boolean declarativeEnabled(@Param("toolName") String toolName);
     int updateExposure(Exposure change);
     void insertExposure(Exposure change);
     void audit(Call call);
     List<Audit> audits(@Param("filter") Filter filter, @Param("limit") int limit, @Param("offset") long offset);
 
-    /** 仅当前发布版本参与披露，草稿和 HTTP 请求模板不进入管理视图。 */
-    record Published(String name, int revision, boolean enabled, ToolMeta meta) {}
+    /** 单次联查开关与生效版本，避免场景指针和快照来自不同修订。 */
+    record SceneRow(String agentId, String name, String description, List<String> allowedRoles, int activeRevision,
+                    boolean enabled, boolean exposed, JsonNode snapshots, String fingerprint) {}
 
     /** 由管理接口填入可信操作人。 */
-    record Exposure(String toolName, boolean enabled, String rlzyId) {}
+    record Exposure(String agentId, boolean enabled, String rlzyId) {}
 
     enum Outcome { SUCCESS, REJECTED, PARKED, FAILED }
 
     /** 白名单刻意排除参数、结果正文和异常消息。 */
-    record Call(String traceId, String rlzyId, String deptId, String toolName, boolean readOnly,
+    record Call(String traceId, String agentId, String rlzyId, String deptId, String toolName, boolean readOnly,
                 Outcome outcome, String errorCode, String sessionKey, String decisionId, long durationMs) {}
 
-    record Filter(String rlzyId, String toolName, Outcome outcome) {}
+    record Filter(String agentId, String rlzyId, String toolName, Outcome outcome) {}
 
     /** 审计查询只关联当前状态，不展开审批内容。 */
-    record Audit(long id, String traceId, @JsonProperty("rlzy_id") String rlzyId, String deptId,
+    record Audit(long id, String traceId, String agentId, @JsonProperty("rlzy_id") String rlzyId, String deptId,
                  String toolName, boolean readOnly, Outcome outcome, String errorCode, String sessionKey,
                  String decisionId, long durationMs, Instant createdAt, String runState, String decisionStatus) {}
 }

@@ -1,13 +1,14 @@
 package com.company.hrms.astra.mcp;
 
+import com.company.hrms.astra.store.db.DbMcpCatalog;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.server.McpStatelessServerHandler;
 import io.modelcontextprotocol.server.transport.WebMvcStatelessServerTransport;
-import io.modelcontextprotocol.spec.McpSchema.*;
 import io.modelcontextprotocol.spec.McpSchema.JSONRPCResponse.JSONRPCError;
+import io.modelcontextprotocol.spec.ProtocolVersions;
 import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
@@ -23,7 +24,6 @@ public final class AstraMcpHandler implements McpStatelessServerHandler {
     private static final int METHOD_NOT_FOUND = -32601;
     private static final int INVALID_REQUEST = -32600;
     private static final int INTERNAL_ERROR = -32603;
-    private static final String STREAMABLE_VERSION = "2025-03-26";
     private final Implementation server;
     private final ObjectMapper json;
     private final McpTools tools;
@@ -35,13 +35,17 @@ public final class AstraMcpHandler implements McpStatelessServerHandler {
     }
 
     public RouterFunction<ServerResponse> routes(String endpoint, Function<ServerRequest, McpCaller> identity) {
-        if (!endpoint.matches("(/[a-zA-Z0-9_-]+)+") || endpoint.startsWith("/api/")) {
-            throw new IllegalArgumentException("MCP 端点必须为独立固定路径");
-        }
         var transport = WebMvcStatelessServerTransport.builder().jsonMapper(McpJsonMapper.getDefault())
-                .messageEndpoint(endpoint).contextExtractor(request -> identity.apply(request).context()).build();
+                .messageEndpoint(DbMcpCatalog.requireEndpoint(endpoint) + "/{agentId}")
+                .contextExtractor(request -> identity.apply(request).context()).build();
         transport.setMcpHandler(this);
-        return transport.getRouterFunction();
+        // 在 SDK 解析正文或生成调用审计之前排除未知路径。
+        return transport.getRouterFunction().filter((request, next) -> {
+            if (!tools.sceneExists(request.pathVariable("agentId"))) {
+                return ServerResponse.notFound().build();
+            }
+            return next.handle(request);
+        });
     }
 
     @Override
@@ -70,7 +74,7 @@ public final class AstraMcpHandler implements McpStatelessServerHandler {
     }
 
     private InitializeResult initialize(String requested) {
-        String version = STREAMABLE_VERSION.equals(requested) ? requested : LATEST_PROTOCOL_VERSION;
+        String version = ProtocolVersions.MCP_2025_03_26.equals(requested) ? requested : ProtocolVersions.MCP_2025_06_18;
         return new InitializeResult(version, ServerCapabilities.builder().tools(false).build(), server, null);
     }
 

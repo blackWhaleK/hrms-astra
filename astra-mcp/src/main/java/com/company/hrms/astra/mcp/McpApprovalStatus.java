@@ -53,7 +53,7 @@ public final class McpApprovalStatus {
 
     private static ObjectNode base(DecisionSnapshot.Request approval) {
         return JSON.createObjectNode().put("approvalId", approval.decisionId()).put("sessionKey", approval.sessionKey())
-                .put("toolName", approval.toolName());
+                .put("agentId", approval.agentId()).put("toolName", approval.toolName());
     }
 
     ObjectNode query(McpCaller caller, String raw) {
@@ -65,7 +65,7 @@ public final class McpApprovalStatus {
         }
         // 两项同传时在本人名下联合匹配，不能退回任一单项查询。
         String owner = caller.actor().rlzyId();
-        String session = mapper.ownedSession(owner, id, sessionKey);
+        String session = mapper.ownedSession(caller.agentId(), owner, id, sessionKey);
         if (session == null) {
             throw forbidden();
         }
@@ -74,11 +74,13 @@ public final class McpApprovalStatus {
             throw forbidden();
         }
         var first = snapshot.events().get(0).event();
-        if (!owner.equals(first.actor().rlzyId()) || !MCP_ID.equals(first.data().path("loopId").asText())) {
+        if (!owner.equals(first.actor().rlzyId()) || !caller.agentId().equals(first.data().path("agentId").asText())
+                || !MCP_ID.equals(first.data().path("loopId").asText())) {
             throw forbidden();
         }
         var approval = decision(snapshot, DecisionSnapshot.Kind.TOOL_APPROVAL);
-        if (approval == null || !owner.equals(approval.request().requesterRlzyId())
+        if (approval == null || !caller.agentId().equals(approval.request().agentId())
+                || !owner.equals(approval.request().requesterRlzyId())
                 || (id != null && !id.equals(approval.request().decisionId()))) {
             throw forbidden();
         }

@@ -30,6 +30,7 @@ public final class AdminCatalog {
     public static final String STALE = "staleAdminDraft";
     private static final int MAX_NAME_LENGTH = 128;
     private static final int MAX_CHANGELOG_LENGTH = 512;
+    private static final String RESERVED_AGENT_PREFIX = "astra.";
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_.-]{0,63}");
     private final AdminCatalogMapper catalog;
     private final DbExtensionCatalog store;
@@ -56,6 +57,10 @@ public final class AdminCatalog {
 
     Entry create(ConfigType type, NewDraft draft) {
         SpiChecks.require(draft.id() != null && ID.matcher(draft.id()).matches(), "id");
+        // 历史桥接会话和升级审计沿用系统标识，禁止业务场景与其共用身份。
+        if (type == ConfigType.AGENT) {
+            SpiChecks.require(!draft.id().startsWith(RESERVED_AGENT_PREFIX), "agentId");
+        }
         text(draft.name(), MAX_NAME_LENGTH, "name");
         return store.inApprovalConfigurationTransaction(() -> {
             if (catalog.entry(type, draft.id()) != null || catalog.create(type, draft) != 1) {

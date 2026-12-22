@@ -7,7 +7,7 @@ import io.modelcontextprotocol.common.McpTransportContext;
 import java.util.Map;
 
 /** 请求级身份快照，只由可信过滤器结果构造，异步切线程时随传输上下文传递。 */
-public record McpCaller(Actor actor, DataScope scope, String traceId) {
+public record McpCaller(String agentId, Actor actor, DataScope scope, String traceId) {
     private static final String KEY = McpCaller.class.getName();
 
     public McpTransportContext context() {

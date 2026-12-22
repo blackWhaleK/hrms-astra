@@ -40,8 +40,9 @@ public final class RlzyIdentityFilter extends OncePerRequestFilter {
                               @Value("${astra.identity.param-name}") String parameter,
                               @Value("${astra.identity.signature-verification-enabled:false}") boolean requireSignature,
                               @Value("${astra.mcp.enabled:true}") boolean mcpEnabled,
+                              @Value("${spring.ai.mcp.server.enabled:true}") boolean serverEnabled,
                               @Value("${astra.mcp.endpoint}") String mcpEndpoint) {
-        this.mcpEnabled = mcpEnabled;
+        this.mcpEnabled = mcpEnabled && serverEnabled;
         this.mcpEndpoint = mcpEndpoint;
         this.directory = directory;
         this.json = json;

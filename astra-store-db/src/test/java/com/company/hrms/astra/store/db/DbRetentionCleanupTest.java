@@ -29,12 +29,12 @@ class DbRetentionCleanupTest {
             seedSessions(jdbc);
             seedAuditAndPermanentRows(jdbc);
             jdbc.sql("""
-                    INSERT INTO mcp_call_audits(trace_id, rlzy_id, tool_name, read_only, outcome, created_at)
-                    SELECT target_id, actor_rlzy_id, 'hr_my_profile', TRUE, 'SUCCESS', created_at FROM audit_logs
+                    INSERT INTO mcp_call_audits(trace_id, agent_id, rlzy_id, tool_name, read_only, outcome, created_at)
+                    SELECT target_id, 'hr-self-service', actor_rlzy_id, 'hr_my_profile', TRUE, 'SUCCESS', created_at FROM audit_logs
                     """).update();
             jdbc.sql("""
-                    INSERT INTO mcp_tool_exposures(tool_name, enabled, updated_by, updated_at)
-                    VALUES ('hr_my_profile', TRUE, 'admin', ?)
+                    INSERT INTO mcp_scene_exposures(agent_id, enabled, updated_by, updated_at)
+                    VALUES ('hr-self-service', TRUE, 'admin', ?)
                     """).param(OLD).update();
             seedBlobs(jdbc);
             var cleanup = store.getBean(DbRetentionCleanup.class);
@@ -46,7 +46,7 @@ class DbRetentionCleanupTest {
             assertThat(jdbc.sql("SELECT sha256_hex FROM content_blobs").query(String.class).list())
                     .containsExactlyInAnyOrder(PROMPT, TOOLS, FRESH);
             assertThat(jdbc.sql("SELECT trace_id FROM mcp_call_audits").query(String.class).list()).containsExactly("fresh");
-            assertThat(jdbc.sql("SELECT enabled FROM mcp_tool_exposures").query(Boolean.class).single()).isTrue();
+            assertThat(jdbc.sql("SELECT enabled FROM mcp_scene_exposures").query(Boolean.class).single()).isTrue();
             assertThat(jdbc.sql("SELECT target_id FROM audit_logs").query(String.class).list()).containsExactly("fresh");
             assertThat(jdbc.sql("""
                     SELECT session_key FROM events UNION ALL SELECT session_key FROM inbox_commands

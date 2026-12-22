@@ -37,7 +37,7 @@ class McpWriteIntegrationTest {
         try (var resources = new Infrastructure(); var model = new MockOpenAiGateway();
              var app = launch(resources, model, "mcp-poll", false)) {
             var client = api(app);
-            expose(client, TOOL, true);
+            expose(client, SELF, true);
             var schema = list(client, EMPLOYEE).valueStream()
                     .filter(tool -> POLL.equals(tool.path("name").asText()))
                     .findFirst().orElseThrow().path("inputSchema");
@@ -84,10 +84,20 @@ class McpWriteIntegrationTest {
             var client = api(a);
             var db = JdbcClient.create(a.getBean(DataSource.class));
             rejected(client, TOOL, ARGS, "E_FORBIDDEN");
-            expose(client, "hr_transfer_apply", true);
+            expose(client, SELF, true);
             rejected(client, "hr_transfer_apply", "{}", "E_FORBIDDEN");
-            assertThat(list(client, EMPLOYEE)).isEmpty();
-            expose(client, TOOL, true);
+            String groups = "/api/v1/admin/approval-groups";
+            client.post(groups, ADMIN, """
+                    {"groupId":"scene-leave","name":"员工自助请假审批"}
+                    """, 201);
+            client.post(groups + "/scene-leave/members", ADMIN, """
+                    {"rlzy_id":"RL000001"}
+                    """, 200);
+            var dept = client.get("/api/v1/me", EMPLOYEE, 200).path("deptId").asText();
+            client.post("/api/v1/admin/approval-rules", ADMIN, """
+                    {"ruleId":"scene-leave","agentId":"hr-self-service","requesterDeptId":"%s",
+                     "toolName":"hr_leave_apply","groupId":"scene-leave"}
+                    """.formatted(dept), 201);
             assertThat(list(client, EMPLOYEE).toString()).contains(POLL);
             rejected(client, TOOL, "{}", "E_RELATION");
             rejected(client, TOOL, ARGS.replace("}", ",\"target_rlzy_id\":\"RL000001\"}"), "E_DATA_SCOPE");
@@ -98,6 +108,9 @@ class McpWriteIntegrationTest {
             var pending = submit(client);
             var path = "/api/v1/sessions/" + pending.path("sessionKey").asText();
             var summary = client.get(path, EMPLOYEE, 200);
+            assertThat(summary.path("agentId").asText()).isEqualTo(SELF);
+            assertThat(db.sql("SELECT group_id FROM decisions_index WHERE agent_id = 'hr-self-service'")
+                    .query(String.class).single()).isEqualTo("scene-leave");
             assertThat(summary.path("loopId").asText()).isEqualTo("astra.mcp");
             assertThat(summary.path("title").asText()).startsWith("[MCP]");
             assertThat(summary.path("runState").asText()).isEqualTo("PARKED");
@@ -108,12 +121,17 @@ class McpWriteIntegrationTest {
             assertThat(client.get(path + "/trace", EMPLOYEE, 200).toString()).contains("VERIFIED", TOOL);
             assertThat(db.sql("SELECT COUNT(*) FROM events WHERE type='effect/intent'").query(Integer.class).single()).isZero();
             var audit = client.get("/api/v1/admin/mcp/audits?outcome=PARKED", ADMIN, 200).get(0);
+            assertThat(audit.path("agentId").asText()).isEqualTo(SELF);
             assertThat(audit.get("sessionKey")).isEqualTo(pending.get("sessionKey"));
             assertThat(audit.get("decisionId")).isEqualTo(pending.get("approvalId"));
-            expose(client, TOOL, false);
+            expose(client, SELF, false);
             assertThat(list(client, EMPLOYEE).toString()).contains(POLL).doesNotContain(TOOL);
+            assertThat(list(client, EMPLOYEE, RECRUIT)).isEmpty();
+            assertThat(list(client, EMPLOYEE, "hr-manager-copilot")).isEmpty();
+            assertThat(list(client, ADMIN)).isEmpty();
             for (var key : new String[]{"sessionKey", "approvalId"}) {
                 var query = JSON.createObjectNode().put(key, pending.get(key).asText()).toString();
+                assertThat(text(call(client, EMPLOYEE, RECRUIT, POLL, query))).isEqualTo("E_FORBIDDEN");
                 assertThat(text(call(client, ADMIN, POLL, query))).isEqualTo("E_FORBIDDEN");
                 assertThat(text(call(client, EMPLOYEE, POLL, query))).contains("PENDING_APPROVAL");
             }
@@ -142,7 +160,7 @@ class McpWriteIntegrationTest {
             var client = api(app);
             var db = JdbcClient.create(app.getBean(DataSource.class));
             var gateway = app.getBean(FaultingWriteGateway.class);
-            expose(client, TOOL, true);
+            expose(client, SELF, true);
             db.sql("ALTER TABLE mcp_call_audits ADD CONSTRAINT reject_park CHECK (outcome <> 'PARKED')").update();
             rejected(client, TOOL, ARGS, "E_SEAM_MISSING");
             assertThat(db.sql("SELECT COUNT(*) FROM sessions").query(Integer.class).single()).isZero();
@@ -210,13 +228,15 @@ class McpWriteIntegrationTest {
                         .replace("ADMIN", "EMPLOYEE").replace("\"AUTO\"", "true");
                 var draft = client.post(tools, ADMIN, spec, 201);
                 var first = client.post(path + "/publish", ADMIN, AdminCatalogIntegrationTest.publication(draft), 200);
-                expose(client, name, true);
+                publishSelf(client, name);
+                expose(client, SELF, true);
                 var pending = JSON.readTree(text(call(client, EMPLOYEE, name, "{}")));
                 assertThat(pending.path("status").asText()).isEqualTo("PENDING_APPROVAL");
                 var next = client.put(path + "/draft", ADMIN, """
                         {"expectedUpdatedAt":%s,"draft":%s}
                         """.formatted(first.get("updatedAt"), JSON.readTree(spec.replace("/v1/", "/v2/")).get("draft")), 200);
                 client.post(path + "/publish", ADMIN, AdminCatalogIntegrationTest.publication(next), 200);
+                publishSelf(client, name);
                 assertThat(requests).isEmpty();
                 answer(client, pending, true);
                 var receipt = await(client, pending, "COMPLETED").path("receipt");
@@ -246,6 +266,7 @@ class McpWriteIntegrationTest {
         assertThat(response.path("isError").asBoolean()).as(response.toString()).isFalse();
         var pending = JSON.readTree(text(response));
         assertThat(pending.path("status").asText()).isEqualTo("PENDING_APPROVAL");
+        assertThat(pending.path("agentId").asText()).isEqualTo(SELF);
         assertThat(pending.toString()).contains("approvalId", "sessionKey", TOOL, "summary", "/#/approvals", "expiresAt")
                 .doesNotContain("private-value");
         return pending;

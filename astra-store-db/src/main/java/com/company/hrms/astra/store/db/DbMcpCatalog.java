@@ -1,77 +1,111 @@
 package com.company.hrms.astra.store.db;
 
-import com.company.hrms.astra.spi.plugin.AstraPlugin;
+import com.company.hrms.astra.protocol.AstraException;
+import com.company.hrms.astra.protocol.ErrorCode;
+import com.company.hrms.astra.protocol.JcsCanonicalizer;
+import com.company.hrms.astra.protocol.Sha256;
 import com.company.hrms.astra.spi.tool.ToolMeta;
 import com.company.hrms.astra.store.db.mapper.ApprovalMapper;
 import com.company.hrms.astra.store.db.mapper.ExtensionCatalogMapper;
 import com.company.hrms.astra.store.db.mapper.McpMapper;
-import org.springframework.beans.factory.ObjectProvider;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
-/** 共享的只读 MCP 目录。每次读取当前开关和生效版本，不跨请求缓存审批资格。 */
+/** 可跨线程共享的场景目录。按请求读取生效快照，不缓存暴露、启停或审批资格。 */
 public final class DbMcpCatalog {
     public static final String MCP_ID = "astra.mcp";
+    private static final String DECLARATIVE = "DECLARATIVE";
+    private static final JsonMapper JSON = new JsonMapper();
     private final McpMapper mapper;
     private final ExtensionCatalogMapper extensions;
     private final ApprovalMapper approvals;
-    private final ObjectProvider<AstraPlugin> plugins;
+    private final String endpoint;
 
-    DbMcpCatalog(McpMapper mapper, ExtensionCatalogMapper extensions, ApprovalMapper approvals,
-                 ObjectProvider<AstraPlugin> plugins) {
+    DbMcpCatalog(McpMapper mapper, ExtensionCatalogMapper extensions, ApprovalMapper approvals, String endpoint) {
         this.mapper = mapper;
         this.extensions = extensions;
         this.approvals = approvals;
-        this.plugins = plugins;
+        this.endpoint = requireEndpoint(endpoint);
     }
 
-    public List<Entry> tools() {
-        var exposed = mapper.exposedNames();
-        var entries = new ArrayList<Entry>();
-        for (var plugin : plugins) {
-            boolean enabled = !Boolean.FALSE.equals(extensions.pluginEnabled(plugin.pluginId()));
-            for (var tool : plugin.tools()) {
-                entries.add(new Entry(tool.name(), plugin.pluginId(), plugin.version(), tool.meta(),
-                        enabled, exposed.contains(tool.name()), covered(tool.name(), tool.meta())));
-            }
+    /** 即使关闭 MCP 路由，管理目录仍会展示端点，两处必须使用同一固定路径规则。 */
+    public static String requireEndpoint(String endpoint) {
+        if (endpoint == null || !endpoint.matches("(/[a-zA-Z0-9_-]+)+") || endpoint.startsWith("/api/")) {
+            throw new IllegalArgumentException("MCP 端点必须为独立固定路径");
         }
-        for (var tool : mapper.published()) {
-            entries.add(new Entry(tool.name(), "DECLARATIVE", Integer.toString(tool.revision()), tool.meta(),
-                    tool.enabled(), exposed.contains(tool.name()), covered(tool.name(), tool.meta())));
-        }
-        return List.copyOf(entries);
+        return endpoint;
     }
 
-    private boolean covered(String name, ToolMeta meta) {
-        // 普通助手专属规则不能覆盖独立 MCP 会话，必须按实际路由身份匹配。
-        return meta.readOnly() || (meta.outward() && approvals.hasAgentFallback(MCP_ID, name));
+    public List<Scene> scenes() {
+        return mapper.scenes(null).stream().map(this::scene).toList();
     }
 
-    public List<String> uncoveredWrites() {
-        if (mapper.exposedNames().isEmpty()) {
-            return List.of();
-        }
-        var missing = new ArrayList<String>();
-        for (var tool : tools()) {
-            // 停用只暂停披露，保留授权。重新启用时在同一配置事务内重新检查兜底。
-            if (tool.exposed() && tool.enabled() && !tool.meta().readOnly() && !tool.covered()) {
-                missing.add(tool.toolName());
-            }
-        }
-        return missing;
+    public Optional<Scene> find(String agentId) {
+        return mapper.scenes(agentId).stream().findFirst().map(this::scene);
     }
 
-    /** 内置与声明式工具共用的不可变安全视图。 */
+    private Scene scene(McpMapper.SceneRow row) {
+        var tools = row.activeRevision() > 0 ? entries(row) : List.<Entry>of();
+        return new Scene(row.agentId(), row.name(), row.description() == null ? "" : row.description(),
+                row.allowedRoles(), row.activeRevision(), row.enabled(), row.exposed(),
+                tools.stream().allMatch(Entry::covered), endpoint + "/" + row.agentId(), tools);
+    }
+
+    private List<Entry> entries(McpMapper.SceneRow row) {
+        // 先校验整组快照，防止把其他场景的合法工具单独拼进当前版本。
+        var snapshots = row.snapshots();
+        if (snapshots == null || !snapshots.isArray()
+                || !Sha256.hex(JcsCanonicalizer.canonicalize(snapshots)).equals(row.fingerprint())) {
+            throw new AstraException(ErrorCode.E_LEDGER_INTEGRITY, "场景工具集摘要不一致");
+        }
+        var tools = new ArrayList<Entry>();
+        // 同一插件在本次目录读取中共用开关，不能据此放宽 Web 冻结绑定的审批要求。
+        var plugins = new HashMap<String, Boolean>();
+        for (var snapshot : snapshots) {
+            String name = snapshot.path("name").asText();
+            String source = snapshot.path("source").asText();
+            var meta = metadata(snapshot);
+            boolean covered = meta.readOnly() || meta.outward() && approvals.hasAgentFallback(row.agentId(), name);
+            boolean enabled = DECLARATIVE.equals(source) ? mapper.declarativeEnabled(name)
+                    : plugins.computeIfAbsent(source, this::pluginEnabled);
+            tools.add(new Entry(name, source, snapshot.path("rev").asText(), meta, enabled, covered, snapshot));
+        }
+        return List.copyOf(tools);
+    }
+
+    private static ToolMeta metadata(JsonNode snapshot) {
+        try {
+            return JSON.convertValue(snapshot.path("meta"), ToolMeta.class);
+        } catch (IllegalArgumentException cause) {
+            throw new AstraException(ErrorCode.E_LEDGER_INTEGRITY, "场景工具策略无效", Map.of(), cause);
+        }
+    }
+
+    private boolean pluginEnabled(String source) {
+        return !Boolean.FALSE.equals(extensions.pluginEnabled(source));
+    }
+
+    /** 场景准入与各工具的独立角色要求必须同时满足。 */
+    public record Scene(String agentId, String name, String description, List<String> allowedRoles, int activeRevision,
+                        boolean enabled, boolean exposed, boolean covered, String endpointPath, List<Entry> tools) {
+        public boolean visible(List<String> roles) {
+            return exposed && enabled && activeRevision > 0 && roles.stream().anyMatch(allowedRoles::contains);
+        }
+    }
+
+    /** 仅运行时使用完整快照，管理接口只序列化摘要。 */
     public record Entry(String toolName, String source, String revision, ToolMeta meta,
-                        boolean enabled, boolean exposed, boolean covered) {
-        public boolean available() {
-            return enabled && covered;
-        }
-
+                        boolean enabled, boolean covered, @JsonIgnore JsonNode snapshot) {
         public boolean visible(List<String> roles) {
             var required = meta.requiredRoles();
-            return exposed && available() && (required.isEmpty() || required.stream().anyMatch(roles::contains));
+            return enabled && covered && (required.isEmpty() || required.stream().anyMatch(roles::contains));
         }
     }
 }

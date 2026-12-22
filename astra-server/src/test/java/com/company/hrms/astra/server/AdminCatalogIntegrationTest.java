@@ -29,6 +29,23 @@ class AdminCatalogIntegrationTest {
             """;
 
     @Test
+    void rejectsSystemSceneIdsBeforeCreatingDrafts() throws Exception {
+        try (var resources = new Infrastructure(); var gateway = new MockOpenAiGateway();
+             var application = SpringApplication.run(AstraServerApplication.class, resources.arguments(gateway.url()))) {
+            var client = api(application);
+            String scene = """
+                    {"id":"%s","name":"场景标识测试","allowedRoles":["ADMIN"],"draft":%s}
+                    """;
+            for (String id : List.of("astra.mcp", "astra.default", "astra.future")) {
+                var error = client.post(AGENTS, ADMIN, scene.formatted(id, DRAFT), 400);
+                assertThat(error.path("code").asText()).isEqualTo("E_RELATION");
+                client.get(AGENTS + "/" + id, ADMIN, 404);
+            }
+            client.post(AGENTS, ADMIN, scene.formatted("astra-team.demo", DRAFT), 201);
+        }
+    }
+
+    @Test
     @Timeout(60)
     void agentDraftIsPrivateAndConcurrentEditsCannotOverwritePublishedVersions() throws Exception {
         try (var resources = new Infrastructure(); var gateway = new MockOpenAiGateway();

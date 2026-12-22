@@ -20,7 +20,6 @@ import static com.company.hrms.astra.store.db.DbMcpCatalog.MCP_ID;
 
 /** 单会话不可变的本地桥。只有首笔创建事务持有调用提议，冷恢复只允许收尾。 */
 public final class McpBridgeModelAdapter implements ModelAdapter {
-    private static final int INTERNAL_REVISION = 1;
     private static final int STEPS = 2;
     private final ModelToolCall proposal;
 
@@ -28,7 +27,7 @@ public final class McpBridgeModelAdapter implements ModelAdapter {
         this.proposal = proposal;
     }
 
-    public static RevisionPinResolver revisions(AgentRevision.Tool tool) {
+    public static RevisionPinResolver revisions(AgentRevision.Key key, AgentRevision.Tool tool) {
         var definition = tool.definition();
         var meta = definition.meta();
         if (meta.readOnly() || !meta.outward()) {
@@ -40,7 +39,7 @@ public final class McpBridgeModelAdapter implements ModelAdapter {
         var selected = new ToolDef(definition.schema(), eager, definition.handler());
         var binding = new AgentRevision.Tool(selected, tool.operation());
         var revisions = new RevisionPinResolver();
-        revisions.publish(new AgentRevision(new AgentRevision.Key(MCP_ID, INTERNAL_REVISION),
+        revisions.publish(new AgentRevision(key,
                 new AgentRevision.Model(MCP_ID, false, STEPS), "仅处理本次受控工具申请。",
                 new AgentRevision.Catalog(List.of(binding), List.of(), List.of())));
         return revisions;

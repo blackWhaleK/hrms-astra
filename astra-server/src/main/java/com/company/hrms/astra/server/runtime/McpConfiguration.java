@@ -43,7 +43,7 @@ class McpConfiguration {
             var servlet = request.servletRequest();
             var identity = RlzyIdentityFilter.requireIdentity(servlet);
             String traceId = (String) servlet.getAttribute(RlzyIdentityFilter.TRACE_ID);
-            return new McpCaller(identity.actor(), identity.scope(), traceId);
+            return new McpCaller(request.pathVariable("agentId"), identity.actor(), identity.scope(), traceId);
         });
     }
 }

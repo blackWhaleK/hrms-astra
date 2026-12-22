@@ -35,8 +35,8 @@ class RetentionJobIntegrationTest {
                         """).update();
 
                 jdbc.sql("""
-                        INSERT INTO mcp_call_audits (trace_id, rlzy_id, tool_name, read_only, outcome, created_at)
-                        VALUES ('test', 'RL000001', 'hr_my_profile', TRUE, 'SUCCESS', NOW() - INTERVAL '40 days')
+                        INSERT INTO mcp_call_audits (trace_id, agent_id, rlzy_id, tool_name, read_only, outcome, created_at)
+                        VALUES ('test', 'hr-self-service', 'RL000001', 'hr_my_profile', TRUE, 'SUCCESS', NOW() - INTERVAL '40 days')
                         """).update();
                 var rival = new RetentionLockProvider(application.getBean(RetentionMapper.class), "rival");
                 var job = application.getBean(RetentionJob.class);

@@ -32,11 +32,8 @@ public final class DbApprovalStore implements ApprovalRouter {
     private final TransactionTemplate transactions;
     private final DbNotifications notifications;
 
-    private final DbMcpCatalog mcp;
-
     public DbApprovalStore(ApprovalMapper mapper, PlatformTransactionManager manager,
-                           DbNotifications notifications, DbMcpCatalog mcp) {
-        this.mcp = mcp;
+                           DbNotifications notifications) {
         this.mapper = mapper;
         this.notifications = notifications;
         transactions = new TransactionTemplate(manager);
@@ -205,6 +202,7 @@ public final class DbApprovalStore implements ApprovalRouter {
 
     private void validateCoverage() {
         var gaps = new LinkedHashSet<CoverageGap>();
+        // 底层停用会暂停 MCP 披露，但 Web 对话仍可使用生效修订的冻结绑定，必须保留场景兜底。
         for (var agent : mapper.agentBindings()) {
             for (var tool : agent.spec()) {
                 String name = tool.path("name").asText();
@@ -218,9 +216,21 @@ public final class DbApprovalStore implements ApprovalRouter {
                 gaps.add(new CoverageGap(tool.id(), null));
             }
         }
-        for (String name : mcp.uncoveredWrites()) {
-            gaps.add(new CoverageGap(name, DbMcpCatalog.MCP_ID));
+        requireCoverage(gaps);
+    }
+
+    /** 开启场景时在配置锁内检查全部绑定，包含暂时停用的写工具。 */
+    public void requireExposureCoverage(DbMcpCatalog.Scene scene) {
+        var gaps = new LinkedHashSet<CoverageGap>();
+        for (var tool : scene.tools()) {
+            if (!tool.covered()) {
+                gaps.add(new CoverageGap(tool.toolName(), scene.agentId()));
+            }
         }
+        requireCoverage(gaps);
+    }
+
+    private static void requireCoverage(Set<CoverageGap> gaps) {
         if (!gaps.isEmpty()) {
             throw new AstraException(ErrorCode.E_RELATION, "外部写工具缺少审批兜底规则 " + gaps,
                     Map.of(COVERAGE_DETAIL, List.copyOf(gaps)));

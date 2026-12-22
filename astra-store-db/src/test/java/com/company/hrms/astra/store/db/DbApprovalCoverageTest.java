@@ -10,6 +10,7 @@ import com.company.hrms.astra.store.db.approval.ApprovalGroup;
 import com.company.hrms.astra.store.db.approval.ApprovalRule;
 import com.company.hrms.astra.store.db.approval.DbApprovalStore;
 import com.company.hrms.astra.store.db.approval.DbApprovalStore.CoverageGap;
+import com.company.hrms.astra.store.db.mapper.McpMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
@@ -104,6 +105,34 @@ class DbApprovalCoverageTest {
     }
 
     @Test
+    void validatesExposedSceneOnPublicationAndReactivationUnderTheConfigurationLock() {
+        try (var database = new DbTestDatabase(); var context = database.startStoreContext()) {
+            var catalog = context.getBean(DbExtensionCatalog.class);
+            var approvals = context.getBean(DbApprovalStore.class);
+            var mapper = context.getBean(McpMapper.class);
+            var gap = new CoverageGap("hr_leave_apply", AGENT);
+            addGroup(approvals, GROUP);
+            catalog.publishAgent(agent(AGENT), spec(null), PUBLICATION);
+            catalog.inApprovalConfigurationTransaction(() -> {
+                mapper.insertExposure(new McpMapper.Exposure(AGENT, true, ADMIN));
+                return null;
+            });
+            var write = spec(gap.toolName());
+            assertGap(() -> catalog.publishAgent(agent(AGENT), write, PUBLICATION), gap);
+            assertThat(catalog.activeAgent(AGENT).orElseThrow().revision()).isOne();
+            var fallback = rule("scene", AGENT, gap.toolName(), null, GROUP);
+            approvals.saveRule(fallback, ADMIN, true);
+            catalog.publishAgent(agent(AGENT), write, PUBLICATION);
+            assertGap(() -> approvals.deleteGroup(GROUP, ADMIN), gap);
+            assertGap(() -> approvals.deleteRule("scene", ADMIN), gap);
+            catalog.setAgentEnabled(AGENT, false, ADMIN);
+            approvals.deleteRule("scene", ADMIN);
+            assertGap(() -> catalog.setAgentEnabled(AGENT, true, ADMIN), gap);
+            assertThat(mapper.scenes(AGENT).get(0).exposed()).isTrue();
+        }
+    }
+
+    @Test
     void serializesConcurrentChangesThatWouldTogetherRemoveTheLastFallback() {
         try (var database = new DbTestDatabase(); var first = database.startStoreContext(); var second = database.startStoreContext()) {
             var approvals = first.getBean(DbApprovalStore.class);
@@ -182,7 +211,8 @@ class DbApprovalCoverageTest {
     private static AgentSpec spec(String name) {
         var snapshots = JSON.arrayNode();
         if (name != null) {
-            snapshots.addObject().put("name", name).set("meta", metadata(false));
+            String source = TOOL.equals(name) ? "DECLARATIVE" : "hrms.attendance";
+            snapshots.addObject().put("name", name).put("source", source).set("meta", metadata(false));
         }
         return new AgentSpec(new ModelSettings("test", null, null, 8, 32_000, 32_000, false),
                 "test", HASH, JSON.arrayNode(), snapshots, HASH);
