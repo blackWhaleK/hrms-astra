@@ -9,7 +9,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** 声明式视图的无状态边界。只返回经过结构和资源检查的快照，不接受脚本或 HTML。 */
+/** 声明式视图的无状态边界。只返回经过结构和资源检查的快照，图表不接受脚本或 HTML。 */
 public final class ViewValidator {
     private static final int MAX_DEPTH = 12;
     private static final int MAX_ROWS = 500;
@@ -30,14 +30,16 @@ public final class ViewValidator {
             "emphasis","focus","scale","startAngle","endAngle","children","silent","selectedMode","coordinateSystem",
             "renderMode","confine");
     private static final Pattern UNSAFE = Pattern.compile(
-            "(?i)[<>]|(?:https?|image|javascript|data|file|ftp|blob)\\s*:|//|\\bfunction\\s*\\(|=>|url\\s*\\(");
+            "(?i)<[a-z!/]|\\\\|(?:https?|image|javascript|data|file|ftp|blob)\\s*:|//|function\\s*\\(|=>|url\\s*\\(");
 
     public ObjectNode validate(JsonNode input) {
         require(input.isObject() && text(input.path("title")) && input.path("spec").isObject());
         var view = (ObjectNode) input.deepCopy();
-        checkStrings(view, 0);
+        // 指标和表格仅作文本插值，图表还会进入 ECharts 配置解释器。
+        var type = view.path("viewType").asText();
+        checkStrings(view, 0, "chart".equals(type) || "raw_echarts".equals(type));
         var spec = (ObjectNode) view.get("spec");
-        switch (view.path("viewType").asText()) {
+        switch (type) {
             case "chart" -> chart(spec);
             case "metrics" -> metrics(spec);
             case "table" -> table(spec);
@@ -59,12 +61,12 @@ public final class ViewValidator {
         return view;
     }
 
-    private static void checkStrings(JsonNode node, int depth) {
+    private static void checkStrings(JsonNode node, int depth, boolean chart) {
         require(depth <= MAX_DEPTH);
-        if (node.isTextual()) {
+        if (chart && node.isTextual()) {
             require(!UNSAFE.matcher(node.textValue()).find());
         }
-        node.forEach(child -> checkStrings(child, depth + 1));
+        node.forEach(child -> checkStrings(child, depth + 1, chart));
     }
 
     private static void rawOptions(JsonNode node, boolean root) {

@@ -76,6 +76,25 @@ class WorkspaceCommonTest {
         }
     }
 
+    @Test
+    void allowsComparisonsAndKeepsChartResourcesInert() throws Exception {
+        view("table", """
+                {"columns":["a<b"],"rows":[["x => y"],["同比 > 10%"]]}""");
+        view("metrics", """
+                {"items":[{"label":"a<b","value":"x => y"},{"label":">5年","value":"<3年"}]}""");
+        var chart = """
+                {"type":"bar","categories":["<3年",">5年"],"series":[{"name":"同比 > 10%","data":[1,2]}]}""";
+        var raw = """
+                {"series":[{"type":"bar","name":"<3年","data":[1,2]}]}""";
+        view("chart", chart);
+        view("raw_echarts", raw);
+        for (var invalid : List.of("IMAGE:", "Http:", "https:", "javascript :", "data:", "file:", "blob:",
+                "//", "url (", "function(", "x => x", "<B>", "</a>", "<!--")) {
+            assertThatThrownBy(() -> view("chart", chart.replace("<3年", invalid))).isInstanceOf(AstraException.class);
+            assertThatThrownBy(() -> view("raw_echarts", raw.replace("<3年", invalid))).isInstanceOf(AstraException.class);
+        }
+    }
+
     private JsonNode view(String mode, String spec) throws Exception {
         return run("ui_render", "{\"viewType\":\"" + mode + "\",\"title\":\"标题\",\"spec\":" + spec + "}");
     }

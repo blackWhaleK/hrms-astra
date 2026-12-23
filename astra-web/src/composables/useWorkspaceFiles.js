@@ -1,6 +1,8 @@
+import { downloadBlob } from '../download.js'
 import { onBeforeUnmount, reactive, watch } from 'vue'
 import { ApiError, createApi } from '../api.js'
 
+export const MAX_ATTACHMENTS = 20
 export const workspaceKey = Symbol('workspace')
 export const fileName = path => path.split('/').at(-1)
 
@@ -38,16 +40,18 @@ export function uploadFile(rlzyId, file, progress, signal) {
 }
 
 function initial() {
-  return { open: false, directory: '', listing: null, path: '', page: null, history: [], busy: false, error: '' }
+  return { picking: false, selected: [], open: false, directory: '', listing: null, path: '', page: null, history: [], busy: false, error: '' }
 }
 
 export function useWorkspaceFiles(profile) {
   const state = reactive(initial())
+  let accept
   let pending
   let api
 
   function close() {
     pending?.abort()
+    accept = undefined
     Object.assign(state, initial())
   }
 
@@ -79,6 +83,19 @@ export function useWorkspaceFiles(profile) {
       listing => { state.listing = listing })
   }
 
+  function pick(selected, callback) {
+    state.selected = selected.map(file => file.path)
+    state.picking = true
+    accept = callback
+    return browse()
+  }
+
+  function choose(item) {
+    if (!state.picking || item.kind !== 'file' || state.selected.includes(item.path)) return
+    accept({ path: item.path, fileName: fileName(item.path) })
+    close()
+  }
+
   function preview(path, sheet = '', offsets = []) {
     const offset = offsets.at(-1) ?? 1
     const query = new URLSearchParams({ path, offset, limit: /\.pdf$/i.test(path) ? 1 : 100 })
@@ -107,11 +124,7 @@ export function useWorkspaceFiles(profile) {
     try {
       const blob = await api('/files/content?' + new URLSearchParams({ path }), { binary: true })
       if (!owner || profile.value !== owner) return
-      const link = document.createElement('a')
-      link.href = URL.createObjectURL(blob)
-      link.download = fileName(path)
-      link.click()
-      setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+      downloadBlob(blob, fileName(path))
     } catch {
       if (profile.value === owner) {
         state.open = true
@@ -120,5 +133,5 @@ export function useWorkspaceFiles(profile) {
     }
   }
 
-  return { state, close, browse, preview, flip, download, remove }
+  return { state, close, browse, pick, choose, preview, flip, download, remove }
 }

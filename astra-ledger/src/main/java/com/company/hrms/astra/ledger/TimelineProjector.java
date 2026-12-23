@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -31,6 +33,7 @@ public final class TimelineProjector {
         var entries = new ArrayList<Timeline.Entry>();
         var revisions = new ArrayList<Timeline.RevisionChange>();
         var toolNames = new HashMap<String, String>();
+        var timing = new TurnTiming();
         for (StoredEvent row : verified.events()) {
             var event = row.event();
             var position = new Timeline.Position(event.seq(), event.at());
@@ -49,7 +52,8 @@ public final class TimelineProjector {
                 entries.add(new Timeline.SecureCard(position));
                 continue;
             }
-            addVisible(verified.state(), entries, new RowView(position, event), toolNames);
+            timing.observe(event);
+            addVisible(verified.state(), entries, new RowView(position, event, timing), toolNames);
         }
         return new Timeline(sessionKey, entries, verified.head().seq(), runState(verified.state()), revisions);
     }
@@ -82,7 +86,9 @@ public final class TimelineProjector {
             case USER_MESSAGE, ASSISTANT_MESSAGE -> {
                 Timeline.Role role = USER_MESSAGE.equals(event.type()) ? Timeline.Role.USER : Timeline.Role.ASSISTANT;
                 if (data.path("text").isTextual()) {
-                    entries.add(new Timeline.Message(position, role, data.path("text").textValue()));
+                    boolean assistant = role == Timeline.Role.ASSISTANT;
+                    entries.add(new Timeline.Message(position, role, data.path("text").textValue(),
+                            assistant ? row.timing().model : null, assistant ? row.timing().elapsed(event.at()) : null));
                 }
             }
             case TOOL_CALL -> {
@@ -106,7 +112,8 @@ public final class TimelineProjector {
                     var decision = state.decisions().get(event.registerKey());
                     if (decision.request().kind() == DecisionSnapshot.Kind.USER_QUESTION) {
                         entries.add(new Timeline.QuestionCard(position, event.registerKey(), decision.status(),
-                                decision.revision(), decision.request().argsPreview().path("questions")));
+                                decision.revision(), decision.request().argsPreview().path("questions"),
+                                decision.answer() == null ? null : decision.answer().response()));
                         return;
                     }
                     entries.add(new Timeline.ApprovalCard(position, decision.request().decisionId(),
@@ -180,6 +187,41 @@ public final class TimelineProjector {
         return new Timeline.ToolProgress(position, id, toolName, status, summary, PolicyCitations.project(toolName, summary));
     }
 
-    private record RowView(Timeline.Position position, Event event) {
+    // 每次投影独享。挂起与恢复沿用同一回合号，只累计实际执行区间，不计人工等待。
+    private static final class TurnTiming {
+        private int turn;
+        private Instant start;
+        private long previousMs;
+        private String model;
+
+        void observe(Event event) {
+            switch (event.type()) {
+                case TURN_START -> {
+                    var data = event.data();
+                    int number = data.path("turn").asInt();
+                    if (number != turn) {
+                        previousMs = 0;
+                        turn = number;
+                    }
+                    model = data.path("model").textValue();
+                    start = event.at();
+                }
+                case REQUEST_HEADER -> model = event.data().path("model").asText(model);
+                case TURN_END -> {
+                    if (start != null) {
+                        previousMs = elapsed(event.at());
+                        start = null;
+                    }
+                }
+                default -> { }
+            }
+        }
+
+        Long elapsed(Instant at) {
+            return start == null ? null : previousMs + Math.max(0, Duration.between(start, at).toMillis());
+        }
+    }
+
+    private record RowView(Timeline.Position position, Event event, TurnTiming timing) {
     }
 }

@@ -5,6 +5,8 @@ import { uploadFile } from '../composables/useWorkspaceFiles.js'
 const props = defineProps({
   rlzyId: { type: String, required: true },
   disabled: Boolean,
+  headless: Boolean,
+  remaining: Number,
   label: { type: String, default: '添加附件' },
 })
 const emit = defineEmits(['uploaded', 'busy'])
@@ -14,10 +16,17 @@ const error = ref('')
 const lifetime = new AbortController()
 onBeforeUnmount(() => lifetime.abort())
 
+defineExpose({ open: () => input.value.click() })
+
 async function select() {
+  if (props.disabled || status.value) return
   const files = Array.from(input.value.files)
   input.value.value = ''
   error.value = ''
+  if (files.length > props.remaining) {
+    error.value = '还可添加 ' + props.remaining + ' 个附件，请重新选择。'
+    return
+  }
   emit('busy', true)
   for (const [index, file] of files.entries()) {
     const progress = percent => { status.value = '上传 ' + (index + 1) + '/' + files.length + ' · ' + percent + '%' }
@@ -39,7 +48,7 @@ async function select() {
 <template>
   <div class="file-upload inline-controls">
     <input ref="input" type="file" multiple hidden accept=".txt,.md,.csv,.json,.xlsx,.docx,.pdf" @change="select">
-    <button type="button" class="secondary-button" :disabled="disabled || !!status" @click="input.click()">
+    <button v-if="!headless" type="button" class="secondary-button" :disabled="disabled || !!status" @click="input.click()">
       <span aria-hidden="true">＋</span> {{ label }}
     </button>
     <small v-if="status" role="status">{{ status }}</small>

@@ -5,7 +5,7 @@ import { timelineRows } from '../timelineRows.js'
 import QuestionCard from './QuestionCard.vue'
 import FileArtifact from './FileArtifact.vue'
 import UiView from './UiView.vue'
-import MarkdownText from './MarkdownText.vue'
+import ChatMessage from './ChatMessage.vue'
 import PolicyDrawer from './PolicyDrawer.vue'
 import SecurePayslip from './SecurePayslip.vue'
 
@@ -55,11 +55,7 @@ watch([rows, viewport, () => props.decisionId], () => {
   <div ref="viewport" class="chat-timeline" aria-label="对话时间轴" @scroll.passive="trackScroll">
     <p v-if="!rows.length" class="section-note timeline-empty">发送一条消息开始对话。</p>
     <template v-for="row in rows" :key="row.kind + '-' + row.position.seq">
-      <article v-if="row.kind === 'message'" class="chat-message" :data-role="row.role">
-        <h3>{{ row.role === 'USER' ? '你' : '助手' }}</h3>
-        <MarkdownText v-if="row.role === 'ASSISTANT'" :text="row.text" />
-        <p v-else class="plain-text">{{ row.text }}</p>
-      </article>
+      <ChatMessage v-if="row.kind === 'message'" :message="row" />
       <p v-else-if="row.kind === 'modelNotice'" class="revision-notice" role="status">{{ row.text }}</p>
       <p v-else-if="row.kind === 'revisionChange'" class="revision-notice">
         已自动切换至场景配置 v{{ row.toRevision }}

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { chartOptions } from '../chartOptions.js'
+import { downloadBlob } from '../download.js'
 import ViewTable from './ViewTable.vue'
 
 const props = defineProps({ view: { type: Object, required: true } })
@@ -8,6 +9,7 @@ const isChart = computed(() => ['chart', 'raw_echarts'].includes(props.view.view
 const canvas = ref(null)
 const ready = ref(false)
 const failed = ref(false)
+const downloadError = ref(false)
 let chart
 let observer
 
@@ -32,10 +34,14 @@ onBeforeUnmount(() => {
 })
 
 function download() {
-  const link = document.createElement('a')
-  link.download = props.view.title + '.png'
-  link.href = chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#fff' })
-  link.click()
+  downloadError.value = false
+  try {
+    const url = chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#fff' })
+    const bytes = Uint8Array.from(atob(url.split(',')[1]), char => char.charCodeAt(0))
+    downloadBlob(new Blob([bytes], { type: 'image/png' }), props.view.title + '.png')
+  } catch {
+    downloadError.value = true
+  }
 }
 
 function trend(item) {
@@ -54,6 +60,7 @@ function trend(item) {
       <button v-if="isChart" type="button" class="secondary-button" :disabled="!ready" @click="download">下载 PNG</button>
     </header>
     <p v-if="view.subtitle" class="section-note">{{ view.subtitle }}</p>
+    <p v-if="downloadError" role="alert" class="form-error">图表导出失败，请重试。</p>
     <p v-if="failed" role="alert" class="form-error">无法安全显示此图表。</p>
     <div v-else-if="isChart" ref="canvas" class="chart-canvas" role="img" :aria-label="view.title"></div>
     <ViewTable v-else-if="view.viewType === 'table'" :spec="view.spec" />

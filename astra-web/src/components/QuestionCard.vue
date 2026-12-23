@@ -19,6 +19,11 @@ const answers = computed(() => props.card.questions.map((question, index) => {
 const complete = computed(() => answers.value.every(item =>
   item.customText !== '' && (item.selected.length || item.customText)))
 
+function summary(id) {
+  const reply = props.card.response?.answers?.find(item => item.id === id)
+  return [...(reply?.selected ?? []), reply?.customText].filter(Boolean).join('、')
+}
+
 function choose(index, option, checked) {
   const choice = choices.value[index]
   if (!props.card.questions[index].multiSelect) choice.indices = [option]
@@ -67,6 +72,12 @@ async function submit(skip) {
       </div>
       <p v-if="error" role="alert" class="form-error">{{ error }}</p>
     </form>
-    <p v-else v-for="question in card.questions" :key="question.id">{{ question.question }}</p>
+    <template v-else>
+      <p v-for="question in card.questions" :key="question.id">
+        {{ question.question }}
+        <strong v-if="summary(question.id)">{{ summary(question.id) }}</strong>
+      </p>
+      <p v-if="card.response?.freeText" class="plain-text">{{ card.response.freeText }}</p>
+    </template>
   </article>
 </template>

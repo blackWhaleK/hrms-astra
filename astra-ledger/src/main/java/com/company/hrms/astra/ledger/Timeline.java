@@ -50,8 +50,8 @@ public record Timeline(String sessionKey, List<Entry> entries, long headSeq, Run
     public record ModelNotice(Position position, String text) implements Entry {
     }
 
-    /** 用户或助手的可见正文。 */
-    public record Message(Position position, Role role, String text) implements Entry {
+    /** 用户或助手的可见正文。助手可附带当轮实际模型与截至回复的活跃时长。 */
+    public record Message(Position position, Role role, String text, String model, Long elapsedMs) implements Entry {
     }
 
     /** 对话气泡的可见发送者。 */
@@ -99,9 +99,15 @@ public record Timeline(String sessionKey, List<Entry> entries, long headSeq, Run
 
     /** 由冻结问题和最新决策状态组成的本人澄清卡。 */
     public record QuestionCard(Position position, String decisionId, DecisionSnapshot.Status status,
-                               int revision, JsonNode questions) implements Entry {
+                               int revision, JsonNode questions, JsonNode response) implements Entry {
         public QuestionCard {
             questions = questions.deepCopy();
+            response = response == null ? null : response.deepCopy();
+        }
+
+        @Override
+        public JsonNode response() {
+            return response == null ? null : response.deepCopy();
         }
 
         @Override

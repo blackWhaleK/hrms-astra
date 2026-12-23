@@ -89,7 +89,10 @@ class WorkspaceQuestionIntegrationTest {
                 """.formatted(UUID.randomUUID());
         client.post(path + "/messages", EMPLOYEE, body.replace("uploads/memo.txt", "../other.txt"), 403);
         client.post(path + "/messages", EMPLOYEE, body.replace("memo.txt", "missing.txt"), 400);
-        client.post(path + "/messages", EMPLOYEE, body, 202);
+        String extra = "\"uploads/memo.txt\",";
+        var rejected = client.post(path + "/messages", EMPLOYEE, body.replace("[", "[" + extra.repeat(20)), 400);
+        assertThat(rejected.path("code").asText()).isEqualTo("E_RELATION");
+        client.post(path + "/messages", EMPLOYEE, body.replace("[", "[" + extra.repeat(19)), 202);
         var parked = await(client, path, "PARKED");
         var sessions = app.getBean(SessionMapper.class);
         assertThat(sessions.runnableByKey(key)).isEmpty();
@@ -116,7 +119,20 @@ class WorkspaceQuestionIntegrationTest {
         }
         var committed = client.post(url, EMPLOYEE, answer, 200);
         assertThat(committed.get("revision").asInt()).isEqualTo(2);
-        assertThat(await(client, path, "IDLE").toString()).contains("确认完成");
+        var completed = await(client, path, "IDLE");
+        var card = completed.findParent("questions");
+        assertThat(card.path("status").asText()).isEqualTo(answer.equals(SKIP) ? "REJECTED" : "CONSUMED");
+        if (answer.equals(SKIP)) {
+            assertThat(card.hasNonNull("response")).isFalse();
+        } else if (answer.contains("freeText")) {
+            assertThat(card.at("/response/freeText").asText()).isEqualTo("生成周报");
+        } else {
+            assertThat(card.at("/response/answers/0/selected/0").asText()).isEqualTo("Excel");
+        }
+        var reply = completed.get("entries").get(completed.get("entries").size() - 1);
+        assertThat(reply.path("text").asText()).isEqualTo("确认完成");
+        assertThat(reply.path("model").asText()).isNotBlank();
+        assertThat(reply.path("elapsedMs").asLong(-1)).isNotNegative();
         assertThat(sessions.summary(key).orElseThrow().lastAgentRevision()).isEqualTo(1);
         client.post(url, EMPLOYEE, answer, 409);
         var db = JdbcClient.create(app.getBean(DataSource.class));

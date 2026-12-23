@@ -8,7 +8,7 @@ const fields = new Set(('name type text subtext left top right bottom width heig
   'boundaryGap xAxisIndex yAxisIndex indicator shape inRange calculable pieces dimension range categories ' +
   'sort gap minSize maxSize emphasis focus scale startAngle endAngle children silent selectedMode coordinateSystem').split(' '))
 const seriesTypes = new Set(('bar line pie radar scatter effectScatter funnel heatmap gauge boxplot candlestick treemap sunburst').split(' '))
-const unsafe = /[<>\\]|(?:https?|image|javascript|data|file|ftp|blob)\s*:|\/\/|\bfunction\s*\(|=>|url\s*\(/i
+const unsafe = /<[a-z!\/]|\\|(?:https?|image|javascript|data|file|ftp|blob)\s*:|\/\/|function\s*\(|=>|url\s*\(/i
 const MAX_DEPTH = 12
 
 function clean(value, depth = 0) {
@@ -61,7 +61,10 @@ function structured({ type, categories, series }) {
   }
 }
 
-export function chartOptions({ viewType, spec }) {
+export function chartOptions({ viewType, spec, title, subtitle }) {
+  if ([title, subtitle].some(value => typeof value === 'string' && unsafe.test(value))) {
+    throw new Error('图表标题含不支持的数据')
+  }
   const source = viewType === 'chart' ? structured(spec) : spec.option ?? spec
   const option = clean(source)
   if (!Array.isArray(option.series) || !option.series.length || option.series.length > 20 ||

@@ -2,10 +2,18 @@
 import { computed, inject, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { modelProviderKey } from '../composables/useModelProvider.js'
 import { newCommandId } from '../commandId.js'
+import { MAX_ATTACHMENTS, workspaceKey } from '../composables/useWorkspaceFiles.js'
+import { sceneIcon } from '../scenes.js'
+import AstraIcon from './AstraIcon.vue'
+import ModelSwitcher from './ModelSwitcher.vue'
 import FileUpload from './FileUpload.vue'
 import { messageKinds } from '../conversation.js'
 
 const props = defineProps({
+  agents: { type: Array, default: () => [] },
+  sceneId: String,
+  sceneName: String,
+  lockedScene: Boolean,
   question: Object,
   busy: Boolean,
   answer: Function,
@@ -13,8 +21,13 @@ const props = defineProps({
   runState: { type: String, required: true },
   clientId: { type: String, required: true },
   send: { type: Function, required: true },
-  cancel: { type: Function, required: true },
+  cancel: Function,
 })
+const emit = defineEmits(['scene'])
+const workspace = inject(workspaceKey)
+const menu = ref(false)
+const editor = ref()
+const upload = ref()
 const { withProvider } = inject(modelProviderKey)
 const labels = {
   PROMPT: '发送',
@@ -43,7 +56,53 @@ const canSend = computed(() => {
   return !!pending.value || !!selectedKind.value && (!!draft.value.trim() || attachments.value.length > 0)
 })
 const selectedKind = computed(() => kinds.value.includes(kind.value) ? kind.value : kinds.value[0])
+const attachDisabled = computed(() => locked.value || !!pending.value || !!props.question || uploading.value)
+const remaining = computed(() => MAX_ATTACHMENTS - attachments.value.length)
+const sendLabel = computed(() => {
+  if (sending.value) return '正在提交…'
+  if (props.question) return '发送回答'
+  return pending.value ? '重试发送' : labels[selectedKind.value]
+})
 let disposed = false
+
+function changeScene(event) {
+  const agent = props.agents.find(item => item.agentId === event.target.value)
+  // 原会话拒绝切换或用户取消时，原生选择框仍须展示锁定场景。
+  event.target.value = props.sceneId
+  if (agent) emit('scene', agent)
+}
+
+function attach(file) {
+  if (disposed || !remaining.value || attachments.value.some(item => item.path === file.path)) return
+  attachments.value.push(file)
+}
+
+function toggleMenu(event) {
+  // Safari 鼠标点击按钮时不一定聚焦，主动聚焦后点击外部也能触发关闭。
+  event.currentTarget.focus()
+  menu.value = !menu.value
+}
+
+function chooseSource(local) {
+  menu.value = false
+  if (local) upload.value.open()
+  else workspace.pick(attachments.value, attach)
+}
+
+function keydown(event) {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return
+  event.preventDefault()
+  return sendMessage()
+}
+
+function suggest(text) {
+  if (locked.value || pending.value) return
+  draft.value = text
+  editor.value.focus()
+}
+defineExpose({ suggest })
+
+watch(attachDisabled, disabled => { if (disabled) menu.value = false })
 
 watch(() => props.runState, () => { kind.value = '' })
 
@@ -119,6 +178,7 @@ async function cancelTurn() {
 
 onBeforeUnmount(() => {
   disposed = true
+  if (workspace.state.picking) workspace.close()
   draft.value = ''
   pending.value = null
 })
@@ -126,41 +186,57 @@ onBeforeUnmount(() => {
 
 <template>
   <form class="composer" @submit.prevent="sendMessage">
-    <div v-if="attachments.length" class="inline-controls">
-      <span v-for="(file, i) in attachments" :key="file.path" class="attachment">
-        {{ file.fileName }}
+    <div v-if="attachments.length" class="chips">
+      <span v-for="(file, i) in attachments" :key="file.path" class="attachment" :title="file.path">
+        <AstraIcon name="file" :size="15" /><span class="truncate">{{ file.fileName }}</span>
         <button type="button" :disabled="locked || !!pending" :aria-label="'移除 ' + file.fileName" @click="attachments.splice(i, 1)">×</button>
       </span>
       <small v-if="question">附件保留至下一条消息</small>
     </div>
-    <label class="sr-only" for="chat-message">输入消息</label>
-    <textarea
-      id="chat-message"
-      v-model="draft"
-      rows="3"
-      :placeholder="question ? '直接输入回答，或在上方卡片选择' : '输入要咨询的人事问题'"
-      :disabled="locked || (!!pending && !question) || (!question && !kinds.length)"
-    ></textarea>
-    <div class="composer-actions">
-      <FileUpload :rlzy-id="rlzyId" :disabled="locked || !!pending || !!question"
-                  @busy="uploading = $event" @uploaded="attachments.push($event)" />
-      <label v-if="kinds.length > 1 && !pending">
-        <span class="sr-only">运行中发送方式</span>
-        <select :value="selectedKind" @change="kind = $event.target.value">
-          <option v-for="option in kinds" :key="option" :value="option">{{ labels[option] }}</option>
-        </select>
-      </label>
+    <textarea ref="editor" v-model="draft" rows="2" aria-label="输入消息" @keydown="keydown"
+              :placeholder="question ? '直接输入回答，或在上方卡片选择' : '描述你想完成的事，或点击 ＋ 添加附件'"
+              :disabled="locked || (!!pending && !question) || (!question && !kinds.length)"></textarea>
+    <FileUpload ref="upload" headless :remaining="remaining" :rlzy-id="rlzyId" :disabled="attachDisabled"
+                @busy="uploading = $event" @uploaded="attach" />
+    <div v-if="runState !== 'IDLE'" class="inline-controls">
+      <select v-if="kinds.length > 1 && !pending" aria-label="运行中发送方式" :value="selectedKind" @change="kind = $event.target.value">
+        <option v-for="option in kinds" :key="option" :value="option">{{ labels[option] }}</option>
+      </select>
       <span v-if="question" class="section-note">发送即回答当前问题</span>
       <span v-else-if="runState === 'PARKED' && !busy" class="section-note">审批结束后继续处理排队消息</span>
       <button v-if="runState === 'RUNNING'" type="button" class="secondary-button" :disabled="cancelling" @click="cancelTurn">
         取消回合
       </button>
-      <button class="primary-button" :disabled="!canSend">
-        <template v-if="sending">正在提交…</template>
-        <template v-else-if="question">发送回答</template>
-        <template v-else>{{ pending ? '重试发送' : labels[selectedKind] }}</template>
+    </div>
+    <div class="composer-actions">
+      <div class="attach-source" @keydown.esc="menu = false" @focusout="!$event.currentTarget.contains($event.relatedTarget) && (menu = false)">
+        <button class="icon-button add" type="button" aria-label="添加附件" :aria-expanded="menu"
+                :disabled="attachDisabled || !remaining" @click="toggleMenu"><AstraIcon name="plus" /></button>
+        <div v-if="menu" class="attachment-menu" @mousedown.prevent>
+          <button type="button" @click="chooseSource(true)">
+            <AstraIcon name="upload" /><span>从本机上传<small>支持多选，单个文件限 20 MB</small></span>
+          </button>
+          <button type="button" @click="chooseSource(false)">
+            <AstraIcon name="folder" /><span>从我的文件选择<small>引用工作区已有文件</small></span>
+          </button>
+        </div>
+      </div>
+      <label class="select-pill scene-switcher" :title="lockedScene ? '当前场景已锁定，切换需开启新对话' : '选择场景'">
+        <AstraIcon :name="lockedScene ? 'lock' : sceneIcon(sceneId)" :size="15" />
+        <span class="truncate">{{ sceneName || sceneId }}</span><AstraIcon name="down" :size="14" />
+        <select :aria-label="lockedScene ? '场景已锁定，选择其他场景将开启新对话' : '选择场景'"
+                :disabled="locked || !!pending" :value="sceneId" @change="changeScene">
+          <option v-if="lockedScene && !sceneName" :value="sceneId">{{ sceneId }}</option>
+          <option v-for="agent in agents" :key="agent.agentId" :value="agent.agentId">{{ agent.name }}</option>
+        </select>
+      </label>
+      <span class="grow"></span>
+      <ModelSwitcher />
+      <button type="submit" class="send" :aria-label="sendLabel" :title="sendLabel" :disabled="!canSend">
+        <AstraIcon name="up" /><span class="sr-only">{{ sendLabel }}</span>
       </button>
     </div>
+    <small v-if="!remaining" class="section-note">已达 {{ MAX_ATTACHMENTS }} 个附件上限</small>
     <p v-if="feedback" class="section-note" role="status">{{ feedback }}</p>
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
   </form>

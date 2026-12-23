@@ -42,6 +42,7 @@ import java.util.Objects;
 @RestController
 @RequestMapping("/api/v1/sessions/{id}")
 public final class ConversationController {
+    private static final int MAX_ATTACHMENTS = 20;
     private final SessionViews views;
     private final SessionRuntimeFactory runtimes;
     private final SessionRunner runner;
@@ -80,6 +81,8 @@ public final class ConversationController {
         if (body.attachments() == null || body.attachments().isEmpty()) {
             return body.text();
         }
+        // 先限制单条消息的路径数量，避免批量探测占用共享盘。
+        SpiChecks.require(body.attachments().size() <= MAX_ATTACHMENTS, "attachments");
         var home = sandbox.home(actor);
         var summary = JsonNodeFactory.instance.objectNode();
         var items = summary.putArray("attachments");

@@ -66,3 +66,14 @@ test('stateless MCP checks frozen effects even with disabled plugins and keeps w
   }
   assert.match(exposureBlock({ blockedTools: ['file_edit'] }), /无状态 MCP/)
 })
+
+test('chart labels allow numeric ranges but reject HTML and resource and script forms', () => {
+  for (const viewType of ['chart', 'raw_echarts']) {
+    const option = name => chartOptions({ viewType, spec: {
+      type: 'bar', categories: [name], series: [{ type: 'bar', name, data: [1] }],
+    } })
+    for (const label of ['<3年', '>5年', '同比 > 10%']) assert.equal(option(label).series[0].name, label)
+    for (const value of ['IMAGE:', 'http:', 'https:', 'javascript :', 'data:', 'file:', 'blob:', '//',
+      'url (', 'function(', 'x => x', '<A', '<!', '</']) assert.throws(() => option(value))
+  }
+})

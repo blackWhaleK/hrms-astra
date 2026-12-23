@@ -157,7 +157,7 @@
   min-width: 0;
   border: 1px solid var(--border);
   color: var(--text);
-  background: #fff;
+  background: var(--canvas);
   border-radius: 7px;
   padding: 8px;
   font: inherit;
@@ -165,7 +165,7 @@
 }
 
 .admin input[readonly] {
-  background: #f7f8fc;
+  background: var(--soft);
 }
 
 .admin textarea {
@@ -222,7 +222,7 @@
 .admin-previews {
   padding: 12px;
   border-radius: 9px;
-  background: #f6f8fd;
+  background: var(--soft);
 }
 
 .admin-previews h3 {
@@ -240,7 +240,7 @@
 }
 
 .admin-detail {
-  background: #fff;
+  background: var(--canvas);
 }
 
 .admin-detail summary,
@@ -362,7 +362,7 @@
 .admin-stats div {
   padding: 12px;
   border-radius: 8px;
-  background: #f6f8fd;
+  background: var(--soft);
 }
 
 .admin-stats dd {
@@ -390,7 +390,7 @@
 }
 
 .admin th {
-  background: #f6f8fd;
+  background: var(--soft);
   white-space: nowrap;
 }
 

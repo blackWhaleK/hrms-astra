@@ -22,7 +22,29 @@ export function timelineRows(timeline, previews) {
     rows.push({ ...revision, kind: 'revisionChange' })
   }
   for (const [seq, text] of previews) {
-    if (seq > timeline.headSeq) rows.push({ kind: 'message', position: { seq }, role: 'ASSISTANT', text })
+    if (seq > timeline.headSeq) rows.push({ kind: 'message', position: { seq }, role: 'ASSISTANT', text, streaming: true })
   }
   return rows.filter(Boolean).sort((first, second) => first.position.seq - second.position.seq)
+}
+
+// 仅识别服务端附在尾部的文件引用。普通 JSON、非法路径或不完整的对象仍按用户原文显示。
+export function splitAttachments(text) {
+  const start = text.lastIndexOf('\n\n{"attachments":')
+  const plain = { text, attachments: [] }
+  if (start < 0) return plain
+  try {
+    const body = JSON.parse(text.slice(start))
+    if (Object.keys(body).length !== 1 || !Array.isArray(body.attachments) || !body.attachments.length) return plain
+    if (!body.attachments.every(validAttachment)) return plain
+    return { text: text.slice(0, start), attachments: body.attachments }
+  } catch {
+    return plain
+  }
+}
+
+function validAttachment(file) {
+  if (typeof file?.path !== 'string' || !file.fileName || file.path.includes('\\')) return false
+  const parts = file.path.split('/')
+  return ['uploads', 'outputs'].includes(parts[0]) && parts.length > 1 && parts.at(-1) === file.fileName &&
+    parts.every(part => part && part !== '..' && part !== '.')
 }
