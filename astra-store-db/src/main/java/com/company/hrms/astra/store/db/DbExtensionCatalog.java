@@ -160,6 +160,7 @@ public final class DbExtensionCatalog {
             int revision = mapper.nextAgentRevision(agent.agentId());
             mapper.insertAgent(agent.agentId(), revision, snapshot.apply(revision), publication);
             requireRevision(mapper.activateAgent(agent.agentId(), revision, publication.rlzyId()));
+            approvals.requireExposedRevision(agent.agentId());
             return revision;
         });
     }
@@ -180,9 +181,11 @@ public final class DbExtensionCatalog {
         return List.copyOf(mapper.enabledAgents());
     }
 
+    // 发布和回滚与开启暴露共用配置锁，防止先开启再切换到含本地或交互工具的版本。
     public void activateAgent(String agentId, int revision, String rlzyId) {
         approvals.changeExtension(() -> {
             requireRevision(mapper.activateAgent(agentId, revision, rlzyId));
+            approvals.requireExposedRevision(agentId);
             return null;
         });
     }

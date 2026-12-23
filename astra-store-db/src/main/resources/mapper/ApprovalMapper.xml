@@ -186,6 +186,13 @@
         WHERE a.enabled AND a.active_revision &gt; 0 ORDER BY a.agent_id
     </select>
 
+    <select id="exposedBinding" resultMap="binding">
+        SELECT a.agent_id AS id, r.tool_snapshots AS spec
+        FROM agents a JOIN agent_revisions r ON r.agent_id = a.agent_id AND r.revision_no = a.active_revision
+        JOIN mcp_scene_exposures e ON e.agent_id = a.agent_id AND e.enabled
+        WHERE a.agent_id = #{agentId}
+    </select>
+
     <select id="toolBindings" resultMap="binding">
         SELECT t.tool_name AS id, r.meta_spec AS spec
         FROM declarative_tools t JOIN declarative_tool_revisions r

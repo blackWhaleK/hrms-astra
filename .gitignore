@@ -1,4 +1,6 @@
 target/
+# 本地用户附件和工作区回执
+**/data/workspace/
 .env
 .DS_Store
 .idea/

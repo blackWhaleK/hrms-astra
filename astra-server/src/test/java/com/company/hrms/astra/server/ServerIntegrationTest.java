@@ -432,6 +432,9 @@ class ServerIntegrationTest {
         assertThat(client.get(APPROVALS, EMPLOYEE, 200)).isEmpty();
 
         String path = APPROVALS + "/" + pending.path("decisionId").asText() + "/answer";
+        // 会话本人也不能借提问作答入口跳过真正的业务审批。
+        client.post("/api/v1/sessions/" + leave.key() + "/questions/" + pending.get("decisionId").asText() + "/answer",
+                ADMIN, "{\"action\":\"SKIP\",\"expectedRevision\":1}", 403);
         client.post(path, EMPLOYEE, answer(true, 1), 403);
         client.post(path, ADMIN, answer(true, 1), 403);
         client.post(path, ADMIN, answer(false, 1), 403);
@@ -879,12 +882,12 @@ class ServerIntegrationTest {
             return response.body();
         }
 
-        private HttpRequest.Builder request(String path, String rlzyId) {
+        HttpRequest.Builder request(String path, String rlzyId) {
             var builder = HttpRequest.newBuilder(URI.create(base + path)).timeout(TIMEOUT);
             return rlzyId == null ? builder : builder.header("X-Rlzy-Id", rlzyId);
         }
 
-        private JsonNode json(HttpRequest.Builder request, int status) throws Exception {
+        JsonNode json(HttpRequest.Builder request, int status) throws Exception {
             var response = transport.send(request.build(), HttpResponse.BodyHandlers.ofString());
             assertThat(response.statusCode()).as("HTTP %s %s", response.uri().getPath(), response.body()).isEqualTo(status);
             return JSON.readTree(response.body());

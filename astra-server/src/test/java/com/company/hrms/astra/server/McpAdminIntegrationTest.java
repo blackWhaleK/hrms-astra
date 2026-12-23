@@ -115,6 +115,45 @@ class McpAdminIntegrationTest {
     }
 
     @Test
+    void blocksLocalAndInteractiveEvenWithStaleExposureAndAuditsRejection() throws Exception {
+        try (var resources = new Infrastructure(); var gateway = new MockOpenAiGateway();
+             var app = SpringApplication.run(AstraServerApplication.class, resources.arguments(gateway.url()))) {
+            var client = api(app);
+            var jdbc = JdbcClient.create(app.getBean(DataSource.class));
+            var mapper = app.getBean(McpMapper.class);
+            for (String tool : new String[]{"file_write", "ask_user_question"}) {
+                String scene = "scene-" + tool.replace('_', '-');
+                WorkspaceQuestionIntegrationTest.publish(client, scene, tool);
+                String url = SCENES + "/" + scene + "/exposure";
+                var error = client.put(url, ADMIN, ON, 400);
+                assertThat(error.path("code").asText()).isEqualTo("E_RELATION");
+                assertThat(error.at("/detail/blockedTools/0").asText()).isEqualTo(tool);
+                assertThat(mapper.scenes(scene).get(0).exposed()).isFalse();
+                assertThat(jdbc.sql("SELECT detail FROM audit_logs WHERE target_id = ? AND action = 'REJECT_EXPOSURE'")
+                        .param(scene).query(String.class).single()).contains(tool);
+                // 模拟遗留脏开关，目录与执行入口都必须独立拒绝。
+                mapper.insertExposure(new McpMapper.Exposure(scene, true, ADMIN));
+                assertThat(list(client, ADMIN, scene)).isEmpty();
+                assertThat(text(call(client, ADMIN, scene, tool, "{}"))).isEqualTo("E_FORBIDDEN");
+                assertThat(jdbc.sql("SELECT outcome FROM mcp_call_audits WHERE agent_id = ? AND tool_name = ?")
+                        .param(scene).param(tool).query(String.class).single()).isEqualTo("REJECTED");
+                client.put(url, ADMIN, OFF, 200);
+            }
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM sessions").query(Integer.class).single()).isZero();
+            expose(client, SELF, true);
+            String path = "/api/v1/admin/agents/" + SELF;
+            var version = client.get(path, ADMIN, 200);
+            var saved = client.put(path + "/draft", ADMIN, """
+                    {"expectedUpdatedAt":%s,"draft":{"persona":"测试","primaryModel":"test-model","maxSteps":8,
+                     "streaming":true,"tools":["file_write","ask_user_question"],"skills":[]}}
+                    """.formatted(version.get("updatedAt")), 200);
+            var error = client.post(path + "/publish", ADMIN, publication(saved), 400);
+            assertThat(error.at("/detail/blockedTools").toString()).contains("ask_user_question", "file_write");
+            assertThat(client.get(path, ADMIN, 200).get("activeRevision")).isEqualTo(version.get("activeRevision"));
+        }
+    }
+
+    @Test
     void checksPublishedScenesAndRevalidatesDisabledHttpBindings() throws Exception {
         try (var resources = new Infrastructure(); var gateway = new MockOpenAiGateway();
              var app = SpringApplication.run(AstraServerApplication.class, resources.arguments(gateway.url()))) {

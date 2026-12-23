@@ -1,6 +1,8 @@
 package com.company.hrms.astra.server.session;
 
 import com.company.hrms.astra.core.InboxManager;
+import com.company.hrms.astra.ledger.DecisionSnapshot;
+import com.company.hrms.astra.protocol.Actor;
 import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.server.identity.RlzyIdentityFilter;
@@ -8,8 +10,14 @@ import com.company.hrms.astra.server.runtime.SessionRunner;
 import com.company.hrms.astra.server.runtime.SessionRuntimeFactory;
 import com.company.hrms.astra.server.stream.SseHub;
 import com.company.hrms.astra.spi.SpiChecks;
+import com.company.hrms.astra.store.db.DbEventStore;
 import com.company.hrms.astra.store.db.DbMcpCatalog;
 import com.company.hrms.astra.store.db.mapper.SessionMapper.RunState;
+import com.company.hrms.astra.workspace.effect.LocalEffectLedger;
+import com.company.hrms.astra.workspace.format.WorkspaceDocuments;
+import com.company.hrms.astra.workspace.sandbox.UserSandbox;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -25,7 +33,10 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /** 会话输入、取消和 SSE 接口。写入面只提交命令，推理由后台调度器推进。 */
 @RestController
@@ -35,8 +46,11 @@ public final class ConversationController {
     private final SessionRuntimeFactory runtimes;
     private final SessionRunner runner;
     private final SseHub streams;
+    private final UserSandbox sandbox;
 
-    public ConversationController(SessionViews views, SessionRuntimeFactory runtimes, SessionRunner runner, SseHub streams) {
+    public ConversationController(SessionViews views, SessionRuntimeFactory runtimes, SessionRunner runner,
+                                  SseHub streams, UserSandbox sandbox) {
+        this.sandbox = sandbox;
         this.views = views;
         this.runtimes = runtimes;
         this.runner = runner;
@@ -44,7 +58,8 @@ public final class ConversationController {
     }
 
     @PostMapping("/messages")
-    public ResponseEntity<Accepted> messages(@PathVariable String id, @RequestBody Message body, HttpServletRequest request) {
+    public ResponseEntity<Accepted> messages(@PathVariable String id, @RequestBody Message body, HttpServletRequest request)
+            throws IOException {
         var identity = RlzyIdentityFilter.requireIdentity(request);
         var session = views.owned(id, identity.actor());
         requireConversation(session.loopId());
@@ -54,10 +69,51 @@ public final class ConversationController {
         }
         SpiChecks.require(body.clientId() != null && body.clientId().length() <= 64, "clientId");
         SpiChecks.require(body.commandId() != null && body.commandId().length() <= 64, "commandId");
-        var command = new InboxManager.Command(body.clientId(), body.commandId(), kind, body.text(), body.modelProvider());
+        var command = new InboxManager.Command(body.clientId(), body.commandId(), kind,
+                withAttachments(body, identity.actor()), body.modelProvider());
         boolean accepted = runtimes.commands(session, identity).enqueue(command);
         runner.wake(session.sessionKey(), trace(request));
         return ResponseEntity.accepted().body(new Accepted(accepted));
+    }
+
+    private String withAttachments(Message body, Actor actor) throws IOException {
+        if (body.attachments() == null || body.attachments().isEmpty()) {
+            return body.text();
+        }
+        var home = sandbox.home(actor);
+        var summary = JsonNodeFactory.instance.objectNode();
+        var items = summary.putArray("attachments");
+        // 仅记录文件元数据，正文须经当前场景的工具授权后按需读取。
+        for (String path : body.attachments()) {
+            var file = WorkspaceDocuments.file(home, path);
+            items.addObject().put("path", home.relative(file)).put("fileName", file.getFileName().toString())
+                    .put("sizeBytes", Files.size(file)).put("format", LocalEffectLedger.extension(file));
+        }
+        return Objects.toString(body.text(), "") + "\n\n" + summary;
+    }
+
+    @PostMapping("/questions/{decisionId}/answer")
+    public QuestionResult answer(@PathVariable String id, @PathVariable String decisionId,
+                                 @RequestBody ObjectNode input, HttpServletRequest request) {
+        var identity = RlzyIdentityFilter.requireIdentity(request);
+        var session = views.owned(id, identity.actor());
+        requireConversation(session.loopId());
+        var revision = input.remove("expectedRevision");
+        SpiChecks.require(revision != null && revision.isIntegralNumber() && revision.canConvertToInt(), "expectedRevision");
+        var action = input.remove("action");
+        boolean skip = action != null && "SKIP".equals(action.textValue());
+        SpiChecks.require(skip ? input.isEmpty() : action != null && "ANSWER".equals(action.textValue()), "action");
+        try {
+            // 内核在同一账本更新内核验 USER_QUESTION、本人、修订和选项。DbEventStore 提交后广播 WAKE。
+            var decision = runtimes.commands(session, identity).answerQuestion(decisionId, identity.actor(),
+                    revision.intValue(), skip ? null : input);
+            return new QuestionResult(decisionId, decision.revision(), decision.status());
+        } catch (AstraException failure) {
+            if (failure.detail().containsKey(DbEventStore.HEAD_MOVED)) {
+                throw new AstraException(ErrorCode.E_VERIFICATION_REQUIRED, "提问已变化，请刷新后作答", Map.of(), failure);
+            }
+            throw failure;
+        }
     }
 
     @PostMapping("/cancel")
@@ -105,8 +161,13 @@ public final class ConversationController {
         return (String) request.getAttribute(RlzyIdentityFilter.TRACE_ID);
     }
 
-    /** 只读对话输入及客户端幂等键。 */
-    public record Message(String text, InboxManager.Kind kind, String clientId, String commandId, String modelProvider) {
+    /** 只回传持久化后的决策修订和状态，答案留在本人会话。 */
+    public record QuestionResult(String decisionId, int revision, DecisionSnapshot.Status status) {
+    }
+
+    /** 对话输入、工作区附件相对路径及客户端幂等键。 */
+    public record Message(String text, InboxManager.Kind kind, String clientId, String commandId, String modelProvider,
+                          List<String> attachments) {
     }
 
     /** 标识 inbox 是否接收了一条新命令。 */

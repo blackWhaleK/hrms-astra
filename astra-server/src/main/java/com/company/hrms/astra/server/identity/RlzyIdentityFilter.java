@@ -94,6 +94,10 @@ public final class RlzyIdentityFilter extends OncePerRequestFilter {
             return;
         }
         request.setAttribute(IDENTITY, resolved);
+        if (request.getServletPath().startsWith("/api/v1/files")) {
+            // 文件正文与目录属于当前身份，代理和浏览器都不能复用其他身份的响应。
+            response.setHeader("Cache-Control", "no-store");
+        }
         if (request.getServletPath().startsWith(ADMIN_PREFIX) && !resolved.actor().roles().contains(ADMIN_ROLE)) {
             // 管理端授权以过滤器从可信身份目录解析出的角色为准。
             reject(request, response, HttpStatus.FORBIDDEN, ErrorCode.E_FORBIDDEN, "当前身份无权操作管理资源");

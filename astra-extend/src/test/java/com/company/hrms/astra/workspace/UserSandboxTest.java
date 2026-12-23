@@ -22,6 +22,22 @@ class UserSandboxTest {
     private final JsonMapper json = new JsonMapper();
 
     @Test
+    void expiresOnlyFilesStrictlyOlderThanDefaultRetentionAndPreservesReservedDirectories() throws Exception {
+        var sandbox = new UserSandbox(new WorkspaceProperties(root, 20, 10, 15, 7));
+        var home = sandbox.home(OWNER);
+        var now = java.time.Instant.parse("2026-12-22T04:00:00Z");
+        var cutoff = now.minus(java.time.Duration.ofDays(90));
+        var path = Files.createFile(home.resolve("uploads/a.txt"));
+        Files.setLastModifiedTime(path, java.nio.file.attribute.FileTime.from(cutoff));
+        assertThat(sandbox.purgeExpired(now, 90)).isZero();
+        assertThat(path).exists();
+        assertThat(sandbox.purgeExpired(now.plusSeconds(1), 90)).isZero();
+        assertThat(path).doesNotExist();
+        assertThat(home.resolve("uploads")).isDirectory();
+        assertThat(home.resolve("outputs")).isDirectory();
+    }
+
+    @Test
     void rejectsEscapeInternalNamesAndLinksEvenInParents() throws Exception {
         var sandbox = new UserSandbox(new WorkspaceProperties(root, 20, 10, 15, 7));
         var home = sandbox.home(OWNER);

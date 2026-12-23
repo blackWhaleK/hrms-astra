@@ -3,6 +3,10 @@ spring:
     name: hrms-astra
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:local}
+  servlet:
+    multipart:
+      max-file-size: ${ASTRA_WORKSPACE_MAX_UPLOAD:20MB}
+      max-request-size: ${ASTRA_WORKSPACE_MAX_REQUEST:25MB}
   lifecycle:
     timeout-per-shutdown-phase: 25s
   data:
@@ -18,7 +22,7 @@ spring:
       server:
         enabled: ${astra.mcp.enabled}
         name: hrms-astra
-        version: 1.5.0
+        version: 1.6.0
         protocol: STATELESS
         type: SYNC
         annotation-scanner:
@@ -42,10 +46,16 @@ mybatis:
     map-underscore-to-camel-case: true
 
 server:
+  # 整个 multipart 请求超限时仍须让客户端收到结构化 413，避免直接重置连接。
+  tomcat:
+    max-swallow-size: ${ASTRA_WORKSPACE_MAX_REQUEST:25MB}
   shutdown: graceful
 
 logging:
   level:
+    # 第三方解析告警可能携带不可信文档原文，仅保留应用层固定错误码。
+    org.apache.poi: "OFF"
+    org.apache.pdfbox: "OFF"
     # SDK 的反序列化错误可能带入原始报文，只记录应用层白名单审计。
     io.modelcontextprotocol.server.transport.WebMvcStatelessServerTransport: "OFF"
     org.apache.hc.client5.http.headers: "OFF"
@@ -91,6 +101,11 @@ astra:
     admin-rlzy-ids: ${ASTRA_ADMIN_IDS:RL000001}
   security:
     details-aes-key-base64: ${ASTRA_DETAILS_AES_KEY:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+  workspace:
+    max-upload-bytes: ${ASTRA_WORKSPACE_MAX_UPLOAD_BYTES:20971520}
+    max-write-bytes: ${ASTRA_WORKSPACE_MAX_WRITE_BYTES:10485760}
+    user-quota-bytes: ${ASTRA_WORKSPACE_USER_QUOTA_BYTES:1073741824}
+    trash-retention-days: ${ASTRA_WORKSPACE_TRASH_RETENTION_DAYS:7}
   runtime:
     lease-ttl-seconds: 30
     lease-renew-interval-seconds: 10

@@ -3,6 +3,7 @@ package com.company.hrms.astra.store.db.approval;
 import com.company.hrms.astra.core.ApprovalRouter;
 import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.protocol.ErrorCode;
+import com.company.hrms.astra.spi.tool.ToolMeta.EffectKind;
 import com.company.hrms.astra.store.db.DbMcpCatalog;
 import com.company.hrms.astra.store.db.mapper.ApprovalMapper.AuditChange;
 import com.company.hrms.astra.store.db.mapper.ApprovalMapper;
@@ -13,6 +14,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +27,7 @@ public final class DbApprovalStore implements ApprovalRouter {
     private static final String GROUP_TARGET = "approval_group";
     private static final String RULE_TARGET = "approval_rule";
     public static final String MISSING_RESOURCE = "missingApprovalResource";
+    public static final String BLOCKED_TOOLS = "blockedTools";
     public static final String COVERAGE_DETAIL = "missingApprovalCoverage";
     private static final JsonMapper JSON = new JsonMapper();
 
@@ -219,8 +222,37 @@ public final class DbApprovalStore implements ApprovalRouter {
         requireCoverage(gaps);
     }
 
+    /** 生效指针切换时只核对绑定的副作用等级，旧快照未声明该字段时只可能是 NONE 或 OUTWARD。 */
+    public void requireExposedRevision(String agentId) {
+        var binding = mapper.exposedBinding(agentId);
+        if (binding == null) {
+            return;
+        }
+        var blocked = new ArrayList<String>();
+        for (var tool : binding.spec()) {
+            String kind = tool.path("meta").path("effectKind").asText();
+            if (EffectKind.LOCAL.name().equals(kind) || EffectKind.INTERACTIVE.name().equals(kind)) {
+                blocked.add(tool.path("name").asText());
+            }
+        }
+        requireStateless(agentId, List.copyOf(blocked));
+    }
+
+    /** 双向保护配置，停用插件不改变场景冻结的绑定关系。 */
+    public void requireStateless(DbMcpCatalog.Scene scene) {
+        requireStateless(scene.agentId(), scene.blockedTools());
+    }
+
+    private static void requireStateless(String agentId, List<String> blocked) {
+        if (!blocked.isEmpty()) {
+            throw new AstraException(ErrorCode.E_RELATION, "场景包含无状态 MCP 不支持的工具",
+                    Map.of(BLOCKED_TOOLS, blocked, "agentId", agentId));
+        }
+    }
+
     /** 开启场景时在配置锁内检查全部绑定，包含暂时停用的写工具。 */
     public void requireExposureCoverage(DbMcpCatalog.Scene scene) {
+        requireStateless(scene);
         var gaps = new LinkedHashSet<CoverageGap>();
         for (var tool : scene.tools()) {
             if (!tool.covered()) {

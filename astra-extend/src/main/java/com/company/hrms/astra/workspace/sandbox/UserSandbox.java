@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -30,7 +31,46 @@ public final class UserSandbox {
     }
 
     public Home home(Actor actor) throws IOException {
-        String owner = actor.rlzyId();
+        return home(actor.rlzyId());
+    }
+
+    /** 仅遍历共享卷现有用户目录，单个沙箱损坏不应阻止其他用户的清理。 */
+    public int purgeExpired(Instant now, int retentionDays) throws IOException {
+        if (retentionDays <= 0) {
+            throw new IllegalArgumentException("保留天数须为正数");
+        }
+        checkLink(limits.root());
+        if (Files.notExists(limits.root(), NOFOLLOW_LINKS)) {
+            return 0;
+        }
+        int failures = 0;
+        try (var owners = Files.newDirectoryStream(limits.root())) {
+            for (Path path : owners) {
+                String owner = path.getFileName().toString();
+                if (!IDENTIFIER.matcher(owner).matches() || !Files.isDirectory(path, NOFOLLOW_LINKS)) {
+                    continue;
+                }
+                // 共享卷或挂载点可能存在其他目录，不能仅凭目录名像人员标识就删除其中的文件。
+                if (Files.notExists(path.resolve(".astra"), NOFOLLOW_LINKS)
+                        && Files.notExists(path.resolve("uploads"), NOFOLLOW_LINKS)
+                        && Files.notExists(path.resolve("outputs"), NOFOLLOW_LINKS)
+                        && Files.notExists(path.resolve(".trash"), NOFOLLOW_LINKS)) {
+                    continue;
+                }
+                try {
+                    var home = home(owner);
+                    home.locked(() -> Files.walkFileTree(home.root,
+                            new WorkspaceRetention(home.root, now, retentionDays, limits.trashRetentionDays())));
+                } catch (IOException | RuntimeException failure) {
+                    // 文件名和解析异常可能含正文，仅向定时任务报告失败计数。
+                    failures++;
+                }
+            }
+        }
+        return failures;
+    }
+
+    private Home home(String owner) throws IOException {
         requireIdentifier(owner);
         checkLink(limits.root());
         Files.createDirectories(limits.root());
@@ -199,6 +239,26 @@ public final class UserSandbox {
                 }
             }
             return used;
+        }
+
+        public void checkUpload(long bytes) throws IOException {
+            if (bytes < 0 || bytes > limits.maxUploadBytes() || bytes > limits.userQuotaBytes() - usedBytes()) {
+                throw new AstraException(ErrorCode.E_QUOTA, "文件大小或工作区配额超限");
+            }
+        }
+
+        public void softDelete(String relative) throws IOException {
+            locked(() -> {
+                Path source = resolve(relative);
+                if (!Files.isRegularFile(source, NOFOLLOW_LINKS) && !Files.isDirectory(source, NOFOLLOW_LINKS)) {
+                    throw new AstraException(ErrorCode.E_RELATION, "文件或目录不存在");
+                }
+                String slot = System.currentTimeMillis() + "_" + java.util.UUID.randomUUID();
+                Path destination = trash(slot, relative);
+                Files.createDirectories(destination.getParent());
+                Files.move(source, destination);
+                return null;
+            });
         }
 
         public void checkBytes(long size, long replacedBytes) throws IOException {

@@ -1,5 +1,7 @@
 package com.company.hrms.astra.workspace.format;
 
+import com.company.hrms.astra.protocol.AstraException;
+import com.company.hrms.astra.protocol.ErrorCode;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -10,6 +12,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.Set;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -31,6 +34,26 @@ public final class TextDocumentCodec {
             }
         }
         return page.result(0);
+    }
+
+    static void validateUpload(Path file, String type) {
+        // 完整扫描以发现末尾的非法编码或控制字节，避免为长行构建整份字符串。
+        try (var reader = Files.newBufferedReader(file, UTF_8)) {
+            char[] chunk = new char[8192];
+            int length;
+            while ((length = reader.read(chunk)) != -1) {
+                checkText(new String(chunk, 0, length));
+            }
+            if ("json".equals(type)) {
+                try (var parser = JSON.createParser(file.toFile())) {
+                    require(parser.nextToken() != null);
+                    parser.skipChildren();
+                    require(parser.nextToken() == null);
+                }
+            }
+        } catch (IOException cause) {
+            throw new AstraException(ErrorCode.E_RELATION, "文本格式无效", Map.of(), cause);
+        }
     }
 
     public void edit(Path file, JsonNode args, String type, OutputStream out) throws IOException {
@@ -66,6 +89,6 @@ public final class TextDocumentCodec {
     }
 
     private static void checkText(String value) {
-        require(value.chars().noneMatch(c -> c < 32 && c != '\t' && c != '\r' && c != '\n'));
+        require(value.chars().noneMatch(c -> Character.isISOControl(c) && c != '\t' && c != '\r' && c != '\n'));
     }
 }

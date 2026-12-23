@@ -53,6 +53,8 @@ public interface ApprovalMapper {
 
     List<Binding> agentBindings();
 
+    Binding exposedBinding(@Param("agentId") String agentId);
+
     List<Binding> toolBindings();
 
     boolean hasCatalogFallback(String toolName);

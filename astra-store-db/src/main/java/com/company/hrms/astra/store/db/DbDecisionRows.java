@@ -25,7 +25,8 @@ final class DbDecisionRows {
             if (decision.request().kind() == DecisionSnapshot.Kind.UNKNOWN_OUTCOME && decision.answer() != null) {
                 audit.write(previous, next, decision);
             }
-            approvalsChanged = true;
+            // 本人提问只需会话事件和唤醒，不能触发审批组待办广播。
+            approvalsChanged |= decision.request().kind() != DecisionSnapshot.Kind.USER_QUESTION;
         }
         return approvalsChanged;
     }

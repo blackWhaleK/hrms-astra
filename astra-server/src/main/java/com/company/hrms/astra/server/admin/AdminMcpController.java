@@ -45,19 +45,33 @@ public final class AdminMcpController {
         SpiChecks.require(toggle.enabled() != null && toggle.enabled().isBoolean(), "enabled");
         var change = new McpMapper.Exposure(agentId, toggle.enabled().booleanValue(), requireIdentity(request).actor().rlzyId());
         // 锁内重新读取生效指针和兜底，防止与发布或另一副本撤销规则交错提交。
-        return store.inApprovalConfigurationTransaction(() -> {
-            var scene = catalog.find(agentId).orElseThrow(AdminCatalog::missing);
-            if (change.enabled()) {
-                SpiChecks.require(scene.enabled() && scene.activeRevision() > 0, "scene.enabled");
-                approvals.requireExposureCoverage(scene);
+        var scene = store.inApprovalConfigurationTransaction(() -> apply(change));
+        if (change.enabled()) {
+            // 锁内拒绝时先提交审计，再用同一份冻结快照反馈错误，避免异常回滚审计。
+            approvals.requireStateless(scene);
+        }
+        return scene;
+    }
+
+    private DbMcpCatalog.Scene apply(McpMapper.Exposure change) {
+        String agentId = change.agentId();
+        var scene = catalog.find(agentId).orElseThrow(AdminCatalog::missing);
+        if (change.enabled()) {
+            if (!scene.blockedTools().isEmpty()) {
+                var detail = JsonNodeFactory.instance.objectNode().put("activeRevision", scene.activeRevision());
+                scene.blockedTools().forEach(detail.putArray(DbApprovalStore.BLOCKED_TOOLS)::add);
+                admin.record(change.rlzyId(), "REJECT_EXPOSURE", "mcp_scene", agentId, detail);
+                return scene;
             }
-            if (mapper.updateExposure(change) == 0) {
-                mapper.insertExposure(change);
-            }
-            admin.record(change.rlzyId(), "TOGGLE", "mcp_scene", agentId,
-                    JsonNodeFactory.instance.objectNode().put("enabled", change.enabled()));
-            return catalog.find(agentId).orElseThrow(AdminCatalog::missing);
-        });
+            SpiChecks.require(scene.enabled() && scene.activeRevision() > 0, "scene.enabled");
+            approvals.requireExposureCoverage(scene);
+        }
+        if (mapper.updateExposure(change) == 0) {
+            mapper.insertExposure(change);
+        }
+        admin.record(change.rlzyId(), "TOGGLE", "mcp_scene", agentId,
+                JsonNodeFactory.instance.objectNode().put("enabled", change.enabled()));
+        return catalog.find(agentId).orElseThrow(AdminCatalog::missing);
     }
 
     @GetMapping("/audits")

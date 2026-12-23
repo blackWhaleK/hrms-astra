@@ -4,6 +4,7 @@ import com.company.hrms.astra.protocol.AstraException;
 import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.workspace.effect.LocalEffectLedger;
 import com.company.hrms.astra.workspace.format.TextDocumentCodec;
+import com.company.hrms.astra.workspace.format.WorkspaceDocuments;
 import com.company.hrms.astra.workspace.sandbox.UserSandbox.Home;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -27,15 +28,10 @@ final class FileSearch {
     private static final int CONTEXT = 100;
     private static final int SAMPLE = 20;
     private static final long TIMEOUT = TimeUnit.MILLISECONDS.toNanos(50);
-    private final WorkspaceFilesPlugin files;
     private final ArrayNode hits = JSON.createArrayNode();
     private String query;
     private Pattern pattern;
     private int limit;
-
-    FileSearch(WorkspaceFilesPlugin files) {
-        this.files = files;
-    }
 
     ObjectNode search(Home home, JsonNode args) throws IOException {
         query = args.path("query").asText("");
@@ -111,7 +107,7 @@ final class FileSearch {
         if (sheet != null) {
             args.put("sheet", sheet);
         }
-        var page = files.read(home, args);
+        var page = WorkspaceDocuments.read(home, args);
         int index = 0;
         for (var item : page.path("content")) {
             String field = switch (page.path("format").asText()) {

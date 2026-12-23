@@ -18,9 +18,12 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import java.util.List;
 import java.util.Map;
 
 import static com.company.hrms.astra.server.session.SessionViews.TRACE_FAULT_SEQ;
@@ -35,6 +38,11 @@ public final class ApiErrors {
         ErrorCode code = failure.code();
         if (code == ErrorCode.E_RELATION && failure.detail().containsKey(SessionRuntime.INVALID_MODEL_PROVIDER)) {
             return ResponseEntity.badRequest().body(report(request, code, "模型档位不存在或未启用"));
+        }
+        if (failure.detail().get(DbApprovalStore.BLOCKED_TOOLS) instanceof List<?> blocked) {
+            var report = report(request, code, "无状态 MCP 不支持本地写入或交互提问工具 " + blocked);
+            return ResponseEntity.badRequest().body(new Failure(code, report.message(), report.traceId(),
+                    Map.of(DbApprovalStore.BLOCKED_TOOLS, blocked)));
         }
         Object gaps = failure.detail().get(DbApprovalStore.COVERAGE_DETAIL);
         if (gaps != null) {
@@ -73,7 +81,14 @@ public final class ApiErrors {
         return ResponseEntity.status(status).body(report);
     }
 
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<Failure> oversized(HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+                .body(report(request, ErrorCode.E_QUOTA, "文件大小或工作区配额超限"));
+    }
+
     @ExceptionHandler({HttpMessageNotReadableException.class, ServletRequestBindingException.class,
+            MissingServletRequestPartException.class,
             MethodArgumentTypeMismatchException.class})
     public ResponseEntity<Failure> invalid(HttpServletRequest request) {
         return ResponseEntity.badRequest().body(report(request, ErrorCode.E_RELATION, "请求参数无效"));

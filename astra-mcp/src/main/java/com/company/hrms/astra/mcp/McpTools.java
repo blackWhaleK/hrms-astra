@@ -9,6 +9,7 @@ import com.company.hrms.astra.protocol.ErrorCode;
 import com.company.hrms.astra.spi.model.ModelToolCall;
 import com.company.hrms.astra.spi.tool.Sensitivity;
 import com.company.hrms.astra.spi.tool.ToolInvocation;
+import com.company.hrms.astra.spi.tool.ToolMeta.EffectKind;
 import com.company.hrms.astra.spi.tool.ToolSchema;
 import com.company.hrms.astra.store.db.DbExtensionCatalog;
 import com.company.hrms.astra.store.db.DbMcpCatalog;
@@ -60,7 +61,7 @@ public final class McpTools {
         var candidates = scene.visible(roles) ? scene.tools() : List.<DbMcpCatalog.Entry>of();
         for (var entry : candidates) {
             if (entry.visible(roles)) {
-                hasWrite |= !entry.meta().readOnly();
+                hasWrite |= entry.meta().effectKind() == EffectKind.OUTWARD;
                 schemas.add(resolve(entry).definition().schema());
             }
         }
@@ -95,7 +96,7 @@ public final class McpTools {
                 var entry = entry(scene, name);
                 attempt = new Attempt(caller, entry.toolName(), entry.meta().readOnly(), start);
                 requireVisible(caller, scene, entry);
-                if (!attempt.readOnly()) {
+                if (entry.meta().effectKind() == EffectKind.OUTWARD) {
                     return park(attempt, raw);
                 }
                 reply = read(caller, resolve(entry), raw);
@@ -130,7 +131,7 @@ public final class McpTools {
         var scene = scene(caller);
         var entry = entry(scene, attempt.name());
         requireVisible(caller, scene, entry);
-        if (entry.meta().readOnly()) {
+        if (entry.meta().effectKind() != EffectKind.OUTWARD) {
             throw new AstraException(ErrorCode.E_FORBIDDEN, "写工具不可见");
         }
         var binding = resolve(entry);
@@ -156,6 +157,10 @@ public final class McpTools {
 
     private Reply read(McpCaller caller, AgentRevision.Tool binding, String raw) {
         var tool = binding.definition();
+        // INTERACTIVE 也标记 readOnly，执行前只放行不需要工作台的纯读取。
+        if (tool.meta().effectKind() != EffectKind.NONE) {
+            throw new AstraException(ErrorCode.E_FORBIDDEN, "工具需要有状态会话");
+        }
         var args = ToolGate.validate(tool.schema(), raw);
         ToolGate.requireScope(binding, caller.actor(), caller.scope(), args);
         var invocation = new ToolInvocation(caller.traceId(), caller.actor(), caller.traceId(), args, null);

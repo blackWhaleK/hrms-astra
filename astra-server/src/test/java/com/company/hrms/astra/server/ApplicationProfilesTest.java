@@ -21,6 +21,7 @@ class ApplicationProfilesTest {
     void defaultsToLocalInfrastructureAndKeepsRuntimeSettings() {
         var env = load(Map.of());
         assertThat(env.getActiveProfiles()).containsExactly("local");
+        assertThat(env.getProperty("astra.workspace.root")).isEqualTo("./data/workspace");
         assertThat(env.getProperty("spring.datasource.url")).isEqualTo("jdbc:gaussdb://localhost:5432/hrms_astra");
         assertThat(env.getProperty("spring.data.redis.database")).isEqualTo("0");
         assertThat(env.getProperty("astra.redis.channel-prefix")).isEqualTo("astra:notify");
@@ -36,6 +37,7 @@ class ApplicationProfilesTest {
     void loadsIntranetDefaultsAndParsesTheCompleteUrlWithoutConnecting() throws SQLException {
         var env = load(Map.of("SPRING_PROFILES_ACTIVE", "intranet"));
         assertThat(env.getActiveProfiles()).containsExactly("intranet");
+        assertThat(env.getProperty("astra.workspace.root")).isEqualTo("/mnt/sfs/astra-workspace");
         assertThat(env.getProperty("spring.data.redis.host")).isEqualTo("xxx.x.x.xx");
         assertThat(env.getProperty("spring.data.redis.port")).isEqualTo("6379");
         assertThat(env.getProperty("spring.data.redis.database")).isEqualTo("11");

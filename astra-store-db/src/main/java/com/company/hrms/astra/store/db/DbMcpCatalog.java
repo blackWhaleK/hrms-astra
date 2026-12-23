@@ -9,6 +9,7 @@ import com.company.hrms.astra.store.db.mapper.ApprovalMapper;
 import com.company.hrms.astra.store.db.mapper.ExtensionCatalogMapper;
 import com.company.hrms.astra.store.db.mapper.McpMapper;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 
@@ -97,6 +98,11 @@ public final class DbMcpCatalog {
     /** 场景准入与各工具的独立角色要求必须同时满足。 */
     public record Scene(String agentId, String name, String description, List<String> allowedRoles, int activeRevision,
                         boolean enabled, boolean exposed, boolean covered, String endpointPath, List<Entry> tools) {
+        @JsonProperty("blockedTools")
+        public List<String> blockedTools() {
+            return tools.stream().filter(tool -> !tool.stateless()).map(Entry::toolName).toList();
+        }
+
         public boolean visible(List<String> roles) {
             return exposed && enabled && activeRevision > 0 && roles.stream().anyMatch(allowedRoles::contains);
         }
@@ -105,9 +111,16 @@ public final class DbMcpCatalog {
     /** 仅运行时使用完整快照，管理接口只序列化摘要。 */
     public record Entry(String toolName, String source, String revision, ToolMeta meta,
                         boolean enabled, boolean covered, @JsonIgnore JsonNode snapshot) {
+        public boolean stateless() {
+            return switch (meta.effectKind()) {
+                case NONE, OUTWARD -> true;
+                case LOCAL, INTERACTIVE -> false;
+            };
+        }
+
         public boolean visible(List<String> roles) {
             var required = meta.requiredRoles();
-            return enabled && covered && (required.isEmpty() || required.stream().anyMatch(roles::contains));
+            return stateless() && enabled && covered && (required.isEmpty() || required.stream().anyMatch(roles::contains));
         }
     }
 }
