@@ -9,9 +9,9 @@
 
 ## 当前状态概览
 
-- **当前所处里程碑**：M9-1（`b8aa93b`）、M9-2（`de027a2`）已提交。M9-3 已完成开发与 v1.6 本地全链路验收，本轮未提交。
-- **上线前核对**：按站点确认华为 SFS 存储类与多节点读写权限、模型连接和浏览器下载策略。本轮使用临时本地文件系统和回环模型，浏览器 PNG 落盘未确认。
-- **基础设施状态**：JDK 17、Maven 3.10.2、Node 24.20.0、Helm 3.17.3。OrbStack 的 openGauss 5.1.0（A 模式）、Redis 6.2.20、Elasticsearch 7.17.24 均为 `healthy`。本轮 Java 307 项和前端 70 项全部通过。单 JAR、Helm 与合规核查详见末尾 2026-12-23 记录。
+- **当前所处里程碑**：`M0 ~ M9` 已全部完成并留存本地 Git 基线（M9-1 `b8aa93b`、M9-2 `de027a2`、M9-3 `05f755f`）；当前进入 **`M10`：Web 工作台淡蓝版焕新升级（对齐 `docs/astra-ui/` 设计稿，分 `M10-1`、`M10-2` 两个切片交付，待开始 `M10-1`）**。
+- **上线前核对**：按站点确认华为 SFS 存储类与多节点读写权限、模型连接；图表 PNG `Blob` 下载及 `ui_render` 普通比较符放行纳入 `M10-1` 一并收敛。
+- **基础设施状态**：JDK 17、Maven 3.10.2、Node 24.20.0、Helm 3.17.3。OrbStack 的 openGauss 5.1.0（A 模式）、Redis 6.2.20、Elasticsearch 7.17.24 均为 `healthy`。当前基线 Java 307 项和前端 70 项全部通过。
 
 ---
 
@@ -137,6 +137,24 @@
 - [x] **M9-3**（第 3 轮：`astra-web` ECharts/`marked` 全套交互 UI、在线预览抽屉、Helm SFS 卷与单 JAR 全链路收官验收）：
   1. [x] **工作台与对话交互组件**：在 `astra-web` 按需引入 `echarts/core` 与轻量 `marked`（严格禁原始 HTML 标签与危险链接协议防 XSS 渲染助手 Markdown 正文）；实现输入框附件上传胶囊、单一固定可折叠 `TodoPlan` 实时进度条（原地刷新、完结收起）、`UiView` 对话流内嵌视图卡（`chart` + 白名单清洗 `raw_echarts` 支持一键下载 PNG、`metrics` KPI 网格、`table` 排序过滤表）、`FileArtifact` 交付物卡（在线预览 + 下载）、双向防死锁 `QuestionCard`（区分 `等待你确认` 状态标签，支持卡片点选及待答期底部输入框自由文本直接作答唤醒）、独立门户与 `?embed=1` 的“我的文件”及右侧多格式在线预览抽屉（`useWorkspaceFiles.js`）；
   2. [x] **管理后台、Helm 与生产合规收官**：插件面板展示 `workspace.files` 与 `workspace.common`，MCP 面板对含 `LOCAL / INTERACTIVE` 工具的场景置灰开关并展示原因提示；同步 `.env.example`、`deploy/helm`（RWX SFS PVC 挂载）与说明文档；通过前端全量单测与构建、Java 全量 `failOnWarning` 单测、`-Pweb` 单可执行 JAR 实包 HTTP 验收、`helm lint --strict` 及零外键/零禁用方言/内核零外部依赖/日志零敏感正文合规扫描
+
+### M10：Web 工作台淡蓝版焕新升级（对齐 `docs/astra-ui/` 设计稿，Vue 3 纯 JS + 原生 CSS 零新增依赖，分 2 个切片交付）
+
+> **生产校准 6 条防偏红线（所有切片必须严格遵守，严禁照搬静态原型的简化假逻辑）**：
+> 1. **审批中心与实时角标必须默认开启展示**：静态原型默认隐藏了审批中心；生产代码中独立门户侧栏**必须默认展示“审批中心”入口及 `/api/v1/me/stream` 实时 `pendingApprovals` 待办角标**，保障 `OUTWARD` 业务写操作与外部 MCP 写请求的审批闭环。
+> 2. **存量受控卡片与运行时控件零退化**：必须 100% 保留并融入淡蓝视觉——**L4 工资条按需解锁卡（`SecurePayslip`，严禁写 `localStorage/sessionStorage`）**、**业务审批状态卡与 `?session=...&decision=...` 跳链高亮**、**双向防死锁澄清提问卡（`QuestionCard`）**、**制度引用出处抽屉（`PolicyDrawer`）**、**`ui_render` 四类视图（`chart / raw_echarts / metrics / table`）**、**运行中 `STEER / FOLLOW_UP` 切换与“取消回合”按钮**及 `astra.mcp` 会话只读保护。
+> 3. **“我的文件”保留完整生命周期与轻量配额提示**：升级为 `docs/astra-ui/files.jpg` 清爽卡片排版（文件类型图标 + 完整文件名换行防截断 + 在线预览/下载），**必须保留目录层级浏览（`uploads/`、`outputs/`、上一级）、上传、软删除（移入回收站）**，并将配额容量弱化为不抢眼的轻量灰字提示（避免超 `1GB` 报 `413` 时用户不知已用空间）。
+> 4. **场景绑定边界清晰**：首屏（新对话态）输入框左下角自由切换目标场景；**已有会话**左下角展示当前会话锁定场景，点击切换其他场景时明确提示并引导“开启该场景新对话”（绝不误导为原地修改已有会话 `agentId`）；模型切换器保持 `modelProviders.length <= 1` 时自动隐藏，切换模型保留输入草稿。
+> 5. **Trace 轨迹 100% 消费真实账本与完整性校验**：严禁硬编码假“上下文”行；三泳道、活跃耗时（扣除挂起等待）、轮次折叠、分类筛选、搜索及单步请求检视抽屉必须全部由真实 `/api/v1/sessions/{id}/trace` 与 `traceIntegrity.js / traceWaterfall.js` 驱动，保留链头 SHA-256 与 `FAULTED`（`#faultSeq`）篡改锁定警告；`?embed=1` 嵌入模式不展示轨迹入口。
+> 6. **开发态身份切换与全站皮肤统一**：`switcherVisible` 为真时在侧栏底部个人区保留开发身份切换器；审批中心（`ApprovalsView`）与管理后台（`WorkbenchView`）同步应用淡蓝设计 Token，消除深黑/淡蓝新旧皮肤割裂。
+
+- [ ] **M10-1**（切片 1：M9 审查 3 项细节收敛 + 淡蓝单侧栏壳层、首屏直发、双源附件输入坞、清爽对话流与卡片化“我的文件”抽屉）：
+  1. [ ] **收敛 M9 审查 3 项细节**：① 精准化 `ViewValidator.java` 与 `astra-web/src/chartOptions.js` 字符串安全规则（对纯文本插值的 `metrics / table` 放开普通比较符 `< / > / =>`；对 `chart / raw_echarts` 继续严格拦截 `image: / http(s): / javascript: / data: / file: / blob: / // / url( / function(` 与 `<[a-zA-Z!/]` HTML 标签形态，放行 `"<3年"`、`">5年"` 等正常统计区间文本）；② `UiView.vue` 图表导出 PNG 改为 `Blob + URL.createObjectURL` 并临时挂载 `document.body` 点击后移除与异步释放；③ `ConversationController.withAttachments` 增加 `attachments.size() <= 20` 防御上限，`Timeline.QuestionCard` 与 `TimelineProjector` 补充投影可选已答 `response` 快照并在 `QuestionCard.vue` 非 `PENDING` 状态下回显用户已选选项或 `freeText` 摘要；
+  2. [ ] **淡蓝设计底座、单一可折叠主侧栏与 `?embed=1` 紧凑顶栏**：建立淡蓝 CSS 变量体系（`--bg: #edf5ff`、`--canvas: #ffffff`、`--line: #dce7f4`、`--accent: #2475e8`）与轻量内联 SVG 图标组件（零新 npm 依赖），同步统一 `ApprovalsView` 与 `WorkbenchView` 视觉风格；合并原双侧栏为单一可折叠浅蓝侧栏（品牌与收起按钮、`新对话 ⇧⌘O`、`搜索会话 ⌘K` 弹窗、`审批中心 + 实时待办角标`、`我的文件`、`工作场景` 列表、`最近会话` 分页列表、底部个人信息 + 开发身份切换 + `ADMIN` 管理后台齿轮）；升级 `?embed=1` 为紧凑单行顶栏（品牌、我的文件、搜索会话、新对话，适配 `360px / 448px / 560px`）；
+  3. [ ] **首屏直发、底部一体化输入坞、清爽对话流与“我的文件”升级**：实现 `welcome` 首屏（动态问候语、按所选场景切换的快捷提问胶囊、输入或带附件发送时自动先调 `POST /api/v1/sessions` 创建会话再发首条消息）；重构底部输入坞（上方单行可折叠 `TodoPlan` 进度条；圆角输入框内嵌待发附件胶囊、左下角 `＋` 菜单支持**“从本机上传”与“从我的文件选择已有沙箱文件引用”**、场景胶囊、右下角模型切换器、运行中 `STEER / FOLLOW_UP` 与取消按钮、`Enter` 发送 / `Shift+Enter` 换行兼容中文输入法 `isComposing`）；升级对话流（右对齐浅蓝用户气泡并将尾部 `{"attachments":[...]}` 解析渲染为可点击预览的附件胶囊；无头像清爽助手 Markdown 回复 + 底部一键复制按钮与本轮模型/耗时脚注；统一淡蓝卡片风格的图表、交付卡、已答回显提问卡、审批卡、制度出处与 L4 解锁卡）及卡片化“我的文件”抽屉
+- [ ] **M10-2**（切片 2：会话内 `对话 | 轨迹` 一键切换、三泳道时间轴、单步模型请求检视抽屉与单 JAR 全链路收官验收）：
+  1. [ ] **会话内 `对话 | 轨迹` 分段切换与真实账本三泳道轨迹视图**：在独立门户会话顶栏实现 `对话 | 轨迹` 分段切换器（与 `#/trace?session=...` 路由双向同步，`?embed=1` 隐藏）；基于真实 `/api/v1/sessions/{id}/trace`、`traceIntegrity.js` 与 `traceWaterfall.js` 重构轨迹视图——顶部“运行模式”折叠栏（展示锁定场景版本、模型、链头 SHA-256 与完整性校验结果，`FAULTED` 时锁定并提示 `#faultSeq`）、活跃总时长/轮次/模型调用统计、角色分类胶囊筛选与关键词搜索；中部**输入 / 模型 / 工具三泳道比例时间条**（点击输入点定位轮次、点击蓝色模型条滑出右侧**单步模型请求检视抽屉**展示提示词分段/工具与技能/消息/Token/与上一步 Diff 五标签、点击橙色工具条查看工具耗时与结果摘要）；下部按轮次（Turn）折叠的步骤事件列表；
+  2. [ ] **全套单测、`-Pweb` 单可执行 JAR 与多宽度实机回归验收**：补齐新壳层、首屏直发、双源附件、用户气泡附件胶囊、已答提问卡回显及三泳道轨迹视图的 Node 组件单测；通过 `npm --prefix astra-web test && npm --prefix astra-web run build`、Java 全量 `failOnWarning` `clean test`、`-Pweb` 单可执行 JAR 实包验收及独立门户 / `?embed=1`（`360px / 448px / 560px`）核验，同步更新相关说明文档
 
 ---
 
@@ -332,3 +350,4 @@
 | 2026-12-23 | M9-3 Helm 与部署 [x] | `.env.example`、README、学习指南、MCP 教程和部署说明已同步。`helm lint --strict deploy/helm` 通过，仅提示可添加图标。 | `helm template astra deploy/helm` 覆盖新建 RWX、已有 PVC + 双模型、单副本 emptyDir、站点 SFS + 自定义限额 + 纯内网关闭 MCP。逐组校验 76 个唯一环境变量、挂载与 Ingress 上限，11 组非法覆盖均被拒绝。未连接生产集群或真实 SFS。 |
 | 2026-12-23 | M9-3 依赖与数据库 [x] | 核对四模块 POM、102 份 Java 源文件与 Maven compile 依赖树。协议沿用 Jackson，core 沿用 networknt JSON Schema 校验器，无新增外部依赖，无 Spring、MyBatis、数据库驱动、Redis、ES 或 MCP 框架。 | openGauss 5.1 A 模式迁移测试通过。复扫 3 份 SQL、17 份 Mapper XML，23 张核心表无物理外键、禁用方言、空串等值判断或业务变量拼接。 |
 | 2026-12-23 | M9-3 产物与清理 [x] | 扫描 8 个前端产物、164 份日志与测试报告、12 个 JAR 和 157 个内嵌 JAR。比对本地非示例凭据、上传和生成文件的测试正文标记，Web 与日志另查手机号、工资明文等模式。 | 未发现上述泄露。PEM 标记仅来自 Netty 和 Tomcat，依赖与本机 Maven 仓库原件逐字节相同。实包退出，隔离资源及本轮临时目录已清理。`git diff --check` 通过，未执行 git commit。 |
+| 2026-12-23 | M9 收官审查与 M10 规划 | 独立审查通过 M9-1 ~ M9-3 并留存本地基线 `05f755f`。结合 `docs/astra-ui/` 淡蓝版设计稿与 6 条生产防偏红线，将 M10 Web 工作台焕新升级拆解为 `M10-1`（M9 遗留 3 项细节 + 淡蓝单侧栏壳层/首屏直发/双源附件输入坞/对话与文件抽屉）与 `M10-2`（会话内 `对话 \| 轨迹` 切换/三泳道时间轴/单步请求抽屉与单 JAR 全链路验收）两个切片。 | 实跑 `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 307 项通过（0 警告），`npm --prefix astra-web test && npm --prefix astra-web run build` 70 项通过，待开始 M10-1 |

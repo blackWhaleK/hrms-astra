@@ -21,7 +21,7 @@
 - **工作区路径**：`/Users/Admin/JavaProjects/hrms-astra`（macOS Apple Silicon `arm64`）
 - **JDK & Maven**：Temurin JDK `17.0.21.1` + Apache Maven `3.10.2`（Maven 安装在 `/Users/Admin/Library/apache-maven-3.10.2`，调用 `run_command` 跑 `mvn` 若遇沙箱拦截，设置 `BypassSandbox: true` 即可）
 - **本地容器**：已安装 `/Applications/OrbStack.app`，本机 Compose 运行 openGauss 5.1.0（`enmotech/opengauss-lite:5.1.0`，`A` 兼容模式，`localhost:5432/hrms_astra`）、Redis `6.2.20`（`redis:6.2.20-alpine`，`localhost:6379`）与 Elasticsearch 7.17.24（`localhost:9200`）。直接执行 `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 即可跑通全量单元与真库集成测试。
-- **已完成里程碑基线**：`M0 ~ M7` 已完成；当前进入 **M8：多业务系统扩展层（`astra-extend` + 招聘简历扩展）、“场景”概念统一与按场景独立端点 MCP 服务（v1.5）**。
+- **已完成里程碑基线**：`M0 ~ M9` 已完成；当前进入 **M10：Web 工作台淡蓝版焕新升级（对齐 `docs/astra-ui/` 设计稿，分 `M10-1`、`M10-2` 两切片交付）**。
 
 ---
 
@@ -153,6 +153,15 @@
 - **`astra-web` 全站“场景”文案统一、管理后台场景级 MCP 面板与全量交付（`M8-3`）**：
   - `astra-web` 是否保持零新增重型依赖，将管理后台“场景编排”、对话页场景选择器、审批规则、Trace 版本提示等统一改为“场景”（对话气泡中 AI 发言角色仍保留“助手”），并在 MCP 面板按场景展示开关、专属接入地址 `/mcp/{agentId}`、生效版本工具风险标签及支持按场景筛选审计？
   - 配置模板、Helm Chart、单可执行 JAR（`-Pweb`）打包与项目文档是否全部同步且全量测试 100% 通过？
+
+### M9 & M10 阶段（工作区 14 工具 / 四类 `EffectKind` / SFS 隔离 / `astra-web` 淡蓝版 UI 焕新）
+- **四类 `EffectKind`、SFS 沙箱与 MCP 门控（`M9-1 ~ M9-3`）**：
+  - 内核四模块是否保持零外部依赖（POI / PDFBox 仅在 `astra-extend`）？`LOCAL` 是否免审批免查单、异常直结 `failed`、崩溃携原 `effectId` 自幂等恢复？`INTERACTIVE` 是否仅限本人作答且不污染审批中心？
+  - `UserSandbox` 是否与 `/api/v1/files` 共用防软链/防穿越/配额锁？无状态 MCP 是否在配置锁与运行时双层阻断 `LOCAL / INTERACTIVE` 场景暴露？`Event.uiDetails` 是否严守仅用于 L4 薪酬加密红线？
+- **淡蓝版工作台焕新两切片防偏核查（`M10-1 ~ M10-2`）**：
+  - **零新增依赖与全站风格统一**：是否零新增 npm 包（仅用原生 CSS 变量与内联 SVG），且独立门户、`?embed=1`（`360/448/560px`）、审批中心、管理后台视觉统一无深浅割裂？
+  - **生产能力零退化**：是否默认保留侧栏“审批中心”与实时 `pendingApprovals` 角标、开发态 `IdentitySelect`、L4 工资条按需解锁（零浏览器存储）、业务审批卡跳链高亮、双向防死锁 `QuestionCard`（含已答回显）、制度出处、`ui_render` 四类视图、运行中 `STEER/FOLLOW_UP` 与取消回合？
+  - **新交互边界准确性**：首屏直发是否自动建会话并提交消息/双源附件（本机上传 + 引用“我的文件”已有沙箱路径）？用户气泡是否将尾部附件 JSON 渲染为附件胶囊而非裸 JSON？已有会话点击场景是否明确引导开启新对话而非篡改当前 `agentId`？会话内 `对话 | 轨迹` 三泳道与单步抽屉是否 100% 消费真实 `/trace` 账本数据并保留链头哈希与 `FAULTED` 篡改锁定警告（零硬编码假上下文行）？
 
 ---
 

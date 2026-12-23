@@ -56,6 +56,10 @@
   - 新增独立子模块 `astra-mcp`（引入官方 `spring-ai-starter-mcp-server-webmvc`，保持 `astra-core` 零外部框架依赖），复用 `X-Rlzy-Id` / `rlzy_id` 免登录身份解析、L4 工资条零薪资明文红线、分层记账（只读写 `mcp_call_audits`，写操作创建 `loop_id='astra.mcp'` 零外部 LLM 专属账本会话返回 `PENDING_APPROVAL` 并由内置 `astra_approval_status_get` 轮询回执）。
 - **M8：多业务系统扩展层（`astra-extend` + 招聘简历扩展）、“场景”概念统一与按场景独立端点 MCP 服务（v1.5）**
   - 将原 `astra-hr` 模块重命名为多业务系统扩展层 `astra-extend`，在 `com.company.hrms.astra.hr` 同级新增 `com.company.hrms.astra.recruit` 招聘扩展包（轻量双模式 `RecruitGateway`：`mock` 纯内存确定性数据不建模拟表 + `http` 适配预留；新增 `recruit_recent_resumes` 查询上海时区近 30 天简历工具，极简可选 `keyword` 入参，`MANAGER / HRBP / ADMIN` 部门隔离与手机号脱敏）；将界面文案与预置“助手”统一升级为“xxx场景”（新增 `招聘管理场景` `recruit-talent`，存量未手工改名的旧出厂名称启动幂等平滑升级，底层 `agents / agent_id` 保持兼容）；将 MCP 服务升级为按场景独立端点 `POST /mcp/{agentId}` + 纯场景级暴露开关 `mcp_scene_exposures`（仅暴露该场景当前 `active_revision` 绑定的工具集，写会话与审计直接关联 `agent_id`）。
+- **M9：工作区与通用 Agent 工具集（`workspace.files` + `workspace.common` 14 工具）、四类 `EffectKind` 与 SFS 隔离（v1.6）**
+  - 内核新增 `ToolMeta.EffectKind { NONE, LOCAL, INTERACTIVE, OUTWARD }`、`DecisionSnapshot.Kind.USER_QUESTION` 本人澄清挂起续跑与 `E_QUOTA`；在 `astra-extend` 新增 `com.company.hrms.astra.workspace` 双插件共 14 个工具、POI/PDFBox 解析生成、`UserSandbox` 与 `LocalEffectLedger` 幂等落盘；配套 `/api/v1/files`、提问作答接口、无状态 MCP 对 `LOCAL / INTERACTIVE` 工具三层门控、SFS 90 天/7 天保留期清理、`astra-web` 交互卡片（`echarts/core` + 安全 `marked`）与 Helm RWX SFS 卷集成。
+- **M10：Web 工作台淡蓝版焕新升级（对齐 `docs/astra-ui/` 设计稿，分 `M10-1`、`M10-2` 两切片交付）**
+  - 保持 Vue 3 纯 JS + 原生 CSS 零新增依赖，将独立门户收敛为单一可折叠浅蓝侧栏（生产默认保留审批中心与实时待办角标、开发身份切换与管理后台入口）并升级 `?embed=1` 窄栏顶栏；打通首屏选场景直发、`＋` 双源附件菜单（本机上传 + 引用“我的文件”已有沙箱文件）、清爽对话流（用户气泡附件胶囊、无头像助手排版与复制/耗时脚注、存量 L4/审批/提问/制度/图表卡片全保留）以及会话内 `对话 | 轨迹` 一键切换与三泳道真实账本轨迹检视。
 
 ### 2.3 本地构建与环境命令参考
 - **编译与全量单测**：`mvn clean test`
