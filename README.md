@@ -22,6 +22,7 @@ HRMS Astra 是一套面向企业内部人事场景的受控智能工作台，支
 - [系统架构与业务规格说明书 v1.6](docs/agnes-java-spec.md)
 - 《智能平台大模型应用服务接入手册 V1.6》为公司私有协议，公开版本不附带原文。获取方式见本文第 3.3 节。
 - [MCP 工具开发实战（Java 插件、HTTP 工具、授权调用与审批回执）](docs/mcp-tool-guide.md)
+- [外部业务系统 iframe 嵌入接入指南（URL 契约、组件示例、SSO 防篡改与 Nginx 配置）](docs/iframe-integration-guide.md)
 - [自研 HRMS HTTP 接口对接与验收契约](docs/hrms-http-integration.md)
 - [项目通俗学习指南](docs/LEARNING_GUIDE.md)
 - [开发规范与架构红线](AGENTS.md) ｜ [独立审查手册](docs/REVIEWER.md) ｜ [研发里程碑看板](docs/PROGRESS.md)
@@ -150,7 +151,7 @@ HRMS Astra 是一套面向企业内部人事场景的受控智能工作台，支
   1. **HRMS 侧接口准备**：按 [HRMS HTTP 对接契约](docs/hrms-http-integration.md) 暴露或适配 6 个内部端点（`/identity`、`/subordinates`、`/hrbp-scope`、`/read`、`/write`、`/receipts`），确保识别 `X-Rlzy-Id` / `rlzy_id`、写操作按 `Idempotency-Key` 幂等落单，且明确未落单的业务拒绝返回 `{"code":"E_RELATION","effect":"none"}`；
   2. **切换运行时参数**：设置 `ASTRA_HRMS_MODE=http`、`HRMS_API_BASE_URL=http://<真实HRMS内网地址>`、`HRMS_ALLOWED_HOSTS=<真实HRMS域名或IP>`、`HRMS_SERVICE_TOKEN=<服务鉴权Token>`，并将开发身份切换器关闭（`ASTRA_DEV_SWITCHER=false`）；
   3. **安全密钥与管理员配置**：用 `openssl rand -base64 32` 生成正式 32 字节密钥注入 `ASTRA_DETAILS_AES_KEY`（多副本必须共享同一密钥），并将 `ASTRA_ADMIN_IDS` 设为真实管理员的 `rlzy_id`（逗号分隔）；
-  4. **HRMS 前端 iframe 嵌入与反向代理配置**：嵌入地址为 `http://<astra域名或IP>:8080/?rlzy_id=<当前登录员工号>&embed=1`；若前置 Nginx / Ingress，务必对 `/api/v1/` 下的 SSE 流路径配置 **`proxy_buffering off;`** 与 **`proxy_read_timeout 3600s;`**。
+  4. **HRMS 及其他业务系统前端 iframe 嵌入与反向代理配置**：嵌入地址为 `http://<astra域名或IP>:8080/?embed=1&rlzy_id=<当前登录员工号>#/chat`；若前置 Nginx / Ingress，务必放行宿主域名 `frame-ancestors` 并对 `/api/v1/` 下的 SSE 流路径配置 **`proxy_buffering off;`** 与 **`proxy_read_timeout 3600s;`**，完整接入示例与排障见 [外部业务系统 iframe 嵌入接入指南](docs/iframe-integration-guide.md)。
 
 ### 3.5 内网实机一键启动模板与现场冒烟验收步骤
 
