@@ -130,6 +130,11 @@ class WorkspaceFileIntegrationTest {
         upload(client, "a.docx", out.toByteArray(), 400);
         upload(client, "a.xlsx", out.toByteArray(), 201);
         String preview = FILES + "/preview?offset=2&limit=1&path=uploads/a.";
+        upload(client, "a.csv", "name,note\nA,\"one,\ntwo\"\nB,three".getBytes(UTF_8), 201);
+        var csv = client.get(preview + "csv&sheet=CSV", EMPLOYEE, 200);
+        assertThat(csv.at("/content/0/1").asText()).isEqualTo("one,\ntwo");
+        assertThat(csv.path("nextOffset").asInt()).isEqualTo(3);
+        assertThat(client.get(preview + "csv", EMPLOYEE, 200).at("/content/0/line").asInt()).isEqualTo(2);
         var sheet = client.get(preview + "xlsx&sheet=Two", EMPLOYEE, 200);
         assertThat(sheet.get("sheets")).hasSize(2);
         assertThat(sheet.at("/content/0/0").asInt()).isEqualTo(3);

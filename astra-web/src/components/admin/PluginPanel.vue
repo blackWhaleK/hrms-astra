@@ -1,5 +1,6 @@
 <script setup>
 import { onMounted, ref } from 'vue'
+import { effectLabel } from '../../mcp.js'
 import { adminPath } from '../../admin.js'
 import { useAdminAction } from '../../composables/useAdminAction.js'
 
@@ -42,7 +43,7 @@ onMounted(refresh)
         <ul class="admin-tool-list">
           <li v-for="tool in plugin.tools" :key="tool.schema.name">
             <code>{{ tool.schema.name }}</code>
-            <span class="section-note">{{ tool.meta.sensitivity }} · {{ tool.meta.outward ? '外部写入 / 需审批' : '只读' }}</span>
+            <span class="section-note">{{ tool.meta.sensitivity }} · {{ effectLabel(tool.meta) }}</span>
             <p>{{ tool.schema.description }}</p>
           </li>
         </ul>

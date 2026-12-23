@@ -1,0 +1,8 @@
+export { default as ChatSession } from '../src/components/ChatSession.vue'
+export { default as WorkspaceDrawer } from '../src/components/WorkspaceDrawer.vue'
+export { default as UiView } from '../src/components/UiView.vue'
+export { default as ViewTable } from '../src/components/ViewTable.vue'
+export { default as PluginPanel } from '../src/components/admin/PluginPanel.vue'
+export { default as McpPanel } from '../src/components/admin/McpPanel.vue'
+export * from '../src/composables/useModelProvider.js'
+export * from '../src/composables/useWorkspaceFiles.js'

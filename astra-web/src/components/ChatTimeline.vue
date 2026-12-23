@@ -2,10 +2,16 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { approvalLabel, toolLabel } from '../approvalStatus.js'
 import { timelineRows } from '../timelineRows.js'
+import QuestionCard from './QuestionCard.vue'
+import FileArtifact from './FileArtifact.vue'
+import UiView from './UiView.vue'
+import MarkdownText from './MarkdownText.vue'
 import PolicyDrawer from './PolicyDrawer.vue'
 import SecurePayslip from './SecurePayslip.vue'
 
 const props = defineProps({
+  answer: Function,
+  answering: Boolean,
   timeline: { type: Object, required: true },
   previews: { type: Map, required: true },
   rlzyId: { type: String, required: true },
@@ -51,7 +57,8 @@ watch([rows, viewport, () => props.decisionId], () => {
     <template v-for="row in rows" :key="row.kind + '-' + row.position.seq">
       <article v-if="row.kind === 'message'" class="chat-message" :data-role="row.role">
         <h3>{{ row.role === 'USER' ? '你' : '助手' }}</h3>
-        <p class="plain-text">{{ row.text }}</p>
+        <MarkdownText v-if="row.role === 'ASSISTANT'" :text="row.text" />
+        <p v-else class="plain-text">{{ row.text }}</p>
       </article>
       <p v-else-if="row.kind === 'modelNotice'" class="revision-notice" role="status">{{ row.text }}</p>
       <p v-else-if="row.kind === 'revisionChange'" class="revision-notice">
@@ -81,6 +88,9 @@ watch([rows, viewport, () => props.decisionId], () => {
         </div>
         <p class="plain-text">{{ row.summary }}</p>
       </article>
+      <QuestionCard v-else-if="row.kind === 'questionCard'" :card="row" :answer="answer" :busy="answering" />
+      <UiView v-else-if="row.kind === 'uiView'" :view="row" />
+      <FileArtifact v-else-if="row.kind === 'fileArtifact'" :file="row" />
       <SecurePayslip
         v-else-if="row.kind === 'secureCard'"
         :session-key="timeline.sessionKey" :rlzy-id="rlzyId" :seq="row.position.seq"

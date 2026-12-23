@@ -116,3 +116,16 @@ retention:
   days: 90
   cron: "0 15 2 * * *"
   zone: Asia/Shanghai
+
+workspace:
+  # 全部副本共享同一 RWX 卷。生产环境按集群指定 SFS 存储类或已有 PVC。
+  persistence:
+    enabled: true
+    storageClass: csi-sfs
+    existingClaim: ""
+    size: 100Gi
+  maxUploadBytes: 20971520
+  maxRequestBytes: 26214400
+  maxWriteBytes: 10485760
+  userQuotaBytes: 1073741824
+  trashRetentionDays: 7

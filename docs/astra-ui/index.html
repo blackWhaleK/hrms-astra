@@ -1,0 +1,868 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Astra · 会话设计稿</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#edf5ff;--canvas:#ffffff;--card:#ffffff;--line:#dce7f4;--dim:#627790;--accent:#2475e8;--green:#168562;color-scheme:light;font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:#1c324e;background:var(--bg);-webkit-font-smoothing:antialiased}
+body,h1,h2,h3,p{margin:0}
+body{height:100vh;height:100dvh;display:flex;overflow:hidden}
+button,a,input,textarea{font:inherit;color:inherit}
+button,a{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;border:none;background:transparent;border-radius:8px;padding:7px 10px;white-space:nowrap}
+button:hover,a:hover{background:#e3efff;color:#135eac}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg{display:block;flex-shrink:0}
+.row{display:flex;align-items:center;gap:10px}
+.grow{flex:1;min-width:0}
+small,.sub{font-size:12px;color:var(--dim)}
+b,strong,h1,h2,h3{font-weight:600}
+.icon{width:31px;height:31px;padding:0;color:#627996}
+.brand{color:#1757a6;gap:9px;font-size:22px;font-weight:630;letter-spacing:-.7px;padding:0 6px 0 10px;height:62px;margin-bottom:13px}
+aside{width:248px;flex:none;padding:0 13px;display:flex;flex-direction:column;background:var(--bg)}
+nav{flex:1;overflow:auto;scrollbar-width:none}
+nav>*:is(button,a),.footlink{width:100%;justify-content:flex-start;padding:0 12px;gap:12px;height:39px;color:#334d6b}
+nav svg,.footlink svg{color:#557594}
+nav .new{color:#145fbf;background:#ffffff;box-shadow:0 2px 5px #2162a608;border:1px solid #d2e3f6;margin-bottom:6px;height:40px;font-weight:500}
+nav .new svg,.active svg{color:var(--accent)}
+nav small{margin-left:auto}
+.badge{color:#155cbd;background:#d6e8ff;padding:0 7px;border-radius:6px}
+.section{font-size:12px;letter-spacing:.6px;color:#657c98;margin:23px 12px 7px}
+nav .active{background:#d5e8ff;color:#115cbe}
+.history{font-size:13px;height:36px;gap:5px}
+.history span{text-align:left;overflow:hidden;text-overflow:ellipsis}
+.history.current{background:#ffffffcc;color:#165baa}
+.history small{font-size:11px}
+.profile{border-top:1px solid #d6e4f4;margin:8px 4px 0;padding:16px 5px 19px;font-size:13px}
+.avatar{width:33px;height:33px;display:grid;place-items:center;background:linear-gradient(140deg,#d8eeff,#a2caff);color:#184f98;border-radius:50%;position:relative;font-weight:600}
+.avatar:after{content:"";position:absolute;bottom:-1px;right:-1px;width:8px;height:8px;border-radius:50%;border:2px solid var(--bg);background:#25be8b}
+main{flex:1;min-width:0;margin:9px 9px 9px 0;background:var(--canvas);border:1px solid #d9e6f5;box-shadow:0 4px 18px #2967ad09;border-radius:16px;display:flex;flex-direction:column;overflow:hidden;position:relative}
+header{min-height:57px;border-bottom:1px solid #e2ebf5;padding:0 21px 0 26px;font-size:13px;color:#3e5876}
+header strong{font-size:15px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:#172f50}
+header .seg{display:flex;gap:2px;padding:3px;background:#e5f0fe;border-radius:9px}
+.seg a{height:27px;padding:0 13px;color:#57718f;border-radius:6px}
+.seg .on{font-weight:550;background:#ffffff;color:#1d66cb;box-shadow:0 1px 2px #315d921a}
+.sep{height:18px;width:1px;background:#d4dfef;margin:0 4px}
+.thread{overflow:auto;flex:1;scrollbar-width:thin;scrollbar-color:#c7dbef transparent}
+.latest{min-height:100%}
+.previous{border-bottom:1px solid var(--line);padding-bottom:24px}
+.column{width:min(820px,100% - 80px);margin:auto}
+.flow{padding-top:clamp(24px,4vh,54px);padding-bottom:12px}
+.question{margin-left:auto;padding:13px 18px;width:fit-content;max-width:88%;background:#e4f1ff;color:#163e70;border-radius:19px 19px 5px 19px;font-size:15px;line-height:1.65}
+.byline{margin:clamp(20px,3.5vh,42px) 0 12px;gap:9px}
+.answer{font-size:16px;line-height:1.85;letter-spacing:.12px;text-wrap:pretty}
+.answer strong{color:#1469d5;font-weight:600}
+.chart,.file{border:1px solid #dce7f4;background:var(--card);border-radius:15px}
+.chart{padding:14px 21px 15px;margin:18px 0 12px;position:relative}
+.chart .top{gap:11px}
+.chart h3{font-size:14px}
+.chart svg.plot{width:100%;height:clamp(126px,19vh,235px);overflow:visible}
+.graph{margin:22px 12px 0 31px;position:relative;color:var(--dim);font-size:11px;font-variant-numeric:tabular-nums}
+.axis{position:absolute;left:-32px;transform:translateY(-50%);text-align:right;width:19px}
+.dates{position:relative;height:16px;margin-top:10px}
+.dates span{position:absolute;transform:translateX(-50%)}
+.peak{white-space:nowrap;position:absolute;transform:translate(-50%,calc(-100% - 11px));border:1px solid #347fef;background:#347fef;color:#ffffff;border-radius:6px;font-size:12px;padding:2px 8px}
+.file{padding:14px 17px;gap:12px}
+.document{background:#dff7ef;border-radius:9px;width:39px;height:42px;display:grid;place-items:center;color:#14805f;flex:none}
+.file b,.file small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.file small{margin-top:3px}
+.file button,.file a,.lightBtn{font-size:13px;color:#345474;border:1px solid #d4e1f1;padding:6px 12px}
+.file a{border-color:transparent;color:#1a62be;background:#eaf3ff}
+dialog .file{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px 12px}
+dialog .file .grow{grid-column:2/-1}
+dialog .file b{white-space:normal;overflow-wrap:anywhere}
+dialog .file button{grid-column:2;justify-self:end}
+dialog .file :is(button,a) span{display:inline}
+.actions{gap:1px;margin:10px 0 0 -5px}
+.actions small{margin-left:8px}
+.dock{padding:0 0 22px;width:min(888px,100% - 60px);margin:0 auto}
+.progress{width:100%;padding:10px 14px;color:#56708e;justify-content:flex-start;font-size:12px;gap:8px}
+.progress svg:first-child{color:var(--green)}
+.composer{border:1px solid #bbd6f6;background:#ffffff;padding:14px 16px 12px;border-radius:22px;box-shadow:0 6px 24px #3a83d31a,0 1px 4px #2265ae08}
+.composer:focus-within{border-color:#599bf3}
+textarea{font-size:15px;display:block;resize:none;border:none;background:none;width:100%;height:clamp(43px,6vh,65px);padding:3px;outline:none!important}
+textarea::placeholder{color:#7387a1}
+.tools{gap:8px;color:#4d6889;font-size:13px}
+.tools .icon{border:1px solid #d4e3f4;border-radius:50%;color:#4f7196}
+.tools button:not(.icon),.model-switch{height:31px}
+.model-switch{position:relative;display:inline-flex;align-items:center;gap:6px;padding:0 8px;border-radius:8px;font-weight:500;color:#2c4e76}
+.model-switch:hover{background:#edf5ff}
+.model-switch:focus-within{outline:2px solid var(--accent)}
+.model-switch select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font:inherit}
+.tools .send{border:none;box-shadow:0 3px 8px #176de52e;border-radius:50%;background:#2475e8;color:#ffffff;width:35px;height:35px}
+.tools .send:hover{background:#155ac2}
+.tools .add:has(+ :popover-open){background:#e6f1ff;border-color:#8cbcf9;color:var(--accent)}
+#attach-menu{position:fixed;inset:auto;z-index:2;margin:0;padding:6px;width:min(246px,100vw - 24px);max-height:calc(100dvh - 24px);background:white;color:#203e60;border:1px solid #d7e5f5;border-radius:14px;box-shadow:0 8px 30px #1c487d22,0 2px 5px #2d57900a}
+#attach-menu button{width:100%;height:auto;padding:10px;justify-content:flex-start;gap:11px;font-size:14px;text-align:left;white-space:normal}
+#attach-menu svg{color:var(--accent)}
+#attach-menu small{display:block;font-size:12px;margin-top:2px}
+.attachments{display:flex;flex-wrap:wrap;gap:7px;max-height:94px;overflow:auto}
+.attachments:not(:empty){margin:0 0 10px}
+.chip{display:flex;align-items:center;gap:7px;max-width:min(100%,270px);padding:4px 5px 4px 10px;background:#eef6ff;border:1px solid #d4e7fc;color:#255383;font-size:13px;border-radius:10px}
+.chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip button{color:#577593;padding:4px}
+.chip button:hover{background:#d8eaff}
+.pick-file{display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:14px 12px;width:100%;border:1px solid var(--line);text-align:left;white-space:normal;overflow-wrap:anywhere}
+.pick-file svg{color:var(--accent)}
+.pick-file:disabled{cursor:default;background:#f1f6fd;color:#58748e}
+.scenelabel{font-size:13px;gap:6px;padding:0 8px}
+.scenelabel svg{color:var(--accent)}
+#steps{margin:0 0 6px 13px;line-height:2;color:#526e89;font-size:13px}
+.collapsed aside,.restore,.compact{display:none}
+.collapsed .restore,.embed .compact{display:inline-flex}
+.collapsed main{margin-left:9px}
+.embed main{margin:0;border:none;border-radius:0}
+.embed header{padding:0 14px}
+.embed header .row{gap:6px}
+.embed .wide,.embed .restore{display:none}
+.welcome{background:radial-gradient(ellipse at 50% 30%,#e8f4ff 0,transparent 59%),linear-gradient(#f8fbff 0%,white 94%);display:flex;flex:1;align-items:center;justify-content:center;flex-direction:column;padding:0 0 6vh;overflow:auto}
+.orbit{width:min(680px,100%);height:auto;max-height:25vh;margin-bottom:-12px}
+.welcome h1{font-size:clamp(24px,2.4vw,34px);font-weight:500;letter-spacing:1px;margin-bottom:33px}
+.welcome .dock{width:min(775px,100% - 48px)}
+.suggestions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.suggestions button{background:#ffffffb8;font-size:13px;color:#375574;border-radius:20px;border:1px solid #dbe8f6;padding:8px 15px}
+.suggestions svg{color:var(--accent)}
+.suggestions button:hover,.file :is(a,button):hover{border-color:#93bef5;background:#f4faff}
+dialog{margin:0 0 0 auto;border:1px solid #d7e6f8;background:var(--card);color:inherit;width:min(440px,100vw);max-width:100vw;height:100%;max-height:none;padding:24px;box-shadow:-15px 0 40px #315d921a}
+dialog::backdrop{background:#223e661e}
+dialog h2{font-size:17px;margin-bottom:25px}
+dialog p{line-height:1.8;color:#3f5f81;margin-bottom:18px}
+dialog button.item{width:100%;padding:13px 10px;justify-content:flex-start}
+dialog input{width:100%;background:var(--canvas);border:1px solid #d4e3f4;padding:10px 12px;border-radius:9px;margin-bottom:14px}
+table{border-collapse:collapse;width:100%;text-align:left;font-size:13px}
+td,th{border-bottom:1px solid #dfebf6;padding:10px 5px}
+#tip{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);max-width:95vw;background:#dceeff;box-shadow:0 5px 25px #25477324;padding:10px 15px;border-radius:10px;font-size:13px}
+[hidden]{display:none!important}
+</style>
+<style>
+.trace{flex:1;overflow:auto;scrollbar-width:thin;--edge:clamp(16px,2vw,32px);--item:clamp(30px,4.2vh,43px);font-variant-numeric:tabular-nums}
+.trace-summary{background:#f8fbff;border-bottom:1px solid var(--line);padding:13px var(--edge) 12px}
+.trace-summary>.row{gap:17px;flex-wrap:wrap}
+.mode{font-weight:550;padding:4px 0;gap:6px;color:#203e60}
+.mode svg,.round summary svg,.fold svg{transition:transform .15s}
+.mode[aria-expanded=false] svg,.round:not([open]) summary svg{transform:rotate(-90deg)}
+.fold[aria-expanded=true] svg{transform:rotate(180deg)}
+.stat{color:#60738a;font-size:13px;white-space:nowrap}
+.stat b{color:#223c5c;margin-left:4px;font-size:14px}
+.trace .search{margin-left:auto;border:1px solid #d0e0f2;border-radius:10px;height:32px;background:white;width:min(24vw,290px);padding:0 10px;gap:6px;color:#7791ae}
+.search:focus-within{border-color:#3983ec}
+.search input{padding:0;width:100%;min-width:0;outline:none;background:none;border:0;color:#25445e;font-size:13px}
+.search input::placeholder{color:#7286a1}
+.trace-summary>.filters-trace{gap:8px;margin-top:11px}
+.filters-trace button{gap:7px;font-size:12px;line-height:18px;border-radius:18px;padding:4px 12px;border:1px solid #d6e2f1;background:white;color:#344b65}
+.filters-trace button:is([aria-pressed=true],:hover){border-color:#639ff3;background:#e6f1ff;color:#125cb7}
+.filters-trace small{color:inherit;opacity:.85}
+.filters-trace i,.input-dot{height:7px;width:7px;background:var(--tone);border-radius:50%;display:inline-block;flex:none}
+.user{--tone:#56687c;--wash:#edf1f6}
+.assistant{--tone:#256ada;--wash:#e7f1ff}
+.context{--tone:#13815f;--wash:#def6ed}
+.tool{--tone:#995409;--wash:#fff2de}
+.run-config{font-size:13px;margin:10px 0 2px;color:#466383;line-height:1.9}
+.lanes{padding:14px var(--edge);border-bottom:1px solid var(--line);display:grid;gap:6px}
+.lane{display:flex;align-items:center;gap:12px;color:#536b85;font-size:12px;line-height:18px}
+.track{height:10px;position:relative;background:#ecf2fa;border-radius:8px;flex:1;margin-right:5px}
+.trace-bar{height:10px;min-width:3px;border-radius:8px;background:#488afa;position:absolute;top:0;padding:0}
+.trace-bar:hover,.trace-bar:focus-visible{background:#1662df;box-shadow:0 0 0 3px #488afa25}
+.trace-bar.tool{background:#efb257}
+.trace-bar.tool:hover{background:#dc9424}
+.input-point{padding:0;position:absolute;top:50%;transform:translateY(-50%);flex-direction:column;gap:0}
+.input-point:hover{outline:3px solid #e4efff}
+.input-dot{width:6px;height:6px}
+.round{border-bottom:1px solid var(--line);padding-bottom:4px}
+.round:not([open]){padding:0}
+.round summary{padding:10px var(--edge);background:#f7faff;gap:11px;cursor:pointer;font-size:13px;list-style:none;color:#28415f}
+.round summary::-webkit-details-marker{display:none}
+.round summary b{flex:none}
+.round summary .title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.round summary small{flex:none}
+.round summary:hover,.event:hover{background:#eef6ff}
+.events{padding-top:3px}
+@media(max-height:750px) and (min-width:781px){
+ .trace{--item:29px}
+ .round summary{padding-block:9px}
+}
+.event{display:grid;grid-template-columns:62px 84px 1fr auto;align-items:center;width:100%;min-height:var(--item);padding:3px var(--edge);text-align:left;border-radius:0;font-size:13px;gap:5px}
+.role{justify-self:start;color:var(--tone);background:var(--wash);font-size:12px;padding:1px 10px;line-height:19px;border-radius:12px}
+.snippet{overflow:hidden;text-overflow:ellipsis;color:#233c58}
+.elapsed{gap:6px;justify-self:end;padding-left:9px}
+.elapsed svg{color:var(--green)}
+.trace-empty{text-align:center;color:var(--dim);margin-top:55px}
+.request-tabs{gap:6px;flex-wrap:wrap;margin:20px 0}
+.request-tabs button{padding:6px 10px;font-size:13px;background:#eef5fc;color:#455d77}
+.request-tabs button[aria-pressed=true]{color:#115cc9;background:#dbeaff}
+.inspection h3{font-size:14px;margin:19px 0 6px;color:#24405e}
+.inspection p{font-size:13px;overflow-wrap:anywhere}
+.inspection ins,.inspection del{padding:5px 10px;display:block;margin:5px 0;border-radius:6px;line-height:1.65;font-size:13px}
+.inspection ins{color:#127352;background:#e4f7ed;text-decoration:none}
+.inspection del{color:#a03c49;background:#ffebed}
+@media(max-width:780px){
+.trace-summary>.row{gap:8px}
+.trace-summary>.filters-trace{gap:5px}
+.filters-trace button{padding:4px 8px;gap:4px}
+.trace .search{width:150px}
+.event{grid-template-columns:42px 65px 1fr auto}
+}
+@media(max-width:590px){
+.trace .search{order:2;width:100%;margin-top:3px}
+.fold{margin-left:auto}
+.trace-summary>.row{gap:6px}
+.mode,.stat,.stat b{font-size:12px}
+.event{grid-template-columns:auto 1fr auto;gap:4px;padding:7px 14px}
+.event .snippet{grid-row:2;grid-column:1/-1;white-space:normal;overflow-wrap:anywhere}
+.event .role{grid-column:1;grid-row:1}
+.event small:first-child{grid-column:2}
+.round summary{gap:6px}
+.filters-trace button{padding:3px 7px}
+}
+
+.host{background:#f5f6fa;color:#212736;color-scheme:light;display:grid;grid-template-rows:64px minmax(0,1fr);grid-template-columns:minmax(0,1fr) var(--host-width,clamp(420px,35vw,580px))}
+.host #app>section{padding:0 32px;overflow:auto}
+.host #app>header{grid-column:1/-1;border-color:#e4e6ef;background:white;color:#4f586c;padding:0 30px;gap:30px;font-size:14px}
+.host #app>header b{font-size:18px;letter-spacing:.1px;color:#222941}
+.host #app>header .sel{font-weight:600;color:#465adb;border-bottom:2px solid #465adb;line-height:61px}
+.host .avatar{width:30px;height:30px}
+.host .avatar:after{display:none}
+.host a{color:#4e58b3;border:1px solid #dee0f4;background:#f5f6ff}
+.host select{font:inherit;color:#51596d;padding:7px 10px;border:1px solid #e0e3ed;background:#fff;border-radius:7px}
+.host iframe{height:100%;width:100%;min-width:0;border:0;box-shadow:-4px 0 18px #1417220d;background:var(--canvas)}
+.host h2{font-size:24px;margin:29px 0 24px}
+.host .box{background:white;border-radius:13px;border:1px solid #e6e8f0;padding:0 21px}
+.host .tabs{white-space:nowrap;height:59px;gap:28px;color:#606779;font-size:14px}
+.host .tabs b{color:#455bd2}
+.filters{margin-bottom:16px;gap:12px}
+.filters span{border-radius:7px;color:#666f83;font-size:13px;gap:20px;padding:8px 13px;border:1px solid #e2e5ed}
+.filters span:first-child{color:#9196a5;gap:9px}
+.host td,.host th{border-color:#ecedf2;padding:16px 12px;white-space:nowrap;color:#51596d}
+.host th{background:#f7f8fc;padding:12px;font-weight:500;color:#757a8b}
+.host td:first-child{color:#2a3246;font-weight:500}
+.person{display:inline-grid;place-items:center;border-radius:50%;width:30px;height:30px;background:#edf0ff;color:#525ea7;margin-right:11px}
+tr:nth-child(3n) .person{background:#fff0e5;color:#ad7050}
+tr:nth-child(3n + 1) .person{background:#dff5f3;color:#357f7b}
+.tag{padding:4px 9px;border-radius:6px;font-size:12px;background:#eef2ff;color:#4860cd}
+.t1{background:#fff4e3;color:#a26a08}
+.t2{background:#e6f7f1;color:#23825f}
+@media(max-width:1150px){
+aside{width:220px}
+header{padding:0 12px}
+header.row{gap:6px}
+.host .tabs span:last-child,.host .optional,.host tbody td:nth-child(3),.host th:nth-child(3){display:none}
+.host #app>section{padding:0 15px}
+.host #app>header{gap:13px}
+}
+@media(max-width:950px){
+body:not(.open) aside{display:none}
+.open aside{display:flex;position:absolute;inset:0 auto 0 0;z-index:3;width:250px;box-shadow:10px 0 45px #26548020}
+main{margin-left:9px}
+.restore{display:flex}
+.host{grid-template-columns:minmax(0,1fr) 400px}
+.host select{display:none}
+.host th:nth-child(4),.host td:nth-child(4),.host .tabs span:last-child{display:none}
+}
+@media(max-width:760px){
+.host{display:grid;grid-template-columns:100%;grid-template-rows:55px minmax(0,1fr)}
+.host #app>section,.host #app>header>span,.host #app>header>.avatar{display:none}
+.host #app>header{justify-content:space-between;padding:0 14px}
+main,.collapsed main{margin:0;border:none;border-radius:0}
+header{min-height:50px}
+header .wide,header .sep{display:none}
+.seg a{padding:0 7px}
+header button{padding:5px 6px}
+header strong{font-size:14px}
+.column{width:calc(100% - 36px)}
+.flow{padding:21px 0 8px}
+.question{font-size:14px;max-width:93%;padding:11px 14px}
+.byline{margin:21px 0 10px}
+.answer{font-size:14px;line-height:1.8}
+.chart{padding:10px 13px 13px;margin:14px 0 10px}
+.chart .top{gap:5px}
+.graph{margin:20px 10px 0 21px;font-size:10px}
+.chart svg.plot{height:clamp(102px,15vh,155px)}
+.dates{margin-top:8px}
+.peak{font-size:11px;padding:1px 5px}
+.file{padding:11px;gap:9px}
+.file b{font-size:13px}
+.document{width:32px;height:36px}
+.file small{font-size:11px}
+.file a,.file button{padding:7px}
+.file button span,.file a span{display:none}
+.dock{width:calc(100% - 28px);padding-bottom:14px}
+.composer{padding:10px 12px;border-radius:18px}
+textarea{height:44px;font-size:14px}
+.progress{padding:9px 7px}
+.tools .send{width:32px;height:32px}
+.welcome .dock{width:calc(100% - 30px)}
+.welcome h1{font-size:22px}
+.suggestions{padding:0 18px}
+}
+@media(max-width:540px){
+header.row{gap:3px}
+header .hideSmall,header .sep{display:none}
+.tools{gap:4px;font-size:12px}
+.tools .scenelabel,.model-switch{font-size:12px;gap:4px;padding:0 5px}
+.seg a{gap:3px;font-size:12px;padding:0 6px}
+.host #app>header{gap:5px}
+header .compact{display:inline-flex}
+header button{gap:5px}
+}
+@media(max-width:380px){.chart .top small,.scenelabel svg{display:none}.chart h3{flex:1}.file{gap:6px}.file small{font-size:10px}}
+@media(max-height:780px){
+nav>*:is(button,a){height:35px}
+nav .history{height:33px}
+.section{margin-top:16px}
+.brand{margin-bottom:5px}
+.profile{padding:12px 5px}
+}
+@media(max-height:720px) and (max-width:760px){
+.flow{padding:15px 0 4px}
+.byline{margin:12px 0 6px}
+.chart{padding:6px 12px 10px;margin:9px 0}
+.graph{margin-top:13px}
+.chart svg.plot{height:90px}
+.actions{margin-top:4px}
+.file{padding:8px 10px}
+.dock{padding-bottom:10px}
+.composer{padding:8px 10px}
+textarea{height:36px}
+}
+@media(max-height:800px) and (min-width:761px){
+.flow{padding-top:20px}
+.byline{margin:14px 0 7px}
+.chart{padding:8px 18px 10px;margin:10px 0}
+.graph{margin-top:13px}
+.chart svg.plot{height:clamp(90px,15vh,135px)}
+.file{padding:10px 14px}
+.dock{padding-bottom:14px}
+.composer{padding:11px 15px}
+textarea{height:41px}
+.actions{margin-top:5px}
+}
+</style>
+<body>
+<svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
+<linearGradient id="shine" x2="1" y2="1"><stop stop-color="#5dc4ff"/><stop offset=".5" stop-color="#3288f6"/><stop offset="1" stop-color="#154fc8"/></linearGradient>
+<symbol id="logo" viewBox="0 0 36 36">
+<path fill="url(#shine)" d="M2 31 15.9 4.7Q18 1 20.1 4.7L34 31h-7.8L18 13.6 9.7 31Z"/>
+<path fill="#328bfa" d="M18 19Q19 26 25 27Q19 28 18 35Q17 28 11 27Q17 26 18 19"/>
+</symbol></defs></svg>
+<div id="app" style="display:contents"></div>
+<dialog id="drawer"></dialog>
+<div id="tip" hidden></div>
+<script>
+const paths={
+ panel:'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M9 4v16',
+ edit:'M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M17 4l3 3M10 11l9-9 3 3-9 9-4 1Z',
+ search:'M18 10.5a7.5 7.5 0 1 0-15 0 7.5 7.5 0 1 0 15 0M16 16l5 5',
+ check:'M9 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V5q0-2-2-2h-3M9 2h6v4H9zM8 13l3 3 5-6',
+ folder:'M3 7V5q0-1 2-1h5l2 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V7Zm0 3h18',
+ user:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-1a8 6 0 0 1 16 0v1',
+ team:'M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M3 20a7 5 0 0 1 14 0M17 4a4 4 0 0 1 0 8M18 15q4 1 4 5',
+ office:'M3 21h18M5 21V4l10-2v19M15 10h5v11M9 7h2M9 11h2M9 15h2',
+ case:'M9 6V3h6v3M3 6h18v14H3zM3 11q9 4 18 0M12 12v3',
+ chat:'M5 4h14q2 0 2 2v10q0 2-2 2H9l-6 4V6q0-2 2-2Z',
+ trace:'M8 5a2.5 2.5 0 1 0-5 0 2.5 2.5 0 1 0 5 0M21 19a2.5 2.5 0 1 0-5 0 2.5 2.5 0 1 0 5 0M8 5h9a3.5 3.5 0 0 1 0 7H7a3.5 3.5 0 0 0 0 7h9',
+ down:'M6 9l6 6 6-6', up:'M12 20V4m-7 7 7-7 7 7',plus:'M5 12h14M12 5v14',
+ download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
+ upload:'M12 15V3m-5 5 5-5 5 5M4 15v4q0 2 2 2h12q2 0 2-2v-4',
+ sheet:'M5 2h10l4 4v16H5ZM14 2v6h5M8 12h8M8 16h8M12 12v7',
+ eye:'M2 12Q12-3 22 12Q12 27 2 12M15 12a3 3 0 1 0-6 0 3 3 0 1 0 6 0',
+ copy:'M9 8h11v13H9zM5 16H3V3h11v2',
+ ok:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6',
+ close:'M5 5l14 14M5 19 19 5',
+ embed:'M3 4h18v16H3zM15 4v16M6 9h5M6 13h3',
+ gear:'M10 3h4l1 2 2 1 2-.3 2 3-1.5 2v2l1.5 2-2 3-2-.3-2 1-1 2h-4l-1-2-2-1-2 .3-2-3 1.5-2v-2L3 9l2-3 2 .3 2-1zM15.5 12a3.5 3.5 0 1 0-7 0 3.5 3.5 0 1 0 7 0',
+ bars:'M4 20v-6M10 20V4M16 20V9M22 20V3',
+ layers:'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
+ arrow:'M20 12H4m6-6-6 6 6 6',
+}
+
+const app=document.querySelector('#app'),drawer=document.querySelector('#drawer')
+const embed=new URLSearchParams(location.search).get('embed')==='1'
+// 仅控制原型导航，便于后续重新展示审批中心。
+const showApprovalCenter=false
+const logo=(size=30)=>`<svg width="${size}" height="${size}" aria-hidden="true"><use href="#logo"/></svg>`
+const icon=(name,size=17)=>`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`
+const btn=(name,label,fn,css='')=>`<button type="button" class="icon ${css}" title="${label}" aria-label="${label}" onclick="${fn}">${icon(name,18)}</button>`
+const sessions=['近 30 天简历投递分析','筛选 Java 开发候选人','本月部门考勤汇总','年假余额与结转规则','研发部补卡申请','查询入职材料清单']
+const times=['刚刚','10:26','昨天','周五','12/15','12/12']
+const scenes=['员工自助场景','部门经理场景','HRBP 专员场景','招聘管理场景']
+const symbols=['user','team','office','case']
+let scene=3,model='DeepSeek'
+// 原型仅使用本地样例。回复、图表、预览和下载共享同一组日统计。
+const values=[4,6,5,8,12,8,7,4,5,9,8,10,14,10,8,9,7,12,15,11,9,6,10,14,12,18,13,10,12,15]
+const total=values.reduce((a,b)=>a+b)
+const date=i=>i<8?'11/'+(23+i):'12/'+String(i-7).padStart(2,'0')
+const csv='日期,投递量\n'+values.map((n,i)=>`2026/${date(i)},${n}`).join('\n')
+const fileName='近30天简历投递明细.csv'
+const summary=`近 30 天共收到 ${total} 份简历，日均 ${(total/30).toFixed(1)} 份。12 月 18 日投递量最高，达到 18 份。`
+function side(view){
+return `<aside>
+ <div class="row brand">${logo(29)}<span class="grow">Astra</span>${btn('panel','收起侧栏','toggleNav()')}</div>
+ <nav>
+ <a href="#new" class="new" onclick="start(scene)">${icon('edit',18)}新对话<small>⇧ ⌘ O</small></a>
+ <button onclick="searchSessions()">${icon('search',18)}搜索会话<small>⌘ K</small></button>
+ ${showApprovalCenter?`<button onclick="approvals()">${icon('check',18)}审批中心<small class="badge">3</small></button>`:''}
+ <button onclick="files()">${icon('folder',18)}我的文件</button>
+ <div class="section">工作场景</div>
+ ${scenes.map((s,i)=>`<button onclick="start(${i})" class="${scene===i?'active':''}">${icon(symbols[i],18)}${s}</button>`).join('')}
+ <div class="section">最近会话</div>
+ ${sessions.map((s,i)=>`<button class="history ${!i&&view!=='new'?'current':''}" onclick="historyItem(${i})"><span class="grow">${s}</span><small>${times[i]}</small></button>`).join('')}
+ </nav>
+ <a class="footlink" href="#iframe">${icon('embed',18)}嵌入预览</a>
+ <div class="row profile"><div class="avatar">林</div><div class="grow"><b>林悦</b><br><small>人力资源部</small></div>${btn('gear','管理后台','manage()')}</div>
+ </aside>`
+}
+function header(view){
+return `<header class="row">
+ ${embed?`<div class="row">${logo(23)}<strong>Astra</strong></div>`:btn('panel','展开侧栏','toggleNav()','restore')}
+ <strong class="grow">${embed?'':view==='new'?'新对话':sessions[0]}</strong>
+ ${!embed&&view!=='new'?`<div class="seg">
+  <a class="${view==='chat'?'on':''}" href="#chat">${icon('chat',15)}对话</a>
+  <a class="${view==='trace'?'on':''}" href="#trace">${icon('trace',15)}轨迹</a>
+ </div><div class="sep"></div>`:''}
+ <button onclick="files()" title="我的文件" aria-label="我的文件">${icon('folder',18)}<span class="wide">我的文件</span></button>
+ ${embed?btn('search','搜索会话','searchSessions()')+btn('edit','新对话','start(scene)'):btn('embed','预览嵌入模式',"location.hash='iframe'",'hideSmall')}
+ </header>`
+}
+function trend(){
+ const points=values.map((v,i)=>[i*720/29,120-v*6])
+ let line='M0 96'
+ for(let i=1;i<points.length;i++){
+   const [x,y]=points[i], [a,b]=points[i-1]
+   line+=` C${a+9} ${b} ${x-9} ${y} ${x} ${y}`
+ }
+ return `<div class="chart">
+ <div class="row top"><h3>每日简历投递量</h3><small class="grow">11/23 – 12/22</small>${btn('download','下载趋势图','saveChart()')}</div>
+ <div class="graph">
+ <div style="position:relative"><svg id="plot" class="plot" viewBox="0 0 720 120" preserveAspectRatio="none" role="img" aria-label="每日简历投递量，12月18日最高18份">
+ <defs>
+ <linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#54a9ff" stop-opacity=".38"/><stop offset="1" stop-color="#80c5ff" stop-opacity=".01"/></linearGradient>
+ <linearGradient id="curve"><stop stop-color="#2688f8"/><stop offset=".73" stop-color="#3579f2"/><stop offset="1" stop-color="#1c9bee"/></linearGradient>
+ </defs>
+ ${[0,30,60,90,120].map(y=>`<path d="M0 ${y}H720" stroke="#dbe8f6" stroke-width=".8" stroke-dasharray="${y===120?'none':'3 4'}"/>`).join('')}
+ <path d="${line} V120H0Z" fill="url(#area)"/>
+ <path d="${line}" vector-effect="non-scaling-stroke" fill="none" stroke="url(#curve)" stroke-width="2.65" stroke-linecap="round"/>
+ <path d="M${points[25][0]} 12V120" stroke="#478ff6" opacity=".65" stroke-dasharray="3 3"/>
+ </svg>
+ ${[20,15,10,5,0].map((n,i)=>`<span class="axis" style="top:${i*25}%">${n}</span>`).join('')}
+ <div style="position:absolute;top:10%;left:${2500/29}%;width:9px;height:9px;border:2px solid #ffffff;border-radius:50%;background:#2b77f3;box-shadow:0 0 0 5px #5198f633;transform:translate(-50%,-50%)"></div>
+ <div class="peak" style="top:10%;left:${2500/29}%">18 份</div>
+ </div><div class="dates">${[0,6,12,18,24,29].map(i=>`<span style="left:${100*i/29}%">${date(i)}</span>`).join('')}</div>
+ </div></div>`
+}
+function file(){
+return `<div class="row file"><div class="document">${icon('sheet',24)}</div>
+ <div class="grow"><b>${fileName}</b><small>CSV 表格 · 30 行</small></div>
+ <button onclick="preview()" aria-label="在线预览">${icon('eye',16)}<span>在线预览</span></button>
+ <a href="data:text/csv;charset=utf-8,${encodeURIComponent('\uFEFF'+csv)}" download="${fileName}" aria-label="下载">${icon('download',16)}<span>下载</span></a></div>`
+}
+const acceptedTypes=['txt','md','csv','json','xlsx','docx','pdf']
+const maxFileBytes=20*1024*1024
+const attachments=new Map()
+function attachmentPicker(){
+ return `<button type="button" class="icon add" popovertarget="attach-menu" title="添加附件" aria-label="添加附件">${icon('plus',18)}</button>
+ <div id="attach-menu" popover="auto" aria-label="附件来源" ontoggle="if(event.newState==='open') positionPicker()">
+ <button type="button" onclick="chooseLocalFiles()">${icon('upload',19)}<span>从本机上传<small>支持多选，单个文件限 20 MB</small></span></button>
+ <button type="button" onclick="chooseWorkspaceFile()">${icon('folder',19)}<span>从我的文件选择<small>引用工作区已有文件</small></span></button>
+ </div>
+ <input id="local-files" type="file" multiple hidden accept="${acceptedTypes.map(ext=>'.'+ext).join(',')}" onchange="addLocalFiles(this)">`
+}
+function compose(home=false){
+ return `<div class="dock">
+ ${home?'':`<button class="progress" onclick="const steps=document.querySelector('#steps');steps.hidden=!steps.hidden">${icon('ok',15)}已完成 3 项任务 ${icon('down',13)}</button>
+ <div id="steps" hidden>1　查询近 30 天简历<br>2　按投递日期汇总并生成趋势图<br>3　整理并交付 CSV 表格</div>`}
+ <div class="composer">
+ <div class="attachments" aria-label="待发送附件" aria-live="polite"></div>
+ <textarea aria-label="输入消息" placeholder="${home?'描述你想完成的事，@ 引用文件':'继续提问，或 @ 引用文件'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();send()}"></textarea>
+ <div class="row tools">${attachmentPicker()}
+ <button class="row scenelabel" onclick="chooseScene()">${icon(symbols[scene],16)}${scenes[scene]}${icon('down',13)}</button><div class="grow"></div>
+ <label class="model-switch" title="切换模型，下一回合生效">
+ <span id="model">${model}</span>${icon('down',13)}
+ <select aria-label="切换模型" onchange="selectModel(this.value)">
+ ${['DeepSeek','内网智能网关'].map(name=>`<option ${name===model?'selected':''}>${name}</option>`).join('')}
+ </select></label>
+ ${btn('up','发送','send()','send')}</div>
+ </div></div>`
+}
+function chat(){
+ const first=traceRounds[0].events
+ return `<div class="thread"><div class="column flow previous">
+ <div class="question">${first[0].text}</div>
+ <div class="row byline"><b>助手</b><small>14:31</small></div>
+ <p class="answer">${first.at(-1).text}</p>
+ </div><div class="column flow latest">
+ <div class="question">${question}</div>
+ <div class="row byline"><b>助手</b><small>14:32</small></div>
+ <p class="answer">近 30 天共收到 <strong>${total} 份</strong>简历，日均 ${(total/30).toFixed(1)} 份。12 月 18 日投递量最高，达到 <strong>18 份</strong>。</p>
+ ${trend()}${file()}
+ <div class="row actions">${btn('copy','复制摘要','copyText()')}<small>DeepSeek · 用时 8.6 秒</small></div>
+ </div></div>${compose()}`
+}
+
+
+function welcome(){
+ const prompts=[
+ ['查年假余额','查看考勤记录','查询休假制度'],
+ ['汇总团队考勤','查询部门人员','查看本月请假'],
+ ['查询员工档案','查看部门考勤','查找人事制度'],
+ ['分析简历投递趋势','筛选前端简历','按岗位汇总简历']
+ ]
+ const rays=Array.from({length:36},(_,i)=>`<ellipse rx="${113-i*.68}" ry="${18+i*.58}" transform="rotate(${i*2.1-51})" opacity="${.15+i*.008}"/>`).join('')
+ return `<div class="welcome">
+ <svg class="orbit" viewBox="0 0 680 213" aria-hidden="true">
+ <defs>
+ <radialGradient id="aura"><stop stop-color="#83c5ff" stop-opacity=".32"/><stop offset="1" stop-color="#8bc7ff" stop-opacity="0"/></radialGradient>
+ <linearGradient id="silk"><stop stop-color="#54a9ff"/><stop offset=".36" stop-color="#369af4" stop-opacity=".13"/><stop offset=".58" stop-color="#308df0" stop-opacity=".13"/><stop offset="1" stop-color="#408af5"/></linearGradient>
+ </defs>
+ <ellipse cx="340" cy="101" rx="251" ry="105" fill="url(#aura)"/>
+ <g transform="translate(340 102)" fill="none" stroke="url(#silk)" stroke-width=".78">${rays}</g>
+ <use x="309" y="67" width="62" height="62" href="#logo"/>
+ <path fill="#3c8cf2" d="M419 43q0 8 7 8-7 0-7 8 0-8-7-8 7 0 7-8M231 114q0 6 6 6-6 0-6 6 0-6-6-6 6 0 6-6"/>
+ </svg>
+ <h1>林悦，今天想先处理什么？</h1>
+ ${compose(true)}<div class="suggestions">${prompts[scene].map((s,i)=>`<button onclick="suggest('${s}')">${icon(['bars','search','layers'][i],15)}${s}</button>`).join('')}</div>
+ </div>`
+}
+
+const question='帮我画出近 30 天的简历投递趋势，再导出每日明细。'
+const roles={user:'用户',assistant:'助手',context:'上下文',tool:'工具'}
+const traceRounds=[
+ {events:[
+   {role:'user',text:'你可以帮我做哪些招聘分析？'},
+   {role:'context',text:'运行时上下文 · 招聘管理场景 v3 · DeepSeek'},
+   {role:'context',text:'数据范围 · 仅查询管辖部门近 30 天的简历，联系方式已脱敏'},
+   {role:'assistant',text:'我可以统计简历投递趋势、按岗位汇总投递量，也可以把结果整理成表格。',step:1,ms:3400}
+ ]},
+ {events:[
+   {role:'user',text:question},
+   {role:'context',text:'运行时上下文 · 招聘管理场景 v3 · DeepSeek'},
+   {role:'context',text:'查询时间范围 · 2026 年 11 月 23 日至 12 月 22 日 · 上海时区'},
+   {role:'tool',name:'recruit_recent_resumes',text:`查询近 30 天简历 · 共 ${total} 份`,step:1,ms:800},
+   {role:'tool',name:'ui_render',text:'绘制每日简历投递量趋势图 · 30 个数据点',step:2,ms:400},
+   {role:'tool',name:'file_write',text:'按投递日期写入 CSV 表格 · 30 行',step:2,ms:800},
+   {role:'tool',name:'file_present',text:`交付文件 · ${fileName}`,step:2,ms:300},
+   {role:'assistant',text:summary,step:3,ms:2100}
+ ]}
+]
+// 运行耗时按毫秒累计，空闲时间不计入各轮。模型与工具区间共用一套坐标。
+const intervals=[
+ {round:0,step:1,ms:3400,tokens:[864,68],completion:'说明可用的招聘分析能力'},
+ {round:1,step:1,ms:1800,tokens:[953,42],completion:'请求查询近 30 天简历'},
+ {round:1,event:3},
+ {round:1,step:2,ms:2400,tokens:[1835,412],completion:'按日汇总，生成趋势图和文件'},
+ {round:1,event:4},
+ {round:1,event:5},
+ {round:1,event:6},
+ {round:1,step:3,ms:2100,tokens:[2103,105],completion:'汇总投递量并回复用户'}
+]
+let duration=0
+for(const interval of intervals){
+ interval.start=duration
+ if(interval.event!==undefined)interval.ms=traceRounds[interval.round].events[interval.event].ms
+ duration+=interval.ms
+}
+const calls=intervals.filter(t=>t.step)
+const seconds=ms=>Number((ms/1000).toFixed(1))+' 秒'
+const roundDuration=i=>intervals.reduce((n,t)=>n+(t.round===i?t.ms:0),0)
+function lanes(){
+ const input=traceRounds.map((r,i)=>{
+   const first=intervals.find(t=>t.round===i)
+   return `<button class="input-point" style="left:${100*first.start/duration}%" title="定位第 ${i+1} 轮输入" aria-label="定位第 ${i+1} 轮输入" onclick="jumpToRound(${i})"><i class="input-dot user"></i><i class="input-dot context"></i></button>`
+ }).join('')
+ function bar(t,index){
+   const tool=traceRounds[t.round].events[t.event]
+   const label=`第 ${t.round+1} 轮 · ${tool?tool.name:`第 ${t.step} 步模型推理`} · ${seconds(t.ms)}`
+   const action=tool?`eventInfo(${t.round},${t.event})`:`requestInfo(${index})`
+   return `<button class="trace-bar ${tool?'tool':''}" title="${label}" aria-label="${label}" style="left:${100*t.start/duration}%;width:calc(${100*t.ms/duration}% - 2px)" onclick="${action}"></button>`
+ }
+ const bars=intervals.map(bar)
+ const lane=(label,body)=>`<div class="lane">${label}<div class="track">${body}</div></div>`
+ return `<div class="lanes" aria-label="执行时间轴">${lane('输入',input)}
+ ${lane('模型',bars.filter((_,i)=>intervals[i].step).join(''))}
+ ${lane('工具',bars.filter((_,i)=>intervals[i].event!==undefined).join(''))}</div>`
+}
+function trace(){
+ const events=traceRounds.flatMap(r=>r.events)
+ const filters=Object.entries(roles).map(([key,name])=>`<button class="${key}" data-role="${key}" aria-pressed="false" onclick="selectRole(this)"><i></i>${name}<small>${events.filter(e=>e.role===key).length}</small></button>`).join('')
+ return `<section class="trace" aria-label="执行轨迹">
+ <div class="trace-summary">
+ <div class="row"><button class="mode" aria-expanded="false" onclick="toggleBlock(this,'config')">${icon('down',15)}运行模式</button>
+ <span class="stat">时长 <b>${seconds(duration)}</b></span><span class="stat">轮次 <b>${traceRounds.length}</b></span><span class="stat" title="模型调用次数">模型调用 <b>${calls.length}</b></span>
+ <label class="row search">${icon('search',16)}<input type="search" id="trace-query" aria-label="搜索轨迹" placeholder="搜索轨迹" oninput="filterTrace()"></label>
+ <button class="icon fold" aria-expanded="true" aria-label="展开或收起筛选与时间轴" onclick="toggleBlock(this,'filters');document.querySelector('.lanes').hidden=document.querySelector('#filters').hidden">${icon('down',16)}</button></div>
+ <div class="run-config" id="config" hidden>默认循环　／　招聘管理场景 v3　／　DeepSeek　／　仅展示已授权数据</div>
+ <div class="row filters-trace" id="filters"><button data-role="" aria-pressed="true" onclick="selectRole(this)">全部</button>${filters}</div>
+ </div>${lanes()}
+ ${traceRounds.map((r,i)=>`<details class="round" open>
+ <summary class="row">${icon('down',15)}<b>第 ${i+1} 轮</b><span class="title">「${r.events[0].text}」</span><small><span class="count">${r.events.length}</span> 条 · ${seconds(roundDuration(i))}</small></summary>
+ <div class="events">${r.events.map((e,j)=>`<button class="event" onclick="eventInfo(${i},${j})">
+ <small>${e.step?`第 ${e.step} 步`:''}</small><span class="role ${e.role}">${roles[e.role]}</span>
+ <span class="snippet">${e.name?e.name+' · ':''}${e.text}</span>
+ ${e.ms?`<small class="row elapsed">${icon('ok',15)}${seconds(e.ms)}</small>`:''}</button>`).join('')}</div>
+ </details>`).join('')}
+ <div class="trace-empty" hidden>没有匹配的轨迹记录。<button onclick="resetTrace()">清空筛选</button></div>
+ </section>`
+}
+function toggleBlock(button,id){
+ const section=document.getElementById(id)
+ section.hidden=!section.hidden
+ button.setAttribute('aria-expanded',String(!section.hidden))
+}
+function selectRole(button){
+ document.querySelectorAll('#filters button').forEach(b=>b.setAttribute('aria-pressed',String(b===button)))
+ filterTrace()
+}
+function filterTrace(){
+ const query=document.querySelector('#trace-query').value.trim().toLowerCase()
+ const role=document.querySelector('#filters [aria-pressed=true]').dataset.role
+ let matches=0
+ document.querySelectorAll('.round').forEach((section,i)=>{
+   let count=0
+   section.querySelectorAll('.event').forEach((row,j)=>{
+     const e=traceRounds[i].events[j]
+     row.hidden=Boolean((role&&role!==e.role)||!row.textContent.toLowerCase().includes(query))
+     if(!row.hidden)count++
+   })
+   matches+=count
+   section.querySelector('.count').textContent=count
+   section.hidden=!count
+   section.open=true
+ })
+ document.querySelector('.trace-empty').hidden=matches!==0
+}
+function resetTrace(){
+ document.querySelector('#trace-query').value=''
+ selectRole(document.querySelector('#filters button'))
+}
+function jumpToRound(i){
+ resetTrace()
+ const section=document.querySelectorAll('.round')[i]
+ section.scrollIntoView({block:'nearest'})
+ section.querySelector('summary').focus()
+}
+
+
+function eventInfo(i,j){
+ const event=traceRounds[i].events[j]
+ if(event.role==='assistant'){
+   requestInfo(intervals.findIndex(t=>t.round===i&&t.step===event.step))
+   return
+ }
+ const title=event.name||roles[event.role]
+ const info=`第 ${i+1} 轮${event.step?` · 第 ${event.step} 步 · ${seconds(event.ms)}`:''}`
+ show(title,`<p>${info}</p><p>${event.text}</p><p>招聘管理场景 v3 · DeepSeek</p>`)
+}
+function requestInfo(index,tab=0){
+ const current=intervals[index]
+ const previous=calls[calls.indexOf(current)-1]
+ const round=traceRounds[current.round]
+ const [input,output]=current.tokens
+ const prompt=`<h3>系统规则 · 内核 v1</h3><p>按当前身份的数据范围查询，隐藏候选人联系方式。</p>
+ <h3>场景提示词 · 招聘管理场景 v3</h3><p>帮助人力资源团队分析近 30 天的简历投递情况。按上海时区汇总，标明时间范围与统计口径。</p>
+ <h3>步骤目标 · 本轮第 ${current.step} 步</h3><p>${current.completion}</p>`
+ const diff=previous?`<h3>与上一次模型调用对比</h3><p>系统规则和场景版本没有变化。</p><del>− ${previous.completion}</del><ins>+ ${current.completion}</ins>`:'<p>这是首次模型调用，暂无可比较的上一步。</p>'
+ const tools=`<h3>招聘管理</h3><p>recruit_recent_resumes</p><h3>工作区</h3><p>ui_render<br>file_write<br>file_present</p>`
+ const messages=round.events.filter(e=>e.role==='user'||(e.role==='tool'&&e.step<current.step)).map(e=>`<h3>${roles[e.role]}</h3><p>${e.text}</p>`).join('')
+ const stats=`<table><tbody><tr><th>输入</th><td>${input}</td></tr><tr><th>输出</th><td>${output}</td></tr><tr><th>总计</th><td>${input+output}</td></tr></tbody></table>`
+ const tabs=['提示词','工具','消息','Token','对比'].map((name,i)=>`<button aria-pressed="${i===tab}" onclick="requestInfo(${index},${i})">${name}</button>`).join('')
+ const answer=round.events.find(e=>e.role==='assistant'&&e.step===current.step)
+ show('模型请求',`<p>第 ${current.round+1} 轮 · 第 ${current.step} 步　${seconds(current.ms)}<br>招聘管理场景 v3 · DeepSeek</p>
+ <div class="row request-tabs">${tabs}</div><div class="inspection">${[prompt,tools,messages,stats,diff][tab]}</div>
+ ${tab===0&&answer?`<h3>助手回复</h3><p>${answer.text}</p>`:''}`)
+}
+
+
+function host(){
+ const people=['陈思远','陆知夏','沈一鸣','顾安然','张宇航','周予宁','林佳琪','赵晨阳','刘文博','许欣怡','李一凡','孙子涵']
+ const jobs=['前端开发工程师','产品经理','Java 开发工程师','交互设计师','数据分析师','测试工程师']
+ return `<header class="row"><b class="row">${icon('layers',25)}云桥人事</b><span>工作台</span><span>组织人事</span><span class="sel">招聘管理</span><span class="optional">考勤管理</span><div class="grow"></div><select aria-label="嵌入宽度" onchange="document.body.style.setProperty('--host-width',this.value)"><option value="">自适应宽度</option><option value="360px">窄栏 · 360 px</option><option value="448px">标准 · 448 px</option><option value="560px">宽栏 · 560 px</option></select><a href="#chat">${icon('arrow',16)}返回 Astra</a><div class="avatar">林</div></header>
+ <section><h2>简历库</h2>
+ <div class="box">
+ <div class="row tabs"><b>全部简历　${total}</b><span>待筛选　86</span><span>面试中　42</span><span>已通过　18</span></div>
+ <div class="row filters"><span class="row grow">${icon('search',16)}搜索姓名、职位</span><span class="row optional">全部岗位${icon('down',14)}</span><span class="row">近 30 天${icon('down',14)}</span></div>
+ <table><thead><tr>${['候选人','应聘岗位','工作年限','投递日期','当前状态'].map(h=>`<th>${h}</th>`).join('')}</tr></thead>
+ <tbody>${people.map((p,i)=>{
+ const state=[0,0,1,0,2,1,0,2,0,1,2,0][i]
+ return `<tr><td><span class="person">${p[0]}</span>${p}</td><td>${jobs[i%6]}</td><td>${[3,5,4,2,6][i%5]} 年</td><td>2026-12-${22-Math.floor(i/3)}</td><td><span class="tag t${state}">${['待筛选','面试中','已通过'][state]}</span></td></tr>`
+ }).join('')}</tbody></table></div></section>
+ <iframe title="Astra 智能对话" src="?embed=1#/chat?session=demo"></iframe>`
+}
+// 嵌入页只渲染会话，避免重复加载宿主页面或显示管理导航。
+function render(){
+ const view=location.hash.slice(1)
+ const isHost=!embed&&view==='iframe'
+ const page=view==='new'?'new':!embed&&view==='trace'?'trace':'chat'
+ drawer.close()
+ attachments.clear()
+ document.body.className=isHost?'host':embed?'embed':''
+ document.body.style.removeProperty('--host-width')
+ if(page!=='new')scene=3
+ app.innerHTML=isHost?host():`${embed?'':side(page)}<main>${header(page)}${page==='new'?welcome():page==='trace'?trace():chat()}</main>`
+ // 打开会话后定位最近一轮，上滚仍能回看轨迹中的首轮问答。
+ document.querySelector('.latest')?.scrollIntoView({block:'start'})
+}
+function toggleNav(){
+ document.body.classList.toggle(matchMedia('(max-width:950px)').matches?'open':'collapsed')
+}
+function show(title,content){
+ drawer.innerHTML=`<h2 class="row"><span class="grow">${title}</span>${btn('close','关闭面板','drawer.close()')}</h2>${content}`
+ if(!drawer.open)drawer.showModal()
+}
+function start(i){
+ scene=i
+ if(location.hash==='#new')render()
+ else location.hash='new'
+}
+function chooseScene(){
+ show('选择场景','<p>选择场景后将开启新对话。</p>'+scenes.map((s,i)=>`<button class="item" onclick="start(${i})">${icon(symbols[i])}${s}</button>`).join(''))
+}
+function historyItem(i){
+ if(i===0){location.hash='chat';render();return}
+ show(sessions[i],'<p>设计稿仅开放「近 30 天简历投递分析」示例。</p><button class="lightBtn" onclick="historyItem(0)">查看示例会话</button>')
+}
+function searchSessions(){
+ show('搜索会话',`<input type="search" aria-label="搜索会话" placeholder="输入标题关键词">${sessions.map((s,i)=>`<button class="item" onclick="historyItem(${i})">${icon('chat')}${s}</button>`).join('')}`)
+ const input=drawer.querySelector('input')
+ input.oninput=()=>drawer.querySelectorAll('.item').forEach(b=>b.hidden=!b.textContent.includes(input.value.trim()))
+ input.focus()
+}
+function selectModel(name){
+ // 选择只影响后续输入，已有回复和轨迹保留当时的模型。
+ model=name
+ document.querySelector('#model').textContent=name
+}
+function files(){
+ show('我的文件',file())
+}
+function preview(){
+ show('在线预览',`<p>${fileName}</p><table><thead><tr><th>日期</th><th>投递量（份）</th></tr></thead><tbody>${values.map((v,i)=>`<tr><td>2026/${date(i)}</td><td>${v}</td></tr>`).join('')}</tbody></table>`)
+}
+function manage(){
+ show('管理后台','<p>管理入口示意</p><p>场景编排与版本发布</p><p>插件与工具工厂</p><p>MCP 暴露与审计</p><p>审批组管理</p>')
+}
+function approvals(){
+ show('审批中心 · 3 项待办','<p>陈思远 · 年假申请　12/24 – 12/25</p><p>林佳琪 · 补卡申请　12/21</p><p>张宇航 · 调休申请　12/23</p>')
+}
+let timer
+function notify(text){
+ const tip=document.querySelector('#tip')
+ tip.textContent=text;tip.hidden=false;clearTimeout(timer)
+ timer=setTimeout(()=>tip.hidden=true,2800)
+}
+function suggest(text){
+ const input=document.querySelector('textarea')
+ input.value=text;input.focus()
+}
+function positionPicker(){
+ const menu=document.querySelector('#attach-menu:popover-open')
+ if(!menu)return
+ const trigger=document.querySelector('.add').getBoundingClientRect()
+ const gap=9
+ menu.style.left=Math.max(12,Math.min(trigger.left,innerWidth-menu.offsetWidth-12))+'px'
+ // 首页下方通常有空间，向下展开避免挡住输入内容。会话底部则向上展开。
+ const below=menu.closest('.composer').getBoundingClientRect().bottom+gap
+ const above=trigger.top-menu.offsetHeight-gap
+ const limit=innerHeight-menu.offsetHeight-12
+ menu.style.top=Math.max(12,below<=limit?below:above)+'px'
+}
+window.addEventListener('resize',positionPicker)
+document.addEventListener('scroll',positionPicker,true)
+function chooseLocalFiles(){
+ document.querySelector('#attach-menu').hidePopover()
+ document.querySelector('#local-files').click()
+}
+function chooseWorkspaceFile(){
+ document.querySelector('#attach-menu').hidePopover()
+ const added=attachments.has(fileName)
+ show('从我的文件选择',`<button class="pick-file" ${added?'disabled':''}>${icon('sheet',20)}
+ <span class="grow">${fileName}</span>${added?'已添加':icon('plus')}</button>`)
+ drawer.querySelector('.pick-file').onclick=()=>{
+   attachments.set(fileName,{name:fileName,source:'我的文件'})
+   drawer.close()
+   renderAttachments()
+ }
+}
+function addLocalFiles(input){
+ // 原型只暂存本次选择的文件引用，文件内容不会上传或写入浏览器存储。
+ const errors=new Set()
+ for(const local of input.files){
+   const ext=local.name.split('.').pop().toLowerCase()
+   if(!local.name.includes('.')||!acceptedTypes.includes(ext)){
+     errors.add('请选择 TXT、MD、CSV、JSON、XLSX、DOCX 或 PDF 文件')
+   }else if(local.size>maxFileBytes){
+     errors.add('单个文件不能超过 20 MB')
+   }else if(attachments.has(local.name)){
+     errors.add('已跳过同名附件')
+   }else{
+     attachments.set(local.name,{name:local.name,source:'本机',file:local})
+   }
+ }
+ input.value=''
+ renderAttachments()
+ if(errors.size)notify([...errors].join('。'))
+}
+function renderAttachments(){
+ const list=document.querySelector('.attachments')
+ list.replaceChildren()
+ for(const item of attachments.values()){
+   const chip=document.createElement('div')
+   chip.className='chip'
+   chip.innerHTML=`${icon(item.source==='本机'?'upload':'folder',15)}<span></span><button type="button">${icon('close',14)}</button>`
+   // 文件名只作为文本显示，不能当作标签或事件处理器插入。
+   chip.querySelector('span').textContent=item.name
+   chip.title=item.source+' · '+item.name
+   const remove=chip.querySelector('button')
+   remove.setAttribute('aria-label','移除附件 '+item.name)
+   remove.onclick=()=>{
+     attachments.delete(item.name)
+     renderAttachments()
+   }
+   list.append(chip)
+ }
+ list.scrollTop=list.scrollHeight
+ document.querySelector('textarea').focus()
+}
+function send(){
+ const text=document.querySelector('textarea').value.trim()
+ if(attachments.size){notify('设计预览 · 文件仅保留在当前页面，未发送消息');return}
+ if(!text){document.querySelector('textarea').focus();return}
+ if(text.includes('投递趋势')&&scene===3){historyItem(0);return}
+ notify('设计预览 · 未发送消息')
+}
+async function copyText(){
+ try{await navigator.clipboard.writeText(summary);notify('已复制摘要')}
+ catch{show('复制摘要',`<p>${summary}</p>`)}
+}
+function saveChart(){
+ const canvas=document.createElement('canvas')
+ canvas.width=1600;canvas.height=480
+ const ctx=canvas.getContext('2d')
+ ctx.fillStyle='#ffffff';ctx.fillRect(0,0,1600,480)
+ ctx.fillStyle='#204269';ctx.font='30px sans-serif';ctx.fillText('每日简历投递量（份）',45,52)
+ ctx.font='21px sans-serif'
+ for(let i=0;i<=20;i+=5)ctx.fillText(i,32,402-i*15)
+ for(const i of [0,6,12,18,24,29])ctx.fillText(date(i),67+i*1440/29,445)
+ const svg=document.querySelector('#plot').cloneNode(true)
+ svg.setAttribute('xmlns','http://www.w3.org/2000/svg')
+ svg.setAttribute('width',1440);svg.setAttribute('height',300)
+ const chart=new Image()
+ chart.onload=()=>{
+   ctx.drawImage(chart,90,95)
+   const a=document.createElement('a')
+   a.href=canvas.toDataURL();a.download='每日简历投递量.png';a.click()
+ }
+ chart.onerror=()=>notify('未能导出，请重试')
+ chart.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg.outerHTML)
+}
+window.addEventListener('hashchange',render)
+window.addEventListener('keydown',e=>{
+ if(embed||document.body.classList.contains('host'))return
+ if(e.key==='Escape')document.body.classList.remove('open')
+ if(!e.metaKey&&!e.ctrlKey)return
+ if(e.key.toLowerCase()==='k'){e.preventDefault();searchSessions()}
+ if(e.key.toLowerCase()==='o'&&e.shiftKey){e.preventDefault();start(scene)}
+})
+render()
+
+</script>
+</body>
+</html>

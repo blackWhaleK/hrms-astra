@@ -11,7 +11,7 @@ export class ApiError extends Error {
 }
 
 export function createApi(rlzyId, request = fetch) {
-  return async (path, { method = 'GET', body, signal } = {}) => {
+  return async (path, { method = 'GET', body, signal, binary = false } = {}) => {
     const headers = { 'X-Rlzy-Id': rlzyId }
     if (body !== undefined) headers['Content-Type'] = 'application/json'
     const response = await request('/api/v1' + path, {
@@ -22,6 +22,7 @@ export function createApi(rlzyId, request = fetch) {
       const failure = await response.json().catch(() => null)
       throw new ApiError(response.status, failure?.code, failure?.detail?.faultSeq, failure?.detail?.missingApprovalCoverage)
     }
+    if (binary) return response.blob()
     return response.status === 204 ? null : response.json()
   }
 }

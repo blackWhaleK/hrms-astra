@@ -55,7 +55,7 @@ public final class WorkspaceFileController {
         if (limit != null) {
             args.put("limit", limit);
         }
-        return WorkspaceDocuments.read(home(request), args);
+        return WorkspaceDocuments.preview(home(request), args);
     }
 
     @GetMapping("/content")

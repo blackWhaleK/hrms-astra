@@ -1,0 +1,18 @@
+{{- $volume := .Values.workspace.persistence -}}
+{{- if and $volume.enabled (not $volume.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "astra.workspaceClaim" . }}
+  labels:
+    {{- include "astra.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: {{ required "请指定 SFS storageClass 或 existingClaim" $volume.storageClass | quote }}
+  resources:
+    requests:
+      storage: {{ $volume.size | quote }}
+{{- end }}

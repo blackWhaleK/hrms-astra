@@ -33,15 +33,40 @@ Chart 默认从两个副本启动，依靠集群资源指标 API 按 CPU 扩缩�
 
 应用指标包括 `astra.runner.active`、`astra.runner.queued`、`astra.runner.leases`、`astra.sse.connections`、`astra.retention.deleted` 和 `astra.retention.duration`。保留期任务默认按上海时间每日 02:15 执行，`retention` 可覆盖保留天数、Cron 和时区。
 
+## 工作区与华为 SFS
+
+所有副本将同一块 `ReadWriteMany` 卷挂载到 `/mnt/sfs/astra-workspace`，与 `ASTRA_WORKSPACE_ROOT` 一致。部署前确认华为 SFS 存储类、容量、网络连通性和 UID/GID 10001 读写权限，跨节点验证文件锁与同目录原子改名。每人配额独立计算，总容量还须考虑用户数、回收站和临时文件。
+
+- 默认 `workspace.persistence.enabled=true`。Chart 申请 `<发布名>-workspace`，容量 `100Gi`。将示例存储类 `csi-sfs` 替换为站点实际名称。PVC 带 `helm.sh/resource-policy: keep`，卸载后由运维保管，重装时可通过 `existingClaim` 复用。
+- 已有 SFS 卷时将 `workspace.persistence.existingClaim` 指向同命名空间内的 RWX PVC，Chart 跳过创建。换卷前请停写并迁移数据。
+- 仅在单副本临时测试时关闭持久化。此时各 Pod 使用独立的 `emptyDir`，删除 Pod 会丢失文件。
+
+```sh
+helm template astra deploy/helm --set workspace.persistence.storageClass=site-sfs,workspace.persistence.size=1Ti
+helm template astra deploy/helm --set workspace.persistence.existingClaim=shared-sfs
+helm template astra deploy/helm --set workspace.persistence.enabled=false,autoscaling.enabled=false,replicaCount=1
+```
+
+| values 参数 | 默认值 | 对应环境变量 |
+| --- | ---: | --- |
+| `workspace.maxUploadBytes` | 20971520 | `ASTRA_WORKSPACE_MAX_UPLOAD_BYTES` 和 multipart 的 `ASTRA_WORKSPACE_MAX_UPLOAD` |
+| `workspace.maxRequestBytes` | 26214400 | `ASTRA_WORKSPACE_MAX_REQUEST`，同步 Nginx 请求体上限 |
+| `workspace.maxWriteBytes` | 10485760 | `ASTRA_WORKSPACE_MAX_WRITE_BYTES` |
+| `workspace.userQuotaBytes` | 1073741824 | `ASTRA_WORKSPACE_USER_QUOTA_BYTES` |
+| `workspace.trashRetentionDays` | 7 | `ASTRA_WORKSPACE_TRASH_RETENTION_DAYS` |
+| `retention.days` | 90 | `ASTRA_RETENTION_DAYS`，会话与有效文件共用 |
+
+限额与天数必须为正整数。工具写入上限 ≤ 上传上限 ≤ 每人配额。整个请求须大于单文件上限，给 multipart 边界留出空间。Chart 将 multipart 两项自动转换为带 `B` 单位的字节数。直接运行 JAR 时按 [.env.example](../../.env.example) 同步设置。
+
 ## 招聘网关
 
 `recruit.mode`（`ASTRA_RECRUIT_MODE`）默认 `mock`，使用内存简历，无需建表。切换 `http` 时，填写 `recruit.baseUrl`（`RECRUIT_API_BASE_URL`）和逗号分隔的精确主机白名单 `recruit.allowedHosts`（`RECRUIT_ALLOWED_HOSTS`）。网关向该地址追加 `/resumes/recent` 并发送 POST。超时由 `recruit.timeoutMs`（`RECRUIT_TIMEOUT_MS`）设置，默认 10000 毫秒。需要 Bearer 鉴权时，只在 `existingSecret` 添加可选键 `RECRUIT_SERVICE_TOKEN`，值中省略 Bearer 前缀。
 
 ## 按场景接入 MCP
 
-服务版本为 `1.5.0`。默认启用无状态 Streamable HTTP，`mcp.enabled` 和 `mcp.endpoint` 分别映射到 `ASTRA_MCP_ENABLED` 和 `ASTRA_MCP_ENDPOINT`。后者只配置前缀，默认路由为 `POST /mcp/{agentId}`。例如前缀设为 `/internal/mcp` 后，招聘客户端要连接 `POST /internal/mcp/recruit-talent`。变更时同步更新网关与客户端。已认证请求访问裸前缀、未知场景或多层子路径会收到 404。
+服务版本为 `1.6.0`。默认启用无状态 Streamable HTTP，`mcp.enabled` 和 `mcp.endpoint` 分别映射到 `ASTRA_MCP_ENABLED` 和 `ASTRA_MCP_ENDPOINT`。后者只配置前缀，默认路由为 `POST /mcp/{agentId}`。例如前缀设为 `/internal/mcp` 后，招聘客户端要连接 `POST /internal/mcp/recruit-talent`。变更时同步更新网关与客户端。已认证请求访问裸前缀、未知场景或多层子路径会收到 404。
 
 1. 从 v1.4 升级前停旧副本，备份业务库并按上文顺序执行脚本。升级脚本会移除旧工具授权，历史审计归入 `astra.mcp`，各场景默认关闭。开启自动初始化时服务按相同顺序执行。避免新旧副本混跑。
 2. 在可信网关认证，剥离外部传入的 `X-Rlzy-Id` 和 `rlzy_id`，仅注入已验证的人员标识。Ingress 使用根路径前缀，禁止直连不可信网络。客户端发送 `Content-Type: application/json` 和 `Accept: application/json, text/event-stream`。
-3. 在“场景编排”核对生效版本和允许角色，再到“MCP 场景暴露”逐场景授权。用 `GET /api/v1/admin/mcp/scenes` 检查端点及工具，写工具须有适用于该场景的审批兜底。发布和回滚会改变对外工具集。
+3. 在“场景编排”核对生效版本和允许角色，再到“MCP 场景暴露”逐场景授权。用 `GET /api/v1/admin/mcp/scenes` 检查端点及工具。若生效版本绑定 `LOCAL` 或 `INTERACTIVE` 工具，禁止开启。`OUTWARD` 工具须有适用于该场景的审批兜底。发布和回滚会改变对外工具集。
 4. 写操作收到 `PENDING_APPROVAL` 后，由申请人在原场景端点用 `approvalId` 或 `sessionKey` 调用 `astra_approval_status_get`。撤销场景暴露后本人仍可查历史申请。关闭服务总开关会停止所有端点，包括轮询，授权和在途审批保留。

@@ -2,7 +2,7 @@
 
 跟着本文做完，你会得到一个可供外部 Agent 调用的工具 `hr_my_department`。员工问“我在哪个部门？”，它默认只返回本人部门名称。传入 `{"include_id":true}` 后，才会多返回部门编号。案例使用本地模拟员工，**无需调用大模型，也无需新建业务表**。
 
-Astra v1.5 按场景提供无状态端点 `POST /mcp/{agentId}`。先注册工具，再在“场景编排”绑定并发布，最后授权整个场景。客户端用 `tools/list` 发现工具，用 `tools/call` 调用。**开关影响该场景生效版本的全部工具**，本教程单独建立只绑定一个工具的演示场景。
+Astra v1.6 按场景提供无状态端点 `POST /mcp/{agentId}`。先注册工具，再在“场景编排”绑定并发布，最后授权整个场景。客户端用 `tools/list` 发现工具，用 `tools/call` 调用。**开关影响该场景生效版本的全部工具**，本教程单独建立只绑定一个工具的演示场景。
 
 | 你要完成的事 | 从哪里开始 |
 | --- | --- |
@@ -13,7 +13,7 @@ Astra v1.5 按场景提供无状态端点 `POST /mcp/{agentId}`。先注册工�
 | 工具找不到、调用被拒或结果不符合预期 | 看[排查表和源码入口](#debug) |
 | 外部平台要添加一条 MCP 连接，或需要独立地址 | 看[连接与部署](#connect) |
 
-> 本文对应 Astra v1.5。案例是教学代码，仓库默认没有安装这个插件。请在开发分支和独立的本地 Mock 环境练习。下文的人员标识只用于本地，生产接入必须由可信网关认证并注入身份。
+> 本文对应 Astra v1.6。案例是教学代码，仓库默认没有安装这个插件。请在开发分支和独立的本地 Mock 环境练习。下文的人员标识只用于本地，生产接入必须由可信网关认证并注入身份。
 
 <a id="step1"></a>
 ## 第 1 步　准备本地环境
@@ -164,7 +164,7 @@ class DepartmentMcpIntegrationTest {
 }
 ```
 
-本例额外增加一个插件，请将 [AdminCatalogIntegrationTest.java](../astra-server/src/test/java/com/company/hrms/astra/server/AdminCatalogIntegrationTest.java) 中插件列表的 `hasSize(5)` 改为 `hasSize(6)`。注册插件本身不会增加预置场景或修改其工具绑定，保留场景目录的数量和默认关闭断言。
+本例额外增加一个插件，请将 [AdminCatalogIntegrationTest.java](../astra-server/src/test/java/com/company/hrms/astra/server/AdminCatalogIntegrationTest.java) 中插件列表的 `hasSize(7)` 改为 `hasSize(8)`。注册插件本身不会增加预置场景或修改其工具绑定，保留场景目录的数量和默认关闭断言。
 
 `HrReadToolsTest` 手工构造原有四个插件，未加入新插件时它的计数保持不变。只修改现有插件的读者应按实际变化检查断言。
 
@@ -236,6 +236,7 @@ astra_admin "$BASE/api/v1/admin/mcp/scenes" |
 
 | 字段 | 怎么读 |
 | --- | --- |
+| `blockedTools` | 生效版本绑定的本地写入（`LOCAL`）或交互提问（`INTERACTIVE`）工具。存在任一种时，页面禁止开启整个场景，直接调用开启接口返回 HTTP 400 和 `E_RELATION`。禁用插件不会解除绑定，应另发只含可暴露工具的版本 |
 | `enabled` / `tools[].enabled` | 场景是否启用 / 底层插件或声明式工具是否启用 |
 | `exposed` | 场景授权，持久化在 `mcp_scene_exposures` |
 | `covered` | 所有写工具是否均有适用于此场景的审批兜底 |
@@ -275,7 +276,7 @@ astra_list
 astra_call "$TOOL" '{}' | jq '.result'
 ```
 
-应看到服务名 `hrms-astra`、版本 `1.5.0` 和 `tools` 能力。初始化通知返回 HTTP 202，空响应是正常的。首次授权前，列表里找不到 `hr_my_department`，按名称强行调用会得到 `isError=true` 和 `E_FORBIDDEN`。
+应看到服务名 `hrms-astra`、版本 `1.6.0` 和 `tools` 能力。初始化通知返回 HTTP 202，空响应是正常的。首次授权前，列表里找不到 `hr_my_department`，按名称强行调用会得到 `isError=true` 和 `E_FORBIDDEN`。
 
 现在任选一种方式授权。
 

@@ -11,7 +11,20 @@ export function matchesScene(scene, search) {
   return matches(scene.name) || matches(scene.agentId) || scene.tools.some(tool => matches(tool.toolName))
 }
 
+export function effectLabel(meta) {
+  if (meta.effectKind === 'LOCAL') return '本地工作区写操作'
+  if (meta.effectKind === 'INTERACTIVE') return '页面交互提问'
+  return meta.outward || meta.effectKind === 'OUTWARD' ? '外部写入 / 需审批' : '只读'
+}
+
+export function blocksMcp(meta) {
+  return ['LOCAL', 'INTERACTIVE'].includes(meta?.effectKind)
+}
+
 export function exposureIssue(scene) {
+  if (scene.blockedTools?.length || scene.tools?.some(tool => blocksMcp(tool.meta))) {
+    return '绑定本地工作区写操作或页面交互提问，不支持无状态 MCP 暴露'
+  }
   if (!(scene.activeRevision > 0)) return '场景尚未发布'
   if (!scene.enabled) return '场景已停用'
   if (!scene.covered) return '写工具缺少审批兜底规则'

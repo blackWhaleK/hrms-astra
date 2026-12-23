@@ -1,0 +1,35 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["workspace"],
+  "definitions": {
+    "bytes": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "days": { "type": "integer", "minimum": 1, "maximum": 2147483647 }
+  },
+  "properties": {
+    "retention": { "type": "object", "properties": { "days": { "$ref": "#/definitions/days" } } },
+    "workspace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["persistence", "maxUploadBytes", "maxRequestBytes", "maxWriteBytes", "userQuotaBytes", "trashRetentionDays"],
+      "properties": {
+        "maxUploadBytes": { "$ref": "#/definitions/bytes" },
+        "maxRequestBytes": { "$ref": "#/definitions/bytes" },
+        "maxWriteBytes": { "$ref": "#/definitions/bytes" },
+        "userQuotaBytes": { "$ref": "#/definitions/bytes" },
+        "trashRetentionDays": { "$ref": "#/definitions/days" },
+        "persistence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled", "storageClass", "existingClaim", "size"],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "storageClass": { "type": "string", "maxLength": 253, "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$" },
+            "existingClaim": { "type": "string", "maxLength": 253, "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$" },
+            "size": { "type": "string", "pattern": "^[1-9][0-9]*(Mi|Gi|Ti)$" }
+          }
+        }
+      }
+    }
+  }
+}

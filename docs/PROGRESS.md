@@ -9,9 +9,9 @@
 
 ## 当前状态概览
 
-- **当前所处里程碑**：M9-1（`b8aa93b`）已提交。M9-2 后端已完成，含工作区文件、附件与提问作答、MCP 场景门控和文件保留期，已通过全量 Java 验证，尚未提交。
-- **下一步待办任务**：**M9-3**，工作台交互与在线预览、管理后台、Helm SFS 挂载及单 JAR 全链路验收。
-- **基础设施状态**：JDK 17、Maven 3.10.2、Node 24.20.0、Helm 3.17.3。OrbStack 的 openGauss 5.1.0（A 模式）、Redis 6.2.20、Elasticsearch 7.17.24 均为 `healthy`。本轮 Java 307 项全部通过。前端 51 项、单 JAR 与 Helm 验收沿用 M8 记录，本轮未改动前端。
+- **当前所处里程碑**：M9-1（`b8aa93b`）、M9-2（`de027a2`）已提交。M9-3 已完成开发与 v1.6 本地全链路验收，本轮未提交。
+- **上线前核对**：按站点确认华为 SFS 存储类与多节点读写权限、模型连接和浏览器下载策略。本轮使用临时本地文件系统和回环模型，浏览器 PNG 落盘未确认。
+- **基础设施状态**：JDK 17、Maven 3.10.2、Node 24.20.0、Helm 3.17.3。OrbStack 的 openGauss 5.1.0（A 模式）、Redis 6.2.20、Elasticsearch 7.17.24 均为 `healthy`。本轮 Java 307 项和前端 70 项全部通过。单 JAR、Helm 与合规核查详见末尾 2026-12-23 记录。
 
 ---
 
@@ -134,9 +134,9 @@
   1. [x] **文件与在线预览接口**：实现 `WorkspaceFileController`——`POST /api/v1/files`（扩展名白名单 + 文件魔数 + `20MB` 单文件 + `1GB` 配额校验 + 同名自动编号）、`GET /api/v1/files`、`GET /api/v1/files/preview`（复用后端多格式读取器在线分页预览）、`GET /api/v1/files/content`（强制 `attachment + nosniff`）、`DELETE /api/v1/files`（软删至 `.trash`）及 `MaxUploadSizeExceededException -> 413 E_QUOTA` 映射；
   2. [x] **附件引用与提问唤醒接口**：扩展 `POST /api/v1/sessions/{id}/messages` 支持 `attachments` 校验并附加结构化文件引用（不内联正文）；实现 `POST /api/v1/sessions/{id}/questions/{decisionId}/answer`（兼容卡片选项、`freeText` 自由文本回答与 `SKIP` 跳过，强制校验 `owner_rlzy_id == actor.rlzyId` 且 `kind == USER_QUESTION`，经 Redis Pub/Sub 跨副本唤醒续跑）；
   3. [x] **MCP 门控与 SFS 保留期清理**：在 `DbApprovalStore / DbMcpCatalog / AdminMcpController / McpTools` 禁止含 `LOCAL` 或 `INTERACTIVE` 工具的场景开启无状态 MCP 暴露（配置互斥锁内拒绝并记 `audit_logs`，运行时目录与执行层兜底拦截）；扩展 `RetentionJob`（`ShedLock` 互斥，与 DB 清理解耦）清理超 `90` 天用户文件、超 `7` 天 `.trash`、超 `24` 小时孤立 `.tmp` 与过期幂等标记；同步 `application*.yml` 工作区配置并完成真库/双副本集成测试
-- [ ] **M9-3**（第 3 轮：`astra-web` ECharts/`marked` 全套交互 UI、在线预览抽屉、Helm SFS 卷与单 JAR 全链路收官验收）：
-  1. **工作台与对话交互组件**：在 `astra-web` 按需引入 `echarts/core` 与轻量 `marked`（严格禁原始 HTML 标签与危险链接协议防 XSS 渲染助手 Markdown 正文）；实现输入框附件上传胶囊、单一固定可折叠 `TodoPlan` 实时进度条（原地刷新、完结收起）、`UiView` 对话流内嵌视图卡（`chart` + 白名单清洗 `raw_echarts` 支持一键下载 PNG、`metrics` KPI 网格、`table` 排序过滤表）、`FileArtifact` 交付物卡（在线预览 + 下载）、双向防死锁 `QuestionCard`（区分 `等待你确认` 状态标签，支持卡片点选及待答期底部输入框自由文本直接作答唤醒）、独立门户与 `?embed=1` 的“我的文件”及右侧多格式在线预览抽屉（`useWorkspaceFiles.js`）；
-  2. **管理后台、Helm 与生产合规收官**：插件面板展示 `workspace.files` 与 `workspace.common`，MCP 面板对含 `LOCAL / INTERACTIVE` 工具的场景置灰开关并展示原因提示；同步 `.env.example`、`deploy/helm`（RWX SFS PVC 挂载）与说明文档；通过前端全量单测与构建、Java 全量 `failOnWarning` 单测、`-Pweb` 单可执行 JAR 实包 HTTP 验收、`helm lint --strict` 及零外键/零禁用方言/内核零外部依赖/日志零敏感正文合规扫描
+- [x] **M9-3**（第 3 轮：`astra-web` ECharts/`marked` 全套交互 UI、在线预览抽屉、Helm SFS 卷与单 JAR 全链路收官验收）：
+  1. [x] **工作台与对话交互组件**：在 `astra-web` 按需引入 `echarts/core` 与轻量 `marked`（严格禁原始 HTML 标签与危险链接协议防 XSS 渲染助手 Markdown 正文）；实现输入框附件上传胶囊、单一固定可折叠 `TodoPlan` 实时进度条（原地刷新、完结收起）、`UiView` 对话流内嵌视图卡（`chart` + 白名单清洗 `raw_echarts` 支持一键下载 PNG、`metrics` KPI 网格、`table` 排序过滤表）、`FileArtifact` 交付物卡（在线预览 + 下载）、双向防死锁 `QuestionCard`（区分 `等待你确认` 状态标签，支持卡片点选及待答期底部输入框自由文本直接作答唤醒）、独立门户与 `?embed=1` 的“我的文件”及右侧多格式在线预览抽屉（`useWorkspaceFiles.js`）；
+  2. [x] **管理后台、Helm 与生产合规收官**：插件面板展示 `workspace.files` 与 `workspace.common`，MCP 面板对含 `LOCAL / INTERACTIVE` 工具的场景置灰开关并展示原因提示；同步 `.env.example`、`deploy/helm`（RWX SFS PVC 挂载）与说明文档；通过前端全量单测与构建、Java 全量 `failOnWarning` 单测、`-Pweb` 单可执行 JAR 实包 HTTP 验收、`helm lint --strict` 及零外键/零禁用方言/内核零外部依赖/日志零敏感正文合规扫描
 
 ---
 
@@ -323,3 +323,12 @@
 | 2026-12-22 | M9-2 工作区保留期 [x] | DB 分批事务提交后沿用 ShedLock 和用户写锁巡检。用户文件按修改时间、回收按槽位移入时间判断，保留待改名临时文件、锁和保留目录。不跟随软链。 | 开启 failOnWarning 运行 UserSandboxTest、RetentionJobIntegrationTest、DbRetentionCleanupTest、DbMigrationTest 共 14 项通过，覆盖真实锁竞争、坏目录隔离、保留时间边界与 23 张核心表零外键。 |
 | 2026-12-22 | Astra 原型附件入口与导航 [x] | [设计稿](astra-ui/README.md) 在首页、会话及 iframe 的加号菜单提供本机多选与工作区引用，可移除附件并保留输入。文件引用只在当前页面暂存。关闭审批中心及角标展示，保留恢复开关和生产流程。 | 浏览器验证本机多选、混合引用、移除和 360 px 嵌入，检查 7 种扩展名、同名和 20 MB 边界。Node 前端 51 项通过。首次 Maven 运行期间缺失编译产物，复制当前源码到临时独立目录重跑 mvn -B -ntp -Dmaven.compiler.failOnWarning=true test，305 项通过，零失败、错误和跳过。 |
 | 2026-12-23 | M9-2 全量验收 [x] | 12 月 22 日晚在 OrbStack 隔离 schema、Redis 频道及 ES 索引运行，次日复核三服务 healthy。用本地临时目录模拟共享卷，未实挂生产 SFS。另验 26 MiB multipart 整体超限返回 413、中文文件名、禁止通过提问入口跳过业务审批。本地工作区路径加入 Git 忽略。未改 astra-web 或 DDL，未提交。 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 用时 6 分 32 秒，13 个项目成功。Maven 与 76 份 Surefire XML 均为 307 项通过（新增 4 项），0 编译警告、失败、错误或跳过。运行时 3 条 WARN、3 条 ERROR 对应检索配置拒绝、损坏沙箱隔离、模拟 401 及缺审批兜底负例。全量日志未检出文件正文测试标记。3 份 SQL 与 17 份 Mapper XML 扫描及 `git diff --check` 通过。 |
+| 2026-12-23 | M9-3 CSV 表格预览 [x] | 预览传 sheet=CSV 时复用 CsvRows 按逻辑记录分页，保留默认文本预览与 file_read 行号契约。 | Maven 开启 failOnWarning 定向运行 WorkspaceFileIntegrationTest 通过，含带引号跨行字段、下一页偏移与原文本模式。 |
+| 2026-12-23 | M9-3 Java 全量回归 [x] | 本机 OrbStack 的 openGauss 5.1 A 模式、Redis 6.2.20、ES 7.17.24，隔离 schema、频道与索引。运行时 3 条 WARN、3 条 ERROR 已核对为检索配置拒绝、损坏沙箱隔离、回环模型 401 及缺审批兜底负例。 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 用时 6 分 15 秒，13 个构建项目成功。76 份 Surefire XML 共 307 项，0 编译警告、0 失败、0 错误、0 跳过。 |
+| 2026-12-23 | M9-3 工作台与管理后台 [x] | 锁定 echarts 6.1.0、marked 17.0.6。两种入口共享文件抽屉，表格预览按真实偏移翻页。提问卡和输入框共用本人作答接口，SSE 投影同步期间禁止排队。MCP 同时校验 blockedTools 和工具分级，保留关闭入口。 | `npm --prefix astra-web test && npm --prefix astra-web run build` 通过 70 项（新增 19 项，含 Vue 内存挂载、丢失回执重试防误答和两类图表 PNG 导出测试），Vite 构建无告警。Java 全量 307 项通过。 |
+| 2026-12-23 | M9-3 单可执行 JAR [x] | `mvn -B -ntp -Pweb -DskipTests package` 后检查 Manifest、BOOT-INF、内嵌配置和 HTTP 返回字节。最后一次前端调整后重新构建、打包和启动。 | 12 个模块 JAR 中仅 astra-server 可执行，8 个静态资源与 dist 文件集合和字节逐一相同。`java -jar` 就绪探针 UP，上传、用量、分页预览、跨用户隔离、下载字节和 attachment / nosniff 校验通过。 |
+| 2026-12-23 | M9-3 实包对话 [x] | 独立 schema、Redis 通道、ES 索引和临时工作区。回环模型 7 次请求，首轮仅含附件引用，提问挂起后他人回答返回 403，本人 freeText 唤醒。 | 7 插件 31 工具。发布临时场景后 blockedTools 命中 LOCAL 和 INTERACTIVE，拒绝开启 MCP。任务更新 → 提问 → 文件生成 → 双轴图 → 定稿交付 → 单一计划完成 → IDLE，报告下载一致，Trace VERIFIED。 |
+| 2026-12-23 | M9-3 工作台复核 [x] | 浏览器访问实包独立门户和 `?embed=1`，检查文件入口、任务摘要、已答卡、双轴图、助手 Markdown、定稿卡及右侧预览和配额。 | 两种页面均显示图表。点击 PNG 后浏览器下载事件超时，未确认文件落盘。组件测试替换画布接口，验证两类图表的 2 倍分辨率、PNG 参数、文件名、链接触发和资源释放。 |
+| 2026-12-23 | M9-3 Helm 与部署 [x] | `.env.example`、README、学习指南、MCP 教程和部署说明已同步。`helm lint --strict deploy/helm` 通过，仅提示可添加图标。 | `helm template astra deploy/helm` 覆盖新建 RWX、已有 PVC + 双模型、单副本 emptyDir、站点 SFS + 自定义限额 + 纯内网关闭 MCP。逐组校验 76 个唯一环境变量、挂载与 Ingress 上限，11 组非法覆盖均被拒绝。未连接生产集群或真实 SFS。 |
+| 2026-12-23 | M9-3 依赖与数据库 [x] | 核对四模块 POM、102 份 Java 源文件与 Maven compile 依赖树。协议沿用 Jackson，core 沿用 networknt JSON Schema 校验器，无新增外部依赖，无 Spring、MyBatis、数据库驱动、Redis、ES 或 MCP 框架。 | openGauss 5.1 A 模式迁移测试通过。复扫 3 份 SQL、17 份 Mapper XML，23 张核心表无物理外键、禁用方言、空串等值判断或业务变量拼接。 |
+| 2026-12-23 | M9-3 产物与清理 [x] | 扫描 8 个前端产物、164 份日志与测试报告、12 个 JAR 和 157 个内嵌 JAR。比对本地非示例凭据、上传和生成文件的测试正文标记，Web 与日志另查手机号、工资明文等模式。 | 未发现上述泄露。PEM 标记仅来自 Netty 和 Tomcat，依赖与本机 Maven 仓库原件逐字节相同。实包退出，隔离资源及本轮临时目录已清理。`git diff --check` 通过，未执行 git commit。 |

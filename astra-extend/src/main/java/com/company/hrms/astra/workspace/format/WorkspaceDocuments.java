@@ -75,6 +75,22 @@ public final class WorkspaceDocuments {
         return decode(file, type, args).put("path", home.relative(file)).put("format", type);
     }
 
+    /** CSV 表格预览按逻辑记录分页，避免引号内换行被截到下一页。普通 file_read 仍按文本行读取。 */
+    public static ObjectNode preview(UserSandbox.Home home, JsonNode args) throws IOException {
+        if (!"CSV".equals(args.path("sheet").textValue())) {
+            return read(home, args);
+        }
+        Path file = file(home, args);
+        if (!"csv".equals(LocalEffectLedger.extension(file))) {
+            return read(home, args);
+        }
+        var page = new DocumentPage(args);
+        CsvRows.scan(file, page::add);
+        var result = page.result(0).put("path", home.relative(file)).put("format", "csv").put("sheet", "CSV");
+        result.putArray("sheets").add("CSV");
+        return result;
+    }
+
     public static void validateUpload(Path temporary, String type) throws IOException {
         // 两种 Office 格式共享 ZIP 魔数，还要由对应读取器核验包结构和防炸弹阈值。
         String header;

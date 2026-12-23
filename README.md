@@ -6,20 +6,20 @@
 
 ## 1. 项目概览与模块架构
 
-HRMS Astra 是一套面向企业内部人事场景的受控智能工作台，支持**独立工作台门户**与 **HRMS `?rlzy_id=...&embed=1` iframe 嵌入**双模式运行，内置 5 个 HR 与招聘插件（12 个只读查询工具 + 5 个受控审批写工具）、管理后台（场景编排与提示词与版本发布回滚、声明式 HTTP 工具工厂、Skill 库、审批组路由、制度重索引、异常对账）以及单步分段 Prompt Diff 的 Trace 审计台。
+HRMS Astra 是一套面向企业内部人事场景的受控智能工作台，支持**独立工作台门户**与 **HRMS `?rlzy_id=...&embed=1` iframe 嵌入**双模式运行，内置 7 个插件共 31 个工具（12 个 HR 与招聘查询、5 个受控业务写入、14 个工作区与通用工具）、管理后台（场景编排与提示词与版本发布回滚、声明式 HTTP 工具工厂、Skill 库、审批组路由、制度重索引、异常对账）以及单步分段 Prompt Diff 的 Trace 审计台。
 
 ### 1.1 四层单向依赖模块结构
 
 | 层级 | 模块 | 职责说明 |
 | --- | --- | --- |
 | **L4 门面与交付层** | `astra-web`<br>`astra-server`<br>`astra-mcp`<br>`deploy/helm` | Vue 3 极简工作台（纯 JS + 原生 CSS，零重型第三方 UI 库）；Spring Boot `3.5.9` REST/SSE 服务、无状态 MCP 场景端点（`POST /mcp/{agentId}`）、Actuator 独立管理端口（`8081`）与 90 天保留期清理；K8s Helm Chart |
-| **L3 基础设施与业务适配层** | `astra-store-db`<br>`astra-model-springai`<br>`astra-search-es7`<br>`astra-extend` | GaussDB 505 / openGauss 5.1（`A` 模式、全库零物理外键、原生 MyBatis XML）账本存储与 Redis `6.2.20` 跨副本通知；OpenAI/DeepSeek 与公司内 `xzAiGateway` 多模型路由适配器；ES 7.x `bm25`（免向量）/`hybrid` 制度检索；招聘扩展 `recruit`、HR 工具集与 `MockHrmsGateway` / `HttpHrmsGateway` |
+| **L3 基础设施与业务适配层** | `astra-store-db`<br>`astra-model-springai`<br>`astra-search-es7`<br>`astra-extend` | GaussDB 505 / openGauss 5.1（`A` 模式、全库零物理外键、原生 MyBatis XML）账本存储与 Redis `6.2.20` 跨副本通知；OpenAI/DeepSeek 与公司内 `xzAiGateway` 多模型路由适配器；ES 7.x `bm25`（免向量）/`hybrid` 制度检索；工作区 `workspace`、招聘扩展 `recruit`、HR 工具集与 `MockHrmsGateway` / `HttpHrmsGateway` |
 | **L2 纯 Java 内核管控层** | `astra-spi`<br>`astra-core`<br>`astra-loop-default` | 插件/工具/模型/网关 SPI；`InboxManager`、`ToolGate`、副作用三明治（`EffectRuntime`）、`UncertainEffectFence` 未知结果围栏、L4 工资条机密隔离、回合级版本与模型档位锁定（零 Spring/DB 依赖） |
 | **L1 协议与账本基座层** | `astra-protocol`<br>`astra-ledger`<br>`astra-testkit` | 核心领域 `record`、RFC 8785 JCS 规范化、`SHA-256` 哈希链、`AES-256-GCM` 加解密；无副作用纯函数 `Reducer` 与 Timeline / Trace 投影；纯内存端到端测试套件 |
 
 ### 1.2 核心文档导航
 
-- [系统架构与业务规格说明书 v1.5](docs/agnes-java-spec.md)
+- [系统架构与业务规格说明书 v1.6](docs/agnes-java-spec.md)
 - 《智能平台大模型应用服务接入手册 V1.6》为公司私有协议，公开版本不附带原文。获取方式见本文第 3.3 节。
 - [MCP 工具开发实战（Java 插件、HTTP 工具、授权调用与审批回执）](docs/mcp-tool-guide.md)
 - [自研 HRMS HTTP 接口对接与验收契约](docs/hrms-http-integration.md)
@@ -57,16 +57,27 @@ HRMS Astra 是一套面向企业内部人事场景的受控智能工作台，支
 
 ---
 
-### 2.1 场景、招聘与 MCP（v1.5）
+### 2.1 场景、招聘与 MCP（v1.6）
 
 预置员工自助场景（`hr-self-service`）、部门经理场景（`hr-manager-copilot`）、HRBP 专员场景（`hr-bp-workbench`）和招聘管理场景（`recruit-talent`）。已有自定义名称保持不变。场景编排继续使用 `/api/v1/admin/agents`，Web 新回合锁定当时的场景修订和模型。
 
 `astra-extend` 的 `recruit.resume` 插件提供只读工具 `recruit_recent_resumes`。参数为 `{}` 或 `{"keyword":"Java"}`。上海日期从今天往前 30 天到今天，两端均含。经理可查本部门，HRBP 可查分管部门，管理员可查全部，手机号统一掩码。两个 Profile 的 `ASTRA_RECRUIT_MODE` 均默认 `mock`，数据在内存中生成。切换 `http` 时按 [.env.example](.env.example) 配置地址、白名单和超时，可选的 `RECRUIT_SERVICE_TOKEN` 由环境或 Secret 注入。
 
-- MCP 服务版本 `1.5.0`。通过可信网关注入 `X-Rlzy-Id`，连接 `POST /mcp/{agentId}`。例如招聘客户端使用 `POST /mcp/recruit-talent`。前缀由 `ASTRA_MCP_ENDPOINT` 配置。
-- 管理员用 `GET /api/v1/admin/mcp/scenes` 查看完整场景，再用 `PUT /api/v1/admin/mcp/scenes/{agentId}/exposure` 提交 `{"enabled":true}` 或 `{"enabled":false}`。开关存入 `mcp_scene_exposures`，默认关闭。开启前须启用并发布场景，且全部写工具具备审批兜底。每次调用按当前版本、插件状态、角色及数据范围校验。
+- MCP 服务版本 `1.6.0`。通过可信网关注入 `X-Rlzy-Id`，连接 `POST /mcp/{agentId}`。例如招聘客户端使用 `POST /mcp/recruit-talent`。前缀由 `ASTRA_MCP_ENDPOINT` 配置。
+- 管理员用 `GET /api/v1/admin/mcp/scenes` 查看完整场景，再用 `PUT /api/v1/admin/mcp/scenes/{agentId}/exposure` 提交 `{"enabled":true}` 或 `{"enabled":false}`。开关存入 `mcp_scene_exposures`，默认关闭。开启前须启用并发布场景，生效版本不得绑定 `LOCAL` 或 `INTERACTIVE` 工具，全部 `OUTWARD` 工具须具备审批兜底。每次调用按当前版本、插件状态、角色及数据范围校验。
 - 用 `GET /api/v1/admin/mcp/audits?agentId=recruit-talent` 核对脱敏审计。写操作收到 `PENDING_APPROVAL` 后，申请人回到原场景端点调用 `astra_approval_status_get`。详见 [MCP 实战](docs/mcp-tool-guide.md)。
-- **存量升级**请先停旧副本并备份。幂等升级脚本会清理旧工具开关，历史审计归入 `astra.mcp`。升级后按场景重新核准授权，见 [部署说明](deploy/helm/README.md)。
+- **从 v1.4 升级**请先停旧副本并备份。幂等升级脚本会清理旧工具开关，历史审计归入 `astra.mcp`。升级后按场景重新核准授权，见 [部署说明](deploy/helm/README.md)。
+
+### 2.2 使用个人工作区（v1.6）
+
+1. 独立门户和 `?embed=1` 的页头都有“我的文件”。在这里查看配额、浏览目录、上传、下载和软删除。输入框也能上传，移除附件标签只取消本次引用。附件消息仅携带本人沙箱内的相对路径，服务端核验后附加文件摘要。
+2. 要让模型分析文件或生成报告，管理员在“场景编排”按需绑定 `workspace.files` 与 `workspace.common` 的工具并发布。新回合生效。例如上传一份测试表格，要求“先确认统计口径，再按部门汇总，画柱状图并交付 Markdown 报告”。
+3. 任务进度在会话顶部更新，结束后可展开回看。出现“等待你确认”时，可在卡片上选择、补充或跳过，也可直接发送文字。两种入口都回答当前问题并唤醒原回合。“等待审批”期间仍能排队下一问。
+4. 图表可下载 PNG，表格支持排序和过滤。只有 `file_present` 会生成交付物卡片。点击“在线预览”调用 `GET /api/v1/files/preview`，支持 Markdown、按工作表切换的 XLSX、单表 CSV（`sheet=CSV` 按逻辑记录分页）及 TXT、JSON、DOCX、PDF 分页。用户消息始终为纯文本。助手消息与 Markdown 预览转义原始 HTML，链接仅允许 HTTP、HTTPS 和 mailto。
+
+**文件隐私与保留期**　上传前请确认文件可交给所选模型处理。`file_read` 和 `file_search` 的结果可进入模型和会话账本，正文不做正则脱敏。应用日志、审计日志和错误响应不得包含文件正文。默认每人 1 GiB，上传单文件 20 MiB，工具单次写入 10 MiB。有效文件按最后修改时间保留 90 天，软删除后保留 7 天。
+
+本地目录默认为 `./data/workspace`，内网默认为 `/mnt/sfs/astra-workspace`。多副本共用同一个 SFS 读写卷。详见 [环境变量](.env.example) 和 [Helm 挂载说明](deploy/helm/README.md#工作区与华为-sfs)。
 
 ## 3. 公司内网实机联调准备清单与操作手册（`intranet` Profile）
 
@@ -75,9 +86,9 @@ HRMS Astra 是一套面向企业内部人事场景的受控智能工作台，支
 ### 3.1 构建环境与公司内私服准备（离线 / 私服编译）
 
 1. **安装构建工具**：确认内网编译机具备 **JDK 17**、**Maven 3.9+** 与 **Node.js（`>=20.19` 或 `>=22.12`）**。
-   - 若内网服务器无 Node.js，也可先在开发机执行 `npm --prefix astra-web run build`，将生成的 `astra-web/dist`（仅 5 个纯静态文件）随包带入内网，或直接在开发机打好单可执行 JAR 带入。
+   - 若内网服务器无 Node.js，也可先在开发机执行 `npm --prefix astra-web run build`，将生成的 `astra-web/dist`（完整目录，含按需加载的图表资源）随包带入内网，或直接在开发机打好单可执行 JAR 带入。
 2. **配置 Maven / npm 内网私服**：
-   - 将 Maven `settings.xml` `<mirror>` 指向公司内 Nexus / Artifactory 私服；`npm config set registry <公司内npm镜像地址>`（前端仅依赖 `vue`、`vite`、`@vitejs/plugin-vue` 三个基础包，无重型第三方依赖）。
+   - 将 Maven `settings.xml` `<mirror>` 指向公司内 Nexus / Artifactory 私服；`npm config set registry <公司内npm镜像地址>`（前端采用 Vue 3、Vite 与 Vue 插件，`marked` 和 `echarts/core` 随包构建，无外网 CDN 依赖）。
 3. **GaussDB JDBC 驱动坐标一键切换**：
    - `pom.xml` 默认声明公网可用的 `com.huaweicloud.gaussdb:gaussdbjdbc:506.0.0.b058`；
    - 若公司内私服托管的是华为企业内部版驱动（例如 `com.huawei.gaussdb:gaussdbjdbc:505.2.1.SPC0800`），**无需修改 `pom.xml`**，打包时直接附加 `-D` 参数覆盖即可：

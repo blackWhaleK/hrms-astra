@@ -1,5 +1,7 @@
 <script setup>
 import { computed, defineAsyncComponent, provide } from 'vue'
+import WorkspaceDrawer from './components/WorkspaceDrawer.vue'
+import { workspaceKey, useWorkspaceFiles } from './composables/useWorkspaceFiles.js'
 import ModelSwitcher from './components/ModelSwitcher.vue'
 import { modelProviderKey, useModelProvider } from './composables/useModelProvider.js'
 import ChatView from './components/ChatView.vue'
@@ -18,6 +20,8 @@ const {
 } = usePortalIdentity()
 const { views, activeView, selection, traceSessionKey, adminPage, clearSessionSelection } = usePortalNavigation(embedded, profile)
 provide(modelProviderKey, useModelProvider(profile))
+const workspace = useWorkspaceFiles(profile)
+provide(workspaceKey, workspace)
 const clientId = newCommandId()
 
 function switchIdentity(rlzyId) {
@@ -71,6 +75,7 @@ const streamLabel = computed(() => ({
           <span>工作台</span><span aria-hidden="true">/</span><strong>{{ activeView.label }}</strong>
         </div>
         <div v-if="profile" class="topbar-tools">
+          <button type="button" class="secondary-button" @click="workspace.browse()">我的文件</button>
           <ModelSwitcher />
           <span class="stream-status" :data-status="streamStatus" role="status">{{ streamLabel }}</span>
           <IdentitySelect
@@ -92,7 +97,9 @@ const streamLabel = computed(() => ({
 
       <main id="workbench-content" class="content">
         <template v-if="profile">
+          <WorkspaceDrawer :key="profile.rlzy_id" :rlzy-id="profile.rlzy_id" />
           <div class="page-heading">
+            <button v-if="embedded" type="button" class="secondary-button files-entry" @click="workspace.browse()">我的文件</button>
             <h1>{{ activeView.title }}</h1>
             <p v-if="embedded" class="section-note">{{ profile.name }}<template v-if="profile.deptName"> · {{ profile.deptName }}</template></p>
           </div>

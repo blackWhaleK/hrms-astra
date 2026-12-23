@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { createApi, sessionPath } from '../api.js'
 import { appendDelta, changesTimeline, pendingPreviews } from '../conversation.js'
 import { subscribeToSession } from '../sessionStream.js'
@@ -19,6 +19,11 @@ export function useConversation(rlzyId, sessionKey) {
   const error = ref('')
   const forbidden = ref(false)
   const loading = ref(false)
+  const answering = ref(false)
+  const decisionSeq = ref(0)
+  const question = computed(() => timeline.value?.entries.findLast(entry =>
+    entry.kind === 'questionCard' && entry.status === 'PENDING'))
+  const syncingDecision = computed(() => decisionSeq.value > (timeline.value?.headSeq ?? 0))
   let stream
   let timer
   let refreshing = false
@@ -78,6 +83,8 @@ export function useConversation(rlzyId, sessionKey) {
     stream = subscribeToSession({ path, sessionKey, rlzyId, after: headSeq }, {
       onStatus: value => { status.value = value },
       onLedger: event => {
+        // SSE 可能先于带问题详情的投影到达，此时不能按普通审批挂起排队。
+        if (event.type === 'decision/state' || event.type === 'turn/end') decisionSeq.value = event.seq
         if (event.type === 'turn/start') updateRunState(event.seq, 'RUNNING')
         if (event.type === 'turn/end') {
           updateRunState(event.seq, event.data?.reason === 'parked' ? 'PARKED' : 'IDLE')
@@ -91,6 +98,40 @@ export function useConversation(rlzyId, sessionKey) {
         previews.value = appendDelta(previews.value, timeline.value.headSeq, delta)
       },
     })
+  }
+
+  async function answer(card, response) {
+    if (answering.value || question.value?.decisionId !== card.decisionId) throw new Error('提问已变化')
+    answering.value = true
+    try {
+      const url = path + '/questions/' + encodeURIComponent(card.decisionId) + '/answer'
+      const result = await api(url, { method: 'POST', body: { ...response, expectedRevision: card.revision }, signal })
+      // 响应和 SSE 顺序不固定。原卡未更新时先锁住它，重复提交仍由服务端按修订拒绝。
+      if (question.value?.decisionId === card.decisionId) {
+        decisionSeq.value = Math.max(decisionSeq.value, timeline.value.headSeq + 1)
+        wantedSeq = Math.max(wantedSeq, decisionSeq.value)
+      }
+      return result
+    } finally {
+      answering.value = false
+      queueRefresh(0)
+    }
+  }
+
+  async function send(command, { retry = false } = {}) {
+    // 断线或尚未收到挂起事件时，发送运行中的消息前重新确认决策，不能将自由回答送入 inbox。
+    if (retry || runState.value !== 'IDLE' || status.value !== 'connected' || command.kind === 'FOLLOW_UP') {
+      const next = await readTimeline()
+      if (!signal.aborted) applySnapshot(next)
+    }
+    if (question.value) {
+      // 上一条消息可能已成功触发提问。重试原命令不能替用户作答。
+      if (retry || !command.text) throw new Error('需要本人作答')
+      await answer(question.value, { action: 'ANSWER', freeText: command.text })
+      return { answered: true }
+    }
+    if (syncingDecision.value) throw new Error('等待时间轴同步')
+    return api(path + '/messages', { method: 'POST', body: command, signal })
   }
 
   function readTimeline() {
@@ -135,7 +176,7 @@ export function useConversation(rlzyId, sessionKey) {
 
   return {
     summary, timeline, previews, runState, status, error, forbidden, loading, load,
-    send: command => api(path + '/messages', { method: 'POST', body: command, signal }),
+    send, question, answer, answering, syncingDecision,
     cancel: () => api(path + '/cancel', { method: 'POST', signal }),
   }
 }

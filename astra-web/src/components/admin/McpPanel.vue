@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { exposureBlock, exposureIssue, matchesScene, MCP_SCENES, setExposure } from '../../mcp.js'
+import { blocksMcp, effectLabel, exposureBlock, exposureIssue, matchesScene, MCP_SCENES, setExposure } from '../../mcp.js'
 import { useAdminAction } from '../../composables/useAdminAction.js'
 import McpAudits from './McpAudits.vue'
 
@@ -62,13 +62,14 @@ onMounted(refresh)
       <ul v-if="scene.tools.length" aria-label="生效版本绑定工具">
         <li v-for="tool in scene.tools" :key="tool.toolName">
           <code>{{ tool.toolName }}</code>
-          <span class="mcp-tag" :class="{ risk: !tool.meta.readOnly }">{{ tool.meta.readOnly ? '只读' : '写入' }}</span>
+          <span class="mcp-tag" :class="{ risk: !tool.meta.readOnly }">{{ effectLabel(tool.meta) }}</span>
           <span class="mcp-tag" :class="{ risk: tool.meta.sensitivity === 'L4' }">{{ tool.meta.sensitivity }}</span>
           <small>{{ tool.source === 'DECLARATIVE' ? '声明式 HTTP' : tool.source }} · {{ tool.revision }} · {{ tool.meta.requiredRoles.join('、') || '全部角色' }}</small>
-          <small v-if="!tool.meta.readOnly">需走审批组异步确认</small>
+          <small v-if="blocksMcp(tool.meta)" class="warning">不支持无状态 MCP 暴露</small>
+          <small v-else-if="tool.meta.outward">需走审批组异步确认</small>
           <small v-if="tool.meta.sensitivity === 'L4'">仅返回安全摘要，零金额明文</small>
           <small v-if="!tool.enabled" class="warning">底层工具或插件已停用，当前不可调用</small>
-          <small v-if="!tool.covered" class="warning">缺少审批兜底，当前不可调用</small>
+          <small v-if="!tool.covered && !blocksMcp(tool.meta)" class="warning">缺少审批兜底，当前不可调用</small>
         </li>
       </ul>
       <small v-else>暂无生效的工具绑定。</small>
