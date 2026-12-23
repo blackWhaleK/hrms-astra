@@ -9,9 +9,9 @@
 
 ## 当前状态概览
 
-- **当前所处里程碑**：`M0 ~ M9` 已全部完成并留存本地 Git 基线（M9-1 `b8aa93b`、M9-2 `de027a2`、M9-3 `05f755f`）；当前进入 **`M10`：Web 工作台淡蓝版焕新升级（对齐 `docs/astra-ui/` 设计稿，分 `M10-1`、`M10-2` 两个切片交付，`M10-1` 已完成，待 Reviewer 审查提交，`M10-2` 未开始）**。
+- **当前所处里程碑**：`M0 ~ M9` 已全部完成并留存本地 Git 基线（M9-1 `b8aa93b`、M9-2 `de027a2`、M9-3 `05f755f`）；当前进入 **`M10`：Web 工作台淡蓝版焕新升级（对齐 `docs/astra-ui/` 设计稿，分 `M10-1`、`M10-2` 两个切片交付，`M10-1` 已留存本地基线 `e2cf98b`，`M10-2` 已完成，待 Reviewer 全量审查并提交）**。
 - **上线前核对**：按站点确认华为 SFS 存储类与多节点读写权限、模型连接。
-- **基础设施状态**：JDK 17、Maven 3.10.2、Node 24.20.0、Helm 3.17.3。OrbStack 的 openGauss 5.1.0（A 模式）、Redis 6.2.20、Elasticsearch 7.17.24 均为 `healthy`。本轮 Java 308 项和前端 82 项全部通过。
+- **基础设施状态**：JDK 17、Maven 3.10.2、Node 24.20.0、Helm 3.17.3。OrbStack 的 openGauss 5.1.0（A 模式）、Redis 6.2.20、Elasticsearch 7.17.24 均为 `healthy`。本轮 Java 308 项和前端 91 项全部通过。
 
 ---
 
@@ -152,9 +152,9 @@
   1. [x] **收敛 M9 审查 3 项细节**：① 精准化 `ViewValidator.java` 与 `astra-web/src/chartOptions.js` 字符串安全规则（对纯文本插值的 `metrics / table` 放开普通比较符 `< / > / =>`；对 `chart / raw_echarts` 继续严格拦截 `image: / http(s): / javascript: / data: / file: / blob: / // / url( / function(` 与 `<[a-zA-Z!/]` HTML 标签形态，放行 `"<3年"`、`">5年"` 等正常统计区间文本）；② `UiView.vue` 图表导出 PNG 改为 `Blob + URL.createObjectURL` 并临时挂载 `document.body` 点击后移除与异步释放；③ `ConversationController.withAttachments` 增加 `attachments.size() <= 20` 防御上限，`Timeline.QuestionCard` 与 `TimelineProjector` 补充投影可选已答 `response` 快照并在 `QuestionCard.vue` 非 `PENDING` 状态下回显用户已选选项或 `freeText` 摘要；
   2. [x] **淡蓝设计底座、单一可折叠主侧栏与 `?embed=1` 紧凑顶栏**：建立淡蓝 CSS 变量体系（`--bg: #edf5ff`、`--canvas: #ffffff`、`--line: #dce7f4`、`--accent: #2475e8`）与轻量内联 SVG 图标组件（零新 npm 依赖），同步统一 `ApprovalsView` 与 `WorkbenchView` 视觉风格；合并原双侧栏为单一可折叠浅蓝侧栏（品牌与收起按钮、`新对话 ⇧⌘O`、`搜索会话 ⌘K` 弹窗、`审批中心 + 实时待办角标`、`我的文件`、`工作场景` 列表、`最近会话` 分页列表、底部个人信息 + 开发身份切换 + `ADMIN` 管理后台齿轮）；升级 `?embed=1` 为紧凑单行顶栏（品牌、我的文件、搜索会话、新对话，适配 `360px / 448px / 560px`）；
   3. [x] **首屏直发、底部一体化输入坞、清爽对话流与“我的文件”升级**：实现 `welcome` 首屏（动态问候语、按所选场景切换的快捷提问胶囊、输入或带附件发送时自动先调 `POST /api/v1/sessions` 创建会话再发首条消息）；重构底部输入坞（上方单行可折叠 `TodoPlan` 进度条；圆角输入框内嵌待发附件胶囊、左下角 `＋` 菜单支持**“从本机上传”与“从我的文件选择已有沙箱文件引用”**、场景胶囊、右下角模型切换器、运行中 `STEER / FOLLOW_UP` 与取消按钮、`Enter` 发送 / `Shift+Enter` 换行兼容中文输入法 `isComposing`）；升级对话流（右对齐浅蓝用户气泡并将尾部 `{"attachments":[...]}` 解析渲染为可点击预览的附件胶囊；无头像清爽助手 Markdown 回复 + 底部一键复制按钮与本轮模型/耗时脚注；统一淡蓝卡片风格的图表、交付卡、已答回显提问卡、审批卡、制度出处与 L4 解锁卡）及卡片化“我的文件”抽屉
-- [ ] **M10-2**（切片 2：会话内 `对话 | 轨迹` 一键切换、三泳道时间轴、单步模型请求检视抽屉与单 JAR 全链路收官验收）：
-  1. [ ] **会话内 `对话 | 轨迹` 分段切换与真实账本三泳道轨迹视图**：在独立门户会话顶栏实现 `对话 | 轨迹` 分段切换器（与 `#/trace?session=...` 路由双向同步，`?embed=1` 隐藏）；基于真实 `/api/v1/sessions/{id}/trace`、`traceIntegrity.js` 与 `traceWaterfall.js` 重构轨迹视图——顶部“运行模式”折叠栏（展示锁定场景版本、模型、链头 SHA-256 与完整性校验结果，`FAULTED` 时锁定并提示 `#faultSeq`）、活跃总时长/轮次/模型调用统计、角色分类胶囊筛选与关键词搜索；中部**输入 / 模型 / 工具三泳道比例时间条**（点击输入点定位轮次、点击蓝色模型条滑出右侧**单步模型请求检视抽屉**展示提示词分段/工具与技能/消息/Token/与上一步 Diff 五标签、点击橙色工具条查看工具耗时与结果摘要）；下部按轮次（Turn）折叠的步骤事件列表；
-  2. [ ] **全套单测、`-Pweb` 单可执行 JAR 与多宽度实机回归验收**：补齐新壳层、首屏直发、双源附件、用户气泡附件胶囊、已答提问卡回显及三泳道轨迹视图的 Node 组件单测；通过 `npm --prefix astra-web test && npm --prefix astra-web run build`、Java 全量 `failOnWarning` `clean test`、`-Pweb` 单可执行 JAR 实包验收及独立门户 / `?embed=1`（`360px / 448px / 560px`）核验，同步更新相关说明文档
+- [x] **M10-2**（切片 2：会话内 `对话 | 轨迹` 一键切换、三泳道时间轴、单步模型请求检视抽屉与单 JAR 全链路收官验收）：
+  1. [x] **会话内 `对话 | 轨迹` 分段切换与真实账本三泳道轨迹视图**：在独立门户会话顶栏实现 `对话 | 轨迹` 分段切换器（与 `#/trace?session=...` 路由双向同步，`?embed=1` 隐藏）；基于真实 `/api/v1/sessions/{id}/trace`、`traceIntegrity.js` 与 `traceWaterfall.js` 重构轨迹视图——顶部“运行模式”折叠栏（展示锁定场景版本、模型、链头 SHA-256 与完整性校验结果，`FAULTED` 时锁定并提示 `#faultSeq`）、活跃总时长/轮次/模型调用统计、角色分类胶囊筛选与关键词搜索；中部**输入 / 模型 / 工具三泳道比例时间条**（点击输入点定位轮次、点击蓝色模型条滑出右侧**单步模型请求检视抽屉**展示提示词分段/工具与技能/消息/Token/与上一步 Diff 五标签、点击橙色工具条查看工具耗时与结果摘要）；下部按轮次（Turn）折叠的步骤事件列表；
+  2. [x] **全套单测、`-Pweb` 单可执行 JAR 与多宽度实机回归验收**：补齐新壳层、首屏直发、双源附件、用户气泡附件胶囊、已答提问卡回显及三泳道轨迹视图的 Node 组件单测；通过 `npm --prefix astra-web test && npm --prefix astra-web run build`、Java 全量 `failOnWarning` `clean test`、`-Pweb` 单可执行 JAR 实包验收及独立门户 / `?embed=1`（`360px / 448px / 560px`）核验，同步更新相关说明文档
 
 ---
 
@@ -356,3 +356,7 @@
 | 2026-12-23 | M10-1 对话与文件 [x] | 首发先创建场景会话，标题取首条消息或首个附件名的前 48 个字符。首条消息回执丢失时复用已创建的会话和命令编号。附件按本人沙箱相对路径去重，仅引用元数据。助手脚注从已校验账本读取实际模型，累计当轮截至回复的运行区间，排除挂起等待。 | `npm --prefix astra-web test && npm --prefix astra-web run build` 通过 82 项（新增 12 项），Vite 构建无告警。覆盖场景锁定、双源附件、提问回显、IME、模型与草稿、插话与取消、审批跳链、MCP 只读、复制和附件预览。 |
 | 2026-12-23 | M10-1 后端全量回归 [x] | 使用本地 openGauss、Redis 与 ES 进行集成测试。运行时 3 条 WARN 和 3 条 ERROR 已核对为检索配置拒绝、损坏沙箱隔离、回环模型 401 与缺审批兜底负例。 | `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 用时 6 分 46 秒，13 个构建项目成功。Maven 与 76 份 Surefire XML 一致，共 308 项通过，0 编译警告、0 失败、0 错误、0 跳过。 |
 | 2026-12-23 | M10-1 页面复核 [x] | 用独立 WebKit 窗口加载本轮 dist 和本机模拟接口，检查 1280 px 门户、820 px 侧栏抽屉、360 px 附件菜单，以及 360 / 448 / 560 px 嵌入首屏、对话和长文件名列表。 | 各宽度页面、顶栏、输入区与文件抽屉无横向溢出。真实 ECharts 画布下载得到 1564 × 486 PNG。`git diff --check` 通过。未执行 git commit，三泳道和单 JAR 收官验收留给 M10-2。 |
+| 2026-12-23 | M10-2 会话与轨迹 [x] | 独立门户同步两种会话深链，保留同会话草稿，裸轨迹页可从最近会话或搜索进入。嵌入页回退对话。仅渲染本人已验证快照，重验时立即卸载明细和抽屉。三泳道共用排除轮间空闲与挂起的活跃坐标。合并请求、工具和决策的关联事件，支持分类搜索、轮次定位和折叠、链头与原始哈希链、五标签及同会话跨步对比。 | `npm --prefix astra-web test && npm --prefix astra-web run build` 通过 91 项（新增 9 项），Vite 构建无告警，零新增依赖。覆盖 409、非 VERIFIED、审批与本人提问等待、真实事件顺序、路由与嵌入隔离、筛选重置、压缩边界与 Diff 基准。 |
+| 2026-12-23 | M10-2 真库回归与超限上传 [x] | 首轮出现 ES7 超时与 26 MiB 上传断连，复跑仅重现上传断连。按 Content-Length 拒绝时整个请求体可能尚未读取。独立复测验证 Tomcat 丢弃上限从 25 MiB 调至 32 MiB 后原用例可收到 413 / E_QUOTA。单文件 20 MiB 和请求 25 MiB 限制保持不变。 | openGauss A 模式、Redis、ES7 上运行 `mvn -B -ntp -Dmaven.compiler.failOnWarning=true clean test` 用时 7 分 26 秒，13 个项目成功，76 份 Surefire XML 共 308 项通过，0 编译警告、失败、错误或跳过。已核对运行时 3 条 WARN 和 3 条 ERROR 属于非法检索配置、损坏沙箱、模拟 401 与缺少审批兜底的预期负例。 |
+| 2026-12-23 | M10-2 单 JAR 收官 [x] | `mvn -B -ntp -Pweb -DskipTests package` 用时 44.598 秒。12 个模块 JAR 核对 manifest 与 BOOT-INF，仅 `astra-server` 可执行。启动实包后 readiness 为 UP。使用独立 schema、ES 索引、工作区、Mock HRMS 与本机回环模型。 | `astra-web/dist` 与包内静态文件集合一致，8 个文件在 JAR 内和 HTTP 下载均逐字节一致。WebKit 1280 px 验证侧栏收放、首屏直发、本机 FileList 上传与已有文件混合引用、消息附件、切换保留草稿、审批中心挂起与批准续跑、管理后台场景与插件。 |
+| 2026-12-23 | M10-2 实包轨迹与嵌入验收 [x] | 实包账本 VERIFIED，链头 #64，2 轮、4 次模型请求、2 次工具调用。两轮活跃 1.39 秒和 1.26 秒，合计 2.65 秒，另计审批挂起 1.68 秒。复核哈希链、折叠定位、工具筛选重置、结算和审批状态、五标签与默认及自选基准。 | 360 / 448 / 560 px 嵌入对话、文件抽屉、首屏双源菜单均无横向溢出，隐藏切换且轨迹深链回退。已停止实包与回环模型，清除独立测试数据并复查 schema 数量为 0、ES 索引返回 404。同步 README 与学习指南，`git diff --check` 通过。未执行 git commit，交 Reviewer 全量审查。 |

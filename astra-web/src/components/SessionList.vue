@@ -1,8 +1,8 @@
 <script setup>
 import { computed } from 'vue'
-import { chatHref } from '../sessionRoutes.js'
+import { chatHref, traceHref } from '../sessionRoutes.js'
 
-const props = defineProps({ history: Object, current: String, query: String })
+const props = defineProps({ history: Object, tracing: Boolean, current: String, query: String })
 defineEmits(['navigate'])
 const { sessions, loading, more, failed, load } = props.history
 const matches = computed(() => {
@@ -14,7 +14,7 @@ const date = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric'
 
 <template>
   <div class="session-list">
-    <a v-for="item in matches" :key="item.sessionKey" :href="chatHref(item)" :title="item.title"
+    <a v-for="item in matches" :key="item.sessionKey" :href="tracing ? traceHref(item.sessionKey) : chatHref(item)" :title="item.title"
        :aria-current="item.sessionKey === current ? 'page' : undefined" @click="$emit('navigate')">
       <span class="truncate">{{ item.title }}</span>
       <small v-if="item.lastActivityAt">{{ date.format(new Date(item.lastActivityAt)) }}</small>

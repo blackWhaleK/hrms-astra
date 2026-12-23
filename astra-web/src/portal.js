@@ -3,7 +3,7 @@ export const CHAT = Object.freeze({ key: 'chat', title: '智能对话', label: '
 const PORTAL_VIEWS = [
   CHAT,
   { key: 'approvals', title: '审批中心', label: '审批中心', icon: 'approvals' },
-  { key: 'trace', title: 'Trace 检视', label: 'Trace 检视', icon: 'trace' },
+  { key: 'trace', title: '执行轨迹', label: '轨迹', icon: 'trace' },
   { key: 'admin', title: '管理后台', label: '管理后台', icon: 'admin' },
 ]
 

@@ -29,11 +29,11 @@ const connections = { connecting: '正在连接', connected: '待办实时同步
       <button @click="$emit('files')"><AstraIcon name="folder" />我的文件</button>
       <h2>工作场景</h2>
       <button v-for="agent in profile.agents" :key="agent.agentId" :title="agent.name"
-              :aria-pressed="view === 'chat' && agent.agentId === agentId" @click="$emit('scene', agent)">
+              :aria-pressed="(view === 'chat' || (view === 'trace' && !!current)) && agent.agentId === agentId" @click="$emit('scene', agent)">
         <AstraIcon :name="sceneIcon(agent.agentId)" /><span class="truncate">{{ agent.name }}</span>
       </button>
       <h2>最近会话</h2>
-      <SessionList :history="history" :current="current" @navigate="$emit('navigate')" />
+      <SessionList :tracing="view === 'trace'" :history="history" :current="current" @navigate="$emit('navigate')" />
     </nav>
     <footer class="profile">
       <IdentitySelect v-if="switcherVisible" label="开发身份" :identities="profile.devSwitcher.identities"

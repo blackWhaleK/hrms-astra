@@ -7,18 +7,32 @@ export function traceWaterfall(trace) {
   const requests = []
   const requestsBySeq = new Map()
   const messages = []
+  const pendingInputs = []
   const entries = trace?.integrityStatus === 'VERIFIED' ? trace.entries : []
   for (const entry of entries) {
     const { event, context, message } = entry
     if (message) messages.push({ seq: event.seq, ...message })
-    if (!context?.turn) continue
+    // 首问先于 turn/start 在同批认领，只有轮内插话自带 turn。不能把压缩摘要当作新输入。
+    if (!context?.turn) {
+      if (event.type === 'user/message' && message) pendingInputs.push(entry)
+      continue
+    }
     if (!turns.has(context.turn)) turns.set(context.turn, {
-      number: context.turn, revision: context.agentRevision, steps: new Map(), pauses: [], tools: new Map(),
+      number: context.turn, inputs: [], revision: context.agentRevision, steps: new Map(), pauses: [], tools: new Map(),
       approvals: new Map(), run: { active: null, elapsed: null },
     })
     const turn = turns.get(context.turn)
     const at = timestamp(event.at)
-    if (event.type === 'turn/start') startTurn(turn, at, context.trigger)
+    turn.lastAt = at
+    if (event.type === 'user/message' && message) turn.inputs.push(entry)
+    if (event.type === 'turn/start') {
+      if (context.trigger !== 'approval-resume') {
+        turn.inputs.push(...pendingInputs.splice(0))
+        turn.startEvent = event
+        turn.selection = context.modelSelection
+      }
+      startTurn(turn, at, context.trigger)
+    }
     if (event.type === 'turn/end') endTurn(turn, at, context.endReason)
     if (event.type === 'x/core/turn-revision-pin') turn.fromRevision = context.fromRevision
     if (!context.step) continue
@@ -26,15 +40,20 @@ export function traceWaterfall(trace) {
       number: context.step, nodes: [], run: { active: null, elapsed: null },
     })
     const step = turn.steps.get(context.step)
-    const row = { at, event, context }
+    const row = { at, event, context, message }
     recordStep(step, row, entry.request, { requests, requestsBySeq })
     if (event.type === 'decision/state') recordApproval(turn, step, row)
     if (context.toolUseId) recordTool(turn, step, row)
   }
 
-  const dates = entries.map(entry => timestamp(entry.event.at)).filter(Number.isFinite)
-  const axis = { start: dates[0] ?? null, end: dates.at(-1) ?? null }
-  return { turns: Array.from(turns.values(), finishTurn), requests, messages, axis }
+  const axis = { start: timestamp(entries[0]?.event.at), end: timestamp(entries.at(-1)?.event.at) }
+  const rounds = Array.from(turns.values(), finishTurn)
+  let total = 0
+  for (const turn of rounds) {
+    turn.offset = total
+    total += turn.run.elapsed ?? 0
+  }
+  return { turns: rounds, requests, messages, axis, activeAxis: { start: 0, end: total } }
 }
 
 function startTurn(turn, at, trigger) {
@@ -79,7 +98,7 @@ function recordStep(step, row, request, { requests, requestsBySeq }) {
     case 'request/header': {
       if (!request) break
       const node = {
-        kind: 'request', seq: event.seq, at, request, turn: context.turn, step: context.step,
+        kind: 'request', seq: event.seq, at, request,
       }
       requests.push(node)
       requestsBySeq.set(node.seq, node)
@@ -97,7 +116,10 @@ function recordStep(step, row, request, { requests, requestsBySeq }) {
     }
     case 'assistant/message':
     case 'compaction/summary':
-      if (step.latest?.sentAt != null) step.latest.endedAt ??= at
+      if (step.latest?.sentAt != null) {
+        step.latest.endedAt ??= at
+        step.latest.output = row.message
+      }
       break
   }
 }
@@ -106,21 +128,27 @@ function recordApproval(turn, step, { at, event, context }) {
   const { decisionId, decisionStatus, toolName } = context
   if (!decisionId || !decisionStatus) return
   if (decisionStatus === 'PENDING' && !turn.approvals.has(decisionId)) {
-    const node = { kind: 'approval', seq: event.seq, at, decisionId, toolName, status: decisionStatus }
+    const tool = turn.tools.get(context.toolUseId)
+    const node = {
+      kind: 'approval', seq: event.seq, at, decisionId, toolName: toolName ?? tool?.toolName,
+      states: [], status: decisionStatus,
+    }
     turn.approvals.set(decisionId, node)
+    tool?.decisions.push(node)
     step.nodes.push(node)
   }
   const node = turn.approvals.get(decisionId)
+  node?.states.push({ seq: event.seq, status: decisionStatus, at })
   if (node && ANSWERED.has(decisionStatus)) {
     node.endedAt ??= at
     node.status = decisionStatus
   }
 }
 
-function recordTool(turn, step, { at, event, context }) {
+function recordTool(turn, step, { at, event, context, message }) {
   const { toolUseId, toolName } = context
   if (event.type === 'tool/call') {
-    const node = { kind: 'tool', seq: event.seq, at, toolUseId, toolName }
+    const node = { kind: 'tool', seq: event.seq, at, toolUseId, toolName, decisions: [] }
     turn.tools.set(toolUseId, node)
     step.nodes.push(node)
     return
@@ -130,28 +158,60 @@ function recordTool(turn, step, { at, event, context }) {
   node.toolName ??= toolName
   if (event.type === 'effect/intent') node.effectStart = at
   if (event.type === 'effect/settled') node.effectEnd = at
-  if (event.type === 'tool/result') node.endedAt = at
+  if (event.type === 'tool/result') {
+    node.endedAt = at
+    node.result = message?.text
+  }
 }
 
 function finishTurn(turn) {
+  // 未闭合回合只计到本次快照末条事件，不能把刷新前的墙钟时间算作模型耗时。
+  if (turn.run.active != null) {
+    turn.run.elapsed = (turn.run.elapsed ?? 0) + (elapsed(turn.run.active, turn.lastAt) ?? 0)
+  }
   const steps = Array.from(turn.steps.values())
   for (const step of steps) {
     for (const node of step.nodes) {
-      if (node.kind === 'tool') {
-        const measured = elapsed(node.effectStart, node.effectEnd)
-        node.start = measured == null ? node.at : node.effectStart
-        node.end = measured == null ? node.endedAt : node.effectEnd
-        node.effectMeasured = measured != null
-        node.duration = durationWithoutPause(node.start, node.end, turn.pauses)
-      } else {
-        node.start = node.kind === 'request' ? node.sentAt ?? node.at : node.at
-        node.end = node.endedAt
-        node.duration = node.kind === 'request' && node.sentAt == null ? null : elapsed(node.start, node.end)
-      }
+      measureNode(node, turn, step)
     }
   }
-  return { ...turn, steps, paused: turn.pausedAt != null,
-    pausedMs: turn.pauses.length ? turn.pauses.reduce((sum, pause) => sum + (elapsed(pause.start, pause.end) ?? 0), 0) : null }
+  const pausedMs = turn.pauses.reduce((sum, pause) => sum + (elapsed(pause.start, pause.end) ?? 0), 0)
+  return { ...turn, steps, paused: turn.pausedAt != null, pausedMs: turn.pauses.length ? pausedMs : null }
+}
+
+function measureNode(node, turn, step) {
+  node.turn = turn.number
+  node.step = step.number
+  node.stepDuration = step.run.elapsed
+  node.start = node.at
+  node.end = node.endedAt
+  if (node.kind === 'approval') {
+    // 决策行单独呈现真实等待时间，不参与活跃轴累加。
+    node.duration = elapsed(node.start, node.end)
+    return
+  }
+  if (node.kind === 'tool') {
+    node.effectMeasured = elapsed(node.effectStart, node.effectEnd) != null
+    if (node.effectMeasured) {
+      node.start = node.effectStart
+      node.end = node.effectEnd
+    }
+  } else {
+    node.start = node.sentAt ?? node.at
+    if (node.sentAt == null) {
+      node.duration = null
+      return
+    }
+  }
+  node.duration = durationWithoutPause(node.start, node.end, turn.pauses)
+}
+
+// 把墙钟时间投到每轮的活跃区间上，轮间空闲与每次挂起都只扣一次。
+export function activeSpan(turn, node) {
+  const offset = durationWithoutPause(turn.run.first, node.start, turn.pauses)
+  if (offset == null) return {}
+  const start = turn.offset + offset
+  return { start, end: node.duration == null ? null : start + node.duration }
 }
 
 function durationWithoutPause(start, end, pauses) {

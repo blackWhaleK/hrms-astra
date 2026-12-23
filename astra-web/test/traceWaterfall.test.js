@@ -5,7 +5,8 @@ import { availableViews, resolveView } from '../src/portal.js'
 import { traceHref, traceSelection } from '../src/sessionRoutes.js'
 import { traceFault, verifiedTrace } from '../src/traceIntegrity.js'
 import { elapsed, spanStyle } from '../src/traceTiming.js'
-import { requestMessages, traceWaterfall } from '../src/traceWaterfall.js'
+import { filterRounds, traceRows } from '../src/traceRows.js'
+import { activeSpan, requestMessages, traceWaterfall } from '../src/traceWaterfall.js'
 
 function row(type, seq, time, { request, message, sources, ...context } = {}) {
   return {
@@ -106,4 +107,69 @@ test('trace history deep links only resolve in the standalone workbench', () => 
   assert.equal(traceSelection('#/trace?session=../escape'), '')
   assert.equal(resolveView(hash, availableViews(false, ['EMPLOYEE'])).key, 'trace')
   assert.equal(resolveView(hash, availableViews(true, ['ADMIN'])).key, 'chat')
+})
+
+test('shares an active axis across turns, removes idle gaps and question waits, and keeps real inputs', () => {
+  const question = { toolName: 'ask_user_question', toolUseId: 'q' }
+  const decision = { ...question, decisionId: 'd' }
+  const input = { turn: null, step: null, message: { role: 'USER', text: '第一问' } }
+  const trace = { integrityStatus: 'VERIFIED', entries: [
+    row('user/message', 1, 0, input),
+    row('turn/start', 2, 100, { step: null, modelSelection: { modelProvider: 'a', model: 'locked' } }),
+    row('tool/call', 3, 120, question),
+    row('decision/state', 4, 125, { ...decision, decisionStatus: 'PENDING' }),
+    row('turn/end', 5, 130, { endReason: 'parked' }),
+    row('decision/state', 6, 1100, { ...decision, decisionStatus: 'APPROVED' }),
+    row('turn/start', 7, 1130, { trigger: 'approval-resume' }),
+    row('decision/state', 8, 1140, { ...decision, decisionStatus: 'CONSUMED' }),
+    row('tool/result', 9, 1150, { ...question, message: { role: 'TOOL', text: '收到回答' } }),
+    row('request/header', 10, 1155, { request: {} }),
+    row('request/sent', 11, 1160),
+    row('assistant/message', 12, 1190, { message: { text: '已完成' } }),
+    row('turn/end', 13, 1200, { endReason: 'completed' }),
+    row('user/message', 14, 8000, { ...input, message: { text: '第二问' } }),
+    row('turn/start', 15, 8000, { turn: 2, agentRevision: 4 }),
+    row('x/core/turn-revision-pin', 16, 8001, { turn: 2, fromRevision: 3 }),
+    row('turn/end', 17, 8100, { turn: 2, endReason: 'completed' }),
+  ] }
+  const { turns, activeAxis, requests } = traceWaterfall(trace)
+  assert.deepEqual(activeAxis, { start: 0, end: 200 })
+  assert.equal(turns[1].offset, 100)
+  assert.equal(turns[0].pausedMs, 1000)
+  const tool = turns[0].tools.get('q')
+  assert.equal(tool.duration, 30)
+  assert.deepEqual(activeSpan(turns[0], tool), { start: 20, end: 50 })
+  assert.deepEqual(activeSpan(turns[0], requests[0]), { start: 60, end: 90 })
+  const rounds = traceRows(turns, '工作场景')
+  assert.deepEqual(rounds.map(round => round.title), ['第一问', '第二问'])
+  assert.match(rounds[0].label, /a · locked/)
+  assert.match(rounds[1].label, /v3 → v4/)
+  assert.equal(filterRounds(rounds, 'context', '已回答')[0].rows.length, 1)
+  assert.equal(filterRounds(rounds, 'tool', 'ASK_USER')[0].rows[0].result, '收到回答')
+  assert.equal(filterRounds(rounds, 'all', '助手')[0].rows[0].seq, 10)
+  assert.equal(filterRounds(rounds, 'user', '已完成').length, 0)
+})
+
+test('counts open turns only through the last ledger timestamp and stops at a pending park', () => {
+  const entries = [row('turn/start', 1, 200), row('request/header', 2, 220, { request: {} })]
+  const read = () => traceWaterfall({ integrityStatus: 'VERIFIED', entries })
+  assert.equal(read().activeAxis.end, 20)
+  assert.equal(read().requests[0].duration, null)
+  entries.push(row('turn/end', 3, 250, { endReason: 'parked' }), row('decision/state', 4, 10000))
+  assert.equal(read().activeAxis.end, 50)
+  assert.equal(read().turns[0].paused, true)
+})
+
+test('tool preview keeps the protected audit message intact and never interprets markup', () => {
+  const tool = { toolUseId: 'f', toolName: 'file_present' }
+  const text = '<untrusted_tool_data tool="file_present">\nreport.csv\n</untrusted_tool_data>'
+  const { turns, messages } = traceWaterfall({ integrityStatus: 'VERIFIED', entries: [
+    row('turn/start', 1, 0),
+    row('tool/call', 2, 1, tool),
+    row('tool/result', 3, 4, { ...tool, message: { text, role: 'TOOL' } }),
+  ] })
+  const result = traceRows(turns, '文件场景')[0].rows.at(-1)
+  assert.equal(result.text, 'file_present · 交付文件 · report.csv')
+  assert.equal(result.result, text)
+  assert.equal(messages[0].text, text)
 })

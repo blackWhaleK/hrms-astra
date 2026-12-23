@@ -3,7 +3,7 @@ import { ref, watchEffect } from 'vue'
 import AstraIcon from './AstraIcon.vue'
 import SessionList from './SessionList.vue'
 
-const props = defineProps({ history: Object, current: String })
+const props = defineProps({ history: Object, tracing: Boolean, current: String })
 const dialog = ref()
 const query = ref('')
 const opened = ref(false)
@@ -28,6 +28,6 @@ defineExpose({ open })
       <button class="icon-button" aria-label="关闭搜索" @click="dialog.close()"><AstraIcon name="close" /></button>
     </header>
     <input v-model="query" type="search" placeholder="输入标题关键词" aria-label="搜索会话" autofocus>
-    <SessionList v-if="opened" :history="history" :query="query" :current="current" @navigate="dialog.close()" />
+    <SessionList v-if="opened" :tracing="tracing" :history="history" :query="query" :current="current" @navigate="dialog.close()" />
   </dialog>
 </template>

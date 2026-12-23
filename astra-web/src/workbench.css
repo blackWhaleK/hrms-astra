@@ -60,6 +60,7 @@
 }
 
 .welcome, .chat-session { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.chat-session.inactive { display: none; }
 .welcome {
   background: radial-gradient(ellipse at 50% 30%,#e8f4ff 0,transparent 59%),linear-gradient(#f8fbff,white 94%);
   align-items: center;

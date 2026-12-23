@@ -7,6 +7,7 @@ import TodoPlan from './TodoPlan.vue'
 import MessageComposer from './MessageComposer.vue'
 
 const props = defineProps({
+  inactive: Boolean,
   sessionKey: { type: String, required: true },
   decisionId: { type: String, default: '' },
   rlzyId: { type: String, required: true },
@@ -31,14 +32,16 @@ watch(summary, value => { if (value) emit('loaded', value) })
 </script>
 
 <template>
-  <section v-if="timeline" class="chat-session" aria-label="当前会话">
+  <section v-if="timeline" :class="{ inactive }" class="chat-session" aria-label="当前会话">
     <div v-if="stateLabel && (question || runState !== 'IDLE')" class="chat-connection">
       <span class="state-pill" :data-state="runState" role="status">{{ stateLabel }}</span>
     </div>
     <p v-if="modelNotice && !mcp" class="chat-connection section-note" role="status">{{ modelNotice }}</p>
     <p v-if="connections[status]" class="chat-connection section-note" role="status">{{ connections[status] }}</p>
     <p v-if="error" class="chat-connection form-error" role="alert">{{ error }}</p>
-    <ChatTimeline :answer="answer" :answering="answering || syncingDecision" :timeline="timeline" :previews="previews" :rlzy-id="rlzyId" :decision-id="decisionId" />
+    <!-- 切换轨迹时保留输入草稿和幂等命令，卸载消息流以立即清除已解锁的工资条。 -->
+    <ChatTimeline v-if="!inactive" :answer="answer" :answering="answering || syncingDecision" :timeline="timeline"
+                  :previews="previews" :rlzy-id="rlzyId" :decision-id="decisionId" />
     <p v-if="mcp" class="chat-connection section-note">MCP 写操作会话仅供查看，审批结果会自动更新。</p>
     <div v-else class="dock">
       <TodoPlan v-if="plan" :plan="plan" :run-state="runState" />
@@ -47,7 +50,7 @@ watch(summary, value => { if (value) emit('loaded', value) })
                        :rlzy-id="rlzyId" :run-state="runState" :client-id="clientId" :send="send" :cancel="cancel" />
     </div>
   </section>
-  <section v-else class="surface chat-empty" aria-label="会话加载状态">
+  <section v-else-if="!inactive" class="surface chat-empty" aria-label="会话加载状态">
     <p v-if="loading" role="status">正在加载会话…</p>
     <template v-else-if="error">
       <p class="form-error" role="alert">{{ error }}</p>

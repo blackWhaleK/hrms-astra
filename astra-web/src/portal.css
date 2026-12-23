@@ -180,3 +180,22 @@ dialog h2 { font-size: 17px; }
   .profile { padding-block: 10px; }
 }
 .embedded .content { margin: 0; border: none; border-radius: 0; }
+
+.session-switch { display: flex; flex: none; gap: 2px; padding: 3px; background: #e5f0fe; border-radius: 9px; }
+.session-switch a {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  height: 27px;
+  padding-inline: 13px;
+  color: #57718f;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.session-switch a:hover { color: #135eac; }
+.session-switch [aria-current] { color: #1d66cb; background: var(--canvas); font-weight: 550; box-shadow: 0 1px 2px #315d921a; }
+.session-divider { height: 18px; width: 1px; background: var(--line); margin-inline: 4px; }
+@media (max-width: 760px) {
+  .session-divider { display: none; }
+  .session-switch a { gap: 4px; font-size: 12px; padding-inline: 7px; }
+}

@@ -46,9 +46,10 @@ mybatis:
     map-underscore-to-camel-case: true
 
 server:
-  # 整个 multipart 请求超限时仍须让客户端收到结构化 413，避免直接重置连接。
   tomcat:
-    max-swallow-size: ${ASTRA_WORKSPACE_MAX_REQUEST:25MB}
+    # 按 Content-Length 提前拒绝时请求体可能完全未读。为超限请求留出有限的丢弃余量，
+    # 避免重置连接导致客户端收不到 413。实际接收上限仍由 multipart 控制。
+    max-swallow-size: 32MB
   shutdown: graceful
 
 logging:
