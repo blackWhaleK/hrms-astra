@@ -1,25 +1,45 @@
-# HRMS Astra 部署
+# 在 Kubernetes 部署 HRMS Astra
 
-从仓库根目录构建带 Vue 工作台的 JAR 和容器镜像。
+[Chart](Chart.yaml) 要求 Kubernetes ≥ 1.23。以下命令从仓库根目录执行。[Dockerfile](../../Dockerfile) 直接复制已构建的服务 JAR，`-Pweb` 要求先生成 `astra-web/dist`。
 
 ```sh
 npm --prefix astra-web ci
 npm --prefix astra-web run build
-mvn -B -ntp -Pweb -DskipTests package
+mvn -B -ntp -Pweb -DskipTests clean package
 docker build -t hrms-astra:0.1.0-SNAPSHOT .
 ```
 
-公网构建使用华为 GaussDB JDBC 506.0.0.b058。内网构建可给 Maven 命令追加 `-Dgaussdb.jdbc.groupId=com.huawei.gaussdb -Dgaussdb.jdbc.version=505.2.1.SPC0800`。
+公网默认使用 `com.huaweicloud.gaussdb:gaussdbjdbc:506.0.0.b058`。内网私服替换企业版驱动时无需改 `pom.xml`，给 Maven 命令追加 `-Dgaussdb.jdbc.groupId=com.huawei.gaussdb -Dgaussdb.jdbc.version=505.2.1.SPC0800` 即可。
 
-使用 A 模式数据库和普通业务账号。Chart 默认 `gaussdb.initSchema: false`，上线前请在同一业务 schema 依次执行 [MCP 幂等升级脚本](../../astra-store-db/src/main/resources/schema/upgrade-mcp-v1.4-to-v1.5.sql)、[核心建表脚本](../../astra-store-db/src/main/resources/schema/astra-schema.sql) 和 [Mock 建表脚本](../../astra-store-db/src/main/resources/schema/mock-hrms-schema.sql)。有建表权限的开发环境可设为 `true` 在启动时幂等执行。Redis 启用密码时在同一 Secret 中提供 `REDIS_PASSWORD`。通道默认按命名空间和发布名隔离，共享账本的所有副本须使用相同的 `redis.channelPrefix`。
+## 发布前配置
 
-部署时在站点 values 中设置镜像仓库与标签、GaussDB、Redis 6.2.20、ES7、模型网关、HRMS 和入口域名。`existingSecret` 指向同命名空间中的 Secret，包含 `DB_PASSWORD` 和 `ASTRA_DETAILS_AES_KEY`。所有副本共享同一个 Base64 编码的 32 字节 AES 密钥。默认使用 mock HRMS。`hrms.mode=http` 启用[标准 REST 适配契约](../../docs/hrms-http-integration.md)，需要服务鉴权时在同一 Secret 添加 `HRMS_SERVICE_TOKEN`。身份由可信 HRMS 接入层提供，生产 Ingress 应位于该信任边界内。
+将[默认值](values.yaml)中需要覆盖的项写入站点文件 `site-values.yaml`。设置集群可拉取的 `image.repository`、`image.tag`，填写 `ingress.host` 和 `ingress.tlsSecretName`。核对 [Deployment 注入的变量](templates/deployment.yaml) 与[应用配置](../../astra-server/src/main/resources/application-local.yml)。Chart 未指定 Spring Profile，默认加载 `local`，显式关闭开发身份切换。
 
-### 模型档位
+- **可信网关**须认证 API、SSE 和 MCP 请求，覆盖外部 `X-Rlzy-Id`，无有效身份时拒绝请求，避免服务回退到客户端提供的 `rlzy_id`。限制直连。替换 `adminRlzyIds` 样例，名单会向 HRMS 角色追加 `ADMIN`。
+- 用 `gaussdb` 配置 **A 模式业务库**。`initSchema` 默认关闭，先在同一 schema 依次执行 [MCP 升级](../../astra-store-db/src/main/resources/schema/upgrade-mcp-v1.4-to-v1.5.sql)、[核心表](../../astra-store-db/src/main/resources/schema/astra-schema.sql)、[模拟表](../../astra-store-db/src/main/resources/schema/mock-hrms-schema.sql)。从工具级 MCP 升级时先备份并停旧副本，脚本会删除旧授权表、为旧审计补 `astra.mcp`，需重新按场景授权。有 DDL 权限时可用 `gaussdb.initSchema=true` 自动按此顺序初始化。
+- 共享账本的副本使用相同的 **Redis 通道前缀** `redis.channelPrefix`，默认按命名空间和发布名隔离。配置 `elasticsearch.uris` 指向 ES7。默认 `bm25`，Chart 未映射 ES 认证及检索模式变量，启用前需另行注入 `ES7_USERNAME`、`ES7_PASSWORD` 或 `ASTRA_ES7_RETRIEVAL_MODE`。切到 `hybrid` 需配置向量网关并重索引。
+- **HRMS 和招聘网关**的 `hrms.mode`、`recruit.mode` 均默认 `mock`。切换到 `http` 时分别配置 `baseUrl` 和精确主机白名单 `allowedHosts`。见 [HRMS 契约](../../docs/hrms-http-integration.md)。招聘追加 `POST /resumes/recent`，超时由 `recruit.timeoutMs` 控制。
+- 默认仅启用 **DeepSeek**。启用 `llm.providers.intranet.enabled` 时核对该档位的地址、模型、请求头和证书。`sslSkipVerify` 默认关闭，仅影响内网客户端。纯内网还需设 `llm.defaultProvider=intranet` 和 `llm.providers.deepseek.enabled=false`。
 
-默认启用 DeepSeek。双档位部署需设置 `llm.providers.intranet.enabled=true`，填写站点的 `baseUrl`、`model` 和 `headers`。纯内网环境还需设置 `llm.defaultProvider=intranet`、`llm.providers.deepseek.enabled=false`。默认校验证书，`sslSkipVerify` 仅影响公司内网关的独立客户端。调用身份、流水号和时间由运行时生成。
+`existingSecret` 指向同命名空间的 Secret。凭据不要写入 values 或命令行，变更后滚动重启。
 
-在同一 Secret 按需提供 `DEEPSEEK_API_KEY`、`XZ_LLM_ACCESS_CODE` 和独立向量网关的 `LLM_API_KEY`。这些键均为可选引用，启用对应服务时需提供有效凭据。不要将凭据写进 values 或命令行参数。更新后滚动重启，确保各副本使用相同的档位目录。
+| 用途 | Secret 键 |
+| --- | --- |
+| 必填 | `DB_PASSWORD`、`ASTRA_DETAILS_AES_KEY`（Base64 编码的 32 字节密钥，所有副本共用，保留以解密历史明细） |
+| 按需鉴权 | `REDIS_PASSWORD`、`HRMS_SERVICE_TOKEN`、`RECRUIT_SERVICE_TOKEN`（招聘传原令牌） |
+| 按启用的服务提供 | `DEEPSEEK_API_KEY`、`XZ_LLM_ACCESS_CODE`、向量网关 `LLM_API_KEY` |
+
+## 共享工作区
+
+全部副本挂载同一 ReadWriteMany 卷到 `/mnt/sfs/astra-workspace`。验证跨节点可达、UID/GID 10001 可读写、文件锁和同目录原子改名。总容量需覆盖用户文件、回收站及临时文件。
+
+- `workspace.persistence` 默认创建 [PVC](templates/workspace-pvc.yaml) `<发布名>-workspace`，容量 100Gi。将 `storageClass` 改为站点实际 SFS 存储类。卸载时保留该卷。
+- 复用同命名空间 RWX 卷时设置 `workspace.persistence.existingClaim`，跳过建卷。换卷前停写并迁移数据。
+- 仅单副本临时测试使用 `workspace.persistence.enabled=false`，同时关闭 `autoscaling.enabled` 并设置 `replicaCount=1`。Pod 删除时 `emptyDir` 数据丢失。
+
+[限额校验](templates/_helpers.tpl)要求 `workspace.maxWriteBytes ≤ maxUploadBytes ≤ userQuotaBytes`，`maxRequestBytes` 大于单文件上限。Chart 同步配置 multipart 与 Ingress 请求上限。清理默认每天上海时间 02:15 运行，`retention.days` 默认 90 天，回收站单独用 `workspace.trashRetentionDays`，默认 7 天。
+
+## 渲染与验收
 
 ```sh
 helm lint --strict deploy/helm
@@ -27,46 +47,6 @@ helm template astra deploy/helm --namespace astra -f site-values.yaml
 helm upgrade --install astra deploy/helm --namespace astra -f site-values.yaml
 ```
 
-Chart 默认从两个副本启动，依靠集群资源指标 API 按 CPU 扩缩至 2–6 个副本。Ingress 使用兼容 `nginx.ingress.kubernetes.io` 注解的控制器，关闭 SSE 缓冲，读写超时均为 3600 秒。`ingress.tlsSecretName` 配置入口证书。滚动更新期间，Pod 摘流后先留出 5 秒传播，再由 JVM 排空当前步骤、释放租约并向 SSE 客户端发出重连信号。
-
-业务 Service 只映射 `8080`。节点探针直连管理端口 `8081`，`/actuator/health/liveness` 检查进程，`/actuator/health/readiness` 同时检查接流状态和 GaussDB。NetworkPolicy 依赖集群 CNI 执行。业务端口允许指定 Ingress 控制器访问。填写 `networkPolicy.monitoringNamespace` 和 `monitoringPodLabels` 后，受信监控可通过 Pod IP 查询 `/actuator/metrics`。部署时将 `ingressControllerNamespace` 和 `ingressControllerPodLabels` 对齐集群实际控制器。
-
-应用指标包括 `astra.runner.active`、`astra.runner.queued`、`astra.runner.leases`、`astra.sse.connections`、`astra.retention.deleted` 和 `astra.retention.duration`。保留期任务默认按上海时间每日 02:15 执行，`retention` 可覆盖保留天数、Cron 和时区。
-
-## 工作区与华为 SFS
-
-所有副本将同一块 `ReadWriteMany` 卷挂载到 `/mnt/sfs/astra-workspace`，与 `ASTRA_WORKSPACE_ROOT` 一致。部署前确认华为 SFS 存储类、容量、网络连通性和 UID/GID 10001 读写权限，跨节点验证文件锁与同目录原子改名。每人配额独立计算，总容量还须考虑用户数、回收站和临时文件。
-
-- 默认 `workspace.persistence.enabled=true`。Chart 申请 `<发布名>-workspace`，容量 `100Gi`。将示例存储类 `csi-sfs` 替换为站点实际名称。PVC 带 `helm.sh/resource-policy: keep`，卸载后由运维保管，重装时可通过 `existingClaim` 复用。
-- 已有 SFS 卷时将 `workspace.persistence.existingClaim` 指向同命名空间内的 RWX PVC，Chart 跳过创建。换卷前请停写并迁移数据。
-- 仅在单副本临时测试时关闭持久化。此时各 Pod 使用独立的 `emptyDir`，删除 Pod 会丢失文件。
-
-```sh
-helm template astra deploy/helm --set workspace.persistence.storageClass=site-sfs,workspace.persistence.size=1Ti
-helm template astra deploy/helm --set workspace.persistence.existingClaim=shared-sfs
-helm template astra deploy/helm --set workspace.persistence.enabled=false,autoscaling.enabled=false,replicaCount=1
-```
-
-| values 参数 | 默认值 | 对应环境变量 |
-| --- | ---: | --- |
-| `workspace.maxUploadBytes` | 20971520 | `ASTRA_WORKSPACE_MAX_UPLOAD_BYTES` 和 multipart 的 `ASTRA_WORKSPACE_MAX_UPLOAD` |
-| `workspace.maxRequestBytes` | 26214400 | `ASTRA_WORKSPACE_MAX_REQUEST`，同步 Nginx 请求体上限 |
-| `workspace.maxWriteBytes` | 10485760 | `ASTRA_WORKSPACE_MAX_WRITE_BYTES` |
-| `workspace.userQuotaBytes` | 1073741824 | `ASTRA_WORKSPACE_USER_QUOTA_BYTES` |
-| `workspace.trashRetentionDays` | 7 | `ASTRA_WORKSPACE_TRASH_RETENTION_DAYS` |
-| `retention.days` | 90 | `ASTRA_RETENTION_DAYS`，会话与有效文件共用 |
-
-限额与天数必须为正整数。工具写入上限 ≤ 上传上限 ≤ 每人配额。整个请求须大于单文件上限，给 multipart 边界留出空间。Chart 将 multipart 两项自动转换为带 `B` 单位的字节数。直接运行 JAR 时按 [.env.example](../../.env.example) 同步设置。
-
-## 招聘网关
-
-`recruit.mode`（`ASTRA_RECRUIT_MODE`）默认 `mock`，使用内存简历，无需建表。切换 `http` 时，填写 `recruit.baseUrl`（`RECRUIT_API_BASE_URL`）和逗号分隔的精确主机白名单 `recruit.allowedHosts`（`RECRUIT_ALLOWED_HOSTS`）。网关向该地址追加 `/resumes/recent` 并发送 POST。超时由 `recruit.timeoutMs`（`RECRUIT_TIMEOUT_MS`）设置，默认 10000 毫秒。需要 Bearer 鉴权时，只在 `existingSecret` 添加可选键 `RECRUIT_SERVICE_TOKEN`，值中省略 Bearer 前缀。
-
-## 按场景接入 MCP
-
-服务版本为 `1.6.0`。默认启用无状态 Streamable HTTP，`mcp.enabled` 和 `mcp.endpoint` 分别映射到 `ASTRA_MCP_ENABLED` 和 `ASTRA_MCP_ENDPOINT`。后者只配置前缀，默认路由为 `POST /mcp/{agentId}`。例如前缀设为 `/internal/mcp` 后，招聘客户端要连接 `POST /internal/mcp/recruit-talent`。变更时同步更新网关与客户端。已认证请求访问裸前缀、未知场景或多层子路径会收到 404。
-
-1. 从 v1.4 升级前停旧副本，备份业务库并按上文顺序执行脚本。升级脚本会移除旧工具授权，历史审计归入 `astra.mcp`，各场景默认关闭。开启自动初始化时服务按相同顺序执行。避免新旧副本混跑。
-2. 在可信网关认证，剥离外部传入的 `X-Rlzy-Id` 和 `rlzy_id`，仅注入已验证的人员标识。Ingress 使用根路径前缀，禁止直连不可信网络。客户端发送 `Content-Type: application/json` 和 `Accept: application/json, text/event-stream`。
-3. 在“场景编排”核对生效版本和允许角色，再到“MCP 场景暴露”逐场景授权。用 `GET /api/v1/admin/mcp/scenes` 检查端点及工具。若生效版本绑定 `LOCAL` 或 `INTERACTIVE` 工具，禁止开启。`OUTWARD` 工具须有适用于该场景的审批兜底。发布和回滚会改变对外工具集。
-4. 写操作收到 `PENDING_APPROVAL` 后，由申请人在原场景端点用 `approvalId` 或 `sessionKey` 调用 `astra_approval_status_get`。撤销场景暴露后本人仍可查历史申请。关闭服务总开关会停止所有端点，包括轮询，授权和在途审批保留。
+1. 默认 HPA 依赖 CPU 指标，范围 2–6 副本。滚动更新期间 Pod 摘流后经 `preStop` 等待 5 秒传播，再由 JVM 排空当前步骤、释放租约并提示 SSE 客户端重连。核对 [NetworkPolicy](templates/networkpolicy.yaml) 的 CNI 支持、控制器命名空间及标签。[Ingress](templates/ingress.yaml) 以根路径转发 8080，确认控制器应用 Nginx 注解，SSE 不缓冲、读写超时 3600 秒。
+2. 探针直连 8081 的 `/actuator/health/liveness` 与 `/actuator/health/readiness`。就绪检查只覆盖接流状态和数据库，另验 Redis 通知、制度检索、对话与文件跨副本读写。配置 `networkPolicy.monitoringNamespace` 和 `networkPolicy.monitoringPodLabels` 后，受信监控可通过 Pod IP 访问 `/actuator/metrics`（已暴露核心指标：`astra.runner.active`、`astra.runner.queued`、`astra.runner.leases`、`astra.sse.connections`、`astra.retention.deleted`、`astra.retention.duration`）。
+3. `mcp.enabled` 默认开启，`mcp.endpoint` 仅为前缀。管理员用 `GET /api/v1/admin/mcp/scenes` 核对 `activeRevision`、`covered` 和 `blockedTools`，再逐场景授权。在 `POST /mcp/{agentId}` 验证 `tools/list`（请求头 `Content-Type: application/json`、`Accept: application/json, text/event-stream`）。撤销场景暴露后本人仍可查历史申请，关闭总开关则轮询也停止。
